@@ -129,7 +129,7 @@ describe('DockerService.buildImage for Django', () => {
       await fs.promises.writeFile(path.join(repo, 'mysite', 'settings.py'), '');
       await fs.promises.writeFile(path.join(repo, '.dockerignore'), '*.py\n!manage.py\n');
       const docker = new DockerService({ socketPath: '/nonexistent.sock' });
-      // Stub the daemon call: a real one tars the context, and that walk outlives the failed build and races the cleanup below.
+      // Stub the daemon call so the build fails at once, without a Docker daemon.
       const build = jest
         .spyOn((docker as unknown as { docker: { buildImage: () => Promise<unknown> } }).docker, 'buildImage')
         .mockRejectedValue(new Error('no daemon'));

@@ -161,7 +161,8 @@ describe('buildImage', () => {
     const signal = new AbortController().signal;
     await expect(svc.buildImage({ slug: 'shop', type: 'NODEJS' } as never, tmp, {}, [], undefined, signal)).resolves.toBe('dropdeploy/shop:latest');
     const [context, options] = docker.buildImage.mock.calls[0] as unknown as [unknown, Record<string, unknown>];
-    expect(context).toEqual({ context: tmp, src: ['.'] });
+    // The tar of the build context, packed with the .dockerignore applied (see build-context.test.ts).
+    expect(typeof (context as NodeJS.ReadableStream).pipe).toBe('function');
     expect(options).toEqual({
       t: 'dropdeploy/shop:latest',
       labels: { 'dropdeploy.slug': 'shop' },

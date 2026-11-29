@@ -7,6 +7,7 @@ import * as fs from 'fs';
 import * as http from 'http';
 import * as net from 'net';
 import * as path from 'path';
+import type { Readable } from 'stream';
 import * as tarStream from 'tar-stream';
 import type { Project } from '@prisma/client';
 import { getConfig } from '@/lib/config';
@@ -33,6 +34,7 @@ import {
   injectBuildArgs,
   withCacheMounts,
 } from './dockerfile.templates';
+import { packBuildContext } from './build-context';
 import { findDjangoEntry } from './django-entry';
 import { patchNextConfig } from './nextjs-config-patcher';
 import { redact } from '@/services/deployment/failure-reason';
@@ -189,7 +191,15 @@ export class DockerService {
     }
 
     // Write .dockerignore to keep .env files and .git out of the image
-    await this.writeDockerignore(contextPath, django ? [DJANGO_SETTINGS_FILE, DJANGO_WSGI_FILE] : []);
+    await this.writeDockerignore(contextPath, [
+      ...(project.type === 'WORDPRESS' ? [WORDPRESS_CONFIG_FILE] : []),
+      ...(django ? [DJANGO_SETTINGS_FILE, DJANGO_WSGI_FILE] : []),
+    ]);
+    // Named in the log: a build or app that reads values from one of these runs without them.
+    const envFiles = (await fs.promises.readdir(contextPath)).filter((name) => name.startsWith('.env')).sort();
+    if (envFiles.length > 0) {
+      onLog?.(`Left out of the build by .dockerignore: ${envFiles.join(', ')}. Set the values the build or app needs under Project → Env Vars.\n`);
+    }
 
     // Patch Next.js config to skip lint/type errors during build;
     // also inject output: 'export' for static builds so the out/ dir is generated
@@ -202,10 +212,17 @@ export class DockerService {
     const buildMemory = BUILD_MEMORY_MB * 1024 * 1024;
     const wantsBuildKit = usesBuildKit(BUILDKIT_PROJECTS, project.slug);
     let buildkit = wantsBuildKit && !this.buildKitRefused;
+    // Each attempt packs its own context (a stream is read once), after writing its Dockerfile.
+    // Stopped once the build is over or the daemon call fails: a walk nothing reads keeps files
+    // open, and an error from it has no listener and crashes the worker.
+    let context: Readable | undefined;
     const start = async (): Promise<NodeJS.ReadableStream> => {
       await writeRepoFile(dockerfilePath, this.getDockerfileForProject(project, { buildArgKeys: Object.keys(buildArgs), django, buildkit }));
+      context = undefined;
+      const packed = await packBuildContext(contextPath);
+      context = packed;
       return this.docker.buildImage(
-        { context: contextPath, src: ['.'] },
+        packed,
         {
           t: imageName,
           // Lets removeSupersededImages find this project's images once a
@@ -222,7 +239,10 @@ export class DockerService {
           // Aborting closes the connection, which makes the daemon cancel the build.
           abortSignal: signal,
         } as Record<string, unknown>,
-      );
+      ).catch((err: unknown) => {
+        packed.destroy();
+        throw err;
+      });
     };
 
     let stream: NodeJS.ReadableStream;
@@ -230,8 +250,8 @@ export class DockerService {
       stream = await start();
     } catch (err) {
       // Refused before any output (no session, BuildKit off in the daemon): build classic.
-      // A failure inside the stream is the project's own and is not retried.
-      if (!buildkit || signal?.aborted) throw err;
+      // A failure inside the stream, or a .dockerignore the packer refused (no context), is the project's own and is not retried.
+      if (!buildkit || signal?.aborted || !context) throw err;
       // dockerode leaves a refused build's session open (the daemon dropped it ~10 s later on 29.7.2), so stop asking.
       // ponytail: an abort during the context upload leaves its session open the same way; open the session ourselves if that matters.
       this.buildKitRefused = true;
@@ -283,6 +303,7 @@ export class DockerService {
         }
       );
     }).finally(() => {
+      context?.destroy();
       // Failed builds leave cache too.
       if (buildkit) void this.pruneBuildCache();
     });
