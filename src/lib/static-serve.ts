@@ -137,6 +137,8 @@ async function respondWithFile(
   const headers: Record<string, string> = {
     'Content-Type': mime,
     'Cache-Control': isHashed ? 'public, max-age=31536000, immutable' : isHtml ? 'no-cache' : 'public, max-age=3600',
+    // Saved under its real name, so a page's download="…" attribute cannot rename it.
+    'Content-Disposition': `inline; filename*=UTF-8''${encodeURIComponent(nodePath.basename(filePath))}`,
   };
 
   // HTML rewritten for local dev has a different body, so no validator for it.
