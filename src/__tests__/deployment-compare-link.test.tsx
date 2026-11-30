@@ -7,6 +7,7 @@ import ProjectDetailPage from '@/app/(dashboard)/projects/[id]/page';
 jest.mock('next/navigation', () => ({
   useParams: () => ({ id: 'p1' }),
   useRouter: () => ({ push: jest.fn(), replace: jest.fn(), refresh: jest.fn() }),
+  useSearchParams: () => new URLSearchParams(),
 }));
 jest.mock('sonner', () => ({ toast: Object.assign(jest.fn(), { success: jest.fn(), error: jest.fn() }) }));
 

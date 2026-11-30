@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { ExternalLink, Copy, Check, Link2Off, Rocket, Loader2, AlertCircle, Hammer, CheckCircle2 } from 'lucide-react';
 import { useFetchMutation } from '@/hooks/use-fetch-mutation';
+import { DeploymentFailure } from '@/components/features/deployment-failure';
 import { cn } from '@/lib/utils';
 
 export interface ProjectItem {
@@ -31,6 +32,7 @@ export interface ProjectItem {
     subdomain: string | null;
     containerPort: number | null;
     buildStep: string | null;
+    failureReason?: string | null;
     createdAt: string;
   }>;
 }
@@ -119,7 +121,16 @@ export function ProjectTile({
             {isFailed && latestDeployment && (
               <div className="flex items-start gap-2 rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-xs text-destructive">
                 <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden />
-                <p className="font-medium">Deployment failed</p>
+                <div className="min-w-0 space-y-1">
+                  {latestDeployment.buildStep || latestDeployment.failureReason ? (
+                    <DeploymentFailure buildStep={latestDeployment.buildStep} failureReason={latestDeployment.failureReason} />
+                  ) : (
+                    <p className="font-medium">Deployment failed</p>
+                  )}
+                  <Link href={`/projects/${project.id}?tab=deployments`} className="font-medium underline underline-offset-2">
+                    View build log
+                  </Link>
+                </div>
               </div>
             )}
             {!isInProgress && (
