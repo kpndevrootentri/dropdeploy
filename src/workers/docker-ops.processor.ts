@@ -83,6 +83,9 @@ async function run(request: DockerOpRequest): Promise<unknown> {
       return dockerService.getContainerLogs(assertContainerName(request.containerName), clampTail(request.tail));
     case 'diskUsage':
       return dockerService.getDiskUsage();
+    // Read-only; returns slugs and sizes, never the names it read them from.
+    case 'siteDiskUsage':
+      return dockerService.getSiteDiskUsage();
     default:
       throw new RejectedRequestError('Unknown operation');
   }

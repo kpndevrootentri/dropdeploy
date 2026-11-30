@@ -1,4 +1,4 @@
-import { diskUsageFromDf } from '@/lib/disk-usage';
+import { diskUsageFromDf, siteDiskUsageFromDf, topSites, type SiteDiskUsage } from '@/lib/disk-usage';
 
 describe('diskUsageFromDf', () => {
   it('reads the per-type totals of API 1.52 and later', () => {
@@ -35,5 +35,67 @@ describe('diskUsageFromDf', () => {
       volumes: { count: 3, sizeBytes: 70 },
       buildCache: { sizeBytes: 300, reclaimableBytes: 200 },
     });
+  });
+});
+
+describe('siteDiskUsageFromDf', () => {
+  const MB = 1024 * 1024;
+
+  it('adds up each site from a verbose df and ignores everything our naming scheme did not build', () => {
+    const sites = siteDiskUsageFromDf({
+      ImageUsage: {
+        TotalCount: 5,
+        Items: [
+          { RepoTags: ['dropdeploy/blog:latest'], Size: 300 * MB, SharedSize: 200 * MB, Containers: 1 },
+          // A superseded build of the same site that kept a tag.
+          { RepoTags: ['dropdeploy/blog:old'], Size: 250 * MB, SharedSize: -1, Containers: 0 },
+          { RepoTags: ['dropdeploy/shop:latest', 'dropdeploy/shop:v2'], Size: 50 * MB, SharedSize: 0, Containers: 1 },
+          { RepoTags: ['postgres:16', 'dropdeploy-blog:latest'], Size: 400 * MB, SharedSize: 0, Containers: 1 },
+          { RepoTags: null, Size: 90 * MB, SharedSize: 0, Containers: 0 },
+        ],
+      },
+      ContainerUsage: {
+        Items: [
+          { Names: ['/dropdeploy-blog'], SizeRw: 5 * MB },
+          { Names: ['/dropdeploy-shop'], SizeRw: -1 },
+          { Names: ['/dropdeploy-caddy'], SizeRw: 70 * MB },
+          { Names: ['/postgres'], SizeRw: 80 * MB },
+          { Names: ['/dropdeploy-Bad_Name'], SizeRw: 1 * MB },
+        ],
+      },
+      VolumeUsage: {
+        Items: [
+          { Name: 'dropdeploy-data-blog', UsageData: { Size: 20 * MB } },
+          { Name: 'dropdeploy-data-shop', UsageData: null },
+          { Name: 'pgdata', UsageData: { Size: 900 * MB } },
+          { Name: 'dropdeploy-blog', UsageData: { Size: 9 * MB } },
+        ],
+      },
+    }, { blog: 2 * MB, notes: 1 * MB });
+
+    expect(sites).toEqual(expect.arrayContaining([
+      { slug: 'blog', dataBytes: 20 * MB, containerBytes: 5 * MB, imageBytes: 350 * MB, staticBytes: 2 * MB, totalBytes: 377 * MB },
+      { slug: 'shop', dataBytes: 0, containerBytes: 0, imageBytes: 50 * MB, staticBytes: 0, totalBytes: 50 * MB },
+      { slug: 'notes', dataBytes: 0, containerBytes: 0, imageBytes: 0, staticBytes: 1 * MB, totalBytes: 1 * MB },
+    ]));
+    expect(sites).toHaveLength(3);
+  });
+
+  it('reads the per-object lists of older daemons', () => {
+    expect(siteDiskUsageFromDf({
+      Images: [{ RepoTags: ['dropdeploy/blog:latest'], Size: 30, SharedSize: 10, Containers: 1 }],
+      Containers: [{ Names: ['/dropdeploy-blog'], SizeRw: 4 }],
+      Volumes: [{ Name: 'dropdeploy-data-blog', UsageData: { Size: 6 } }],
+    })).toEqual([{ slug: 'blog', dataBytes: 6, containerBytes: 4, imageBytes: 20, staticBytes: 0, totalBytes: 30 }]);
+  });
+});
+
+describe('topSites', () => {
+  const site = (slug: string, totalBytes: number): SiteDiskUsage =>
+    ({ slug, dataBytes: totalBytes, containerBytes: 0, imageBytes: 0, staticBytes: 0, totalBytes });
+
+  it('keeps the largest n, largest first, ties by slug', () => {
+    expect(topSites([site('a', 1), site('c', 5), site('b', 5), site('d', 3)], 3).map((s) => s.slug))
+      .toEqual(['b', 'c', 'd']);
   });
 });

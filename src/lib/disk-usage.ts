@@ -1,3 +1,5 @@
+import { PLATFORM_RESOURCE_SLUGS } from '@/lib/reserved-slugs';
+
 /** Docker's disk usage as totals only: no image, container or volume names, labels or env. */
 export interface DiskUsage {
   images: { count: number; sizeBytes: number; reclaimableBytes: number };
@@ -12,19 +14,24 @@ interface RawTotals {
   Reclaimable?: number;
 }
 
+interface RawImage { Size: number; SharedSize: number; Containers: number; RepoTags?: string[] | null }
+interface RawContainer { SizeRw?: number; Names?: string[] }
+interface RawVolume { Name?: string; UsageData?: { Size: number } | null }
+
 /**
- * The fields of `GET /system/df` read here. API 1.52 added per-type totals;
- * 1.53 dropped the per-object lists older daemons return instead.
+ * The fields of `GET /system/df` read here. API 1.52 added per-type totals,
+ * with the objects under `Items` when asked with `verbose`; 1.53 dropped the
+ * per-object lists older daemons return instead.
  */
 export interface RawDiskUsage {
-  ImageUsage?: RawTotals;
-  ContainerUsage?: RawTotals;
-  VolumeUsage?: RawTotals;
+  ImageUsage?: RawTotals & { Items?: RawImage[] };
+  ContainerUsage?: RawTotals & { Items?: RawContainer[] };
+  VolumeUsage?: RawTotals & { Items?: RawVolume[] };
   BuildCacheUsage?: RawTotals;
   LayersSize?: number;
-  Images?: { Size: number; SharedSize: number; Containers: number }[];
-  Containers?: { SizeRw?: number }[];
-  Volumes?: { UsageData?: { Size: number } | null }[];
+  Images?: RawImage[];
+  Containers?: RawContainer[];
+  Volumes?: RawVolume[];
   BuildCache?: { Size: number; InUse: boolean; Shared: boolean }[];
 }
 
@@ -58,3 +65,55 @@ export function diskUsageFromDf(df: RawDiskUsage): DiskUsage {
     },
   };
 }
+
+/** One site's disk use in bytes, keyed by project slug only. */
+export interface SiteDiskUsage {
+  slug: string;
+  dataBytes: number;
+  containerBytes: number;
+  /** Layers no other image shares, so shared base layers are not counted at all. */
+  imageBytes: number;
+  staticBytes: number;
+  totalBytes: number;
+}
+
+/** A project slug (see project.repository). Dots never appear, so staging folders do not match. */
+const SLUG = '[a-z0-9][a-z0-9-]{0,62}';
+export const SITE_FOLDER = new RegExp(`^${SLUG}$`);
+// The names docker.service builds from a slug: dataVolumeName, liveContainerName, `dropdeploy/<slug>:<tag>`.
+const VOLUME = new RegExp(`^dropdeploy-data-(${SLUG})$`);
+const CONTAINER = new RegExp(`^/?dropdeploy-(${SLUG})$`);
+const IMAGE = new RegExp(`^dropdeploy/(${SLUG}):`);
+
+/**
+ * Per-site totals from a verbose `docker system df` and the static folder
+ * sizes. Only names our own scheme builds from a slug count, and only the
+ * slug leaves here: other containers, volumes and images are skipped.
+ */
+export function siteDiskUsageFromDf(df: RawDiskUsage, staticBytes: Record<string, number> = {}): SiteDiskUsage[] {
+  const sites = new Map<string, SiteDiskUsage>();
+  const add = (slug: string | undefined, part: 'dataBytes' | 'containerBytes' | 'imageBytes' | 'staticBytes', bytes: number | undefined): void => {
+    if (!slug || !bytes || bytes <= 0) return;
+    const site = sites.get(slug) ?? { slug, dataBytes: 0, containerBytes: 0, imageBytes: 0, staticBytes: 0, totalBytes: 0 };
+    site[part] += bytes;
+    site.totalBytes += bytes;
+    sites.set(slug, site);
+  };
+
+  for (const v of df.VolumeUsage?.Items ?? df.Volumes ?? []) add(v.Name?.match(VOLUME)?.[1], 'dataBytes', v.UsageData?.Size);
+  for (const c of df.ContainerUsage?.Items ?? df.Containers ?? []) {
+    const slug = c.Names?.[0]?.match(CONTAINER)?.[1];
+    // `dropdeploy-caddy` is the edge, never a project's container.
+    if (slug && !PLATFORM_RESOURCE_SLUGS.includes(slug)) add(slug, 'containerBytes', c.SizeRw);
+  }
+  for (const i of df.ImageUsage?.Items ?? df.Images ?? []) {
+    const slug = (i.RepoTags ?? []).map((tag) => tag.match(IMAGE)?.[1]).find(Boolean);
+    add(slug, 'imageBytes', i.SharedSize >= 0 ? i.Size - i.SharedSize : i.Size);
+  }
+  for (const [slug, bytes] of Object.entries(staticBytes)) add(slug, 'staticBytes', bytes);
+  return [...sites.values()];
+}
+
+/** The `n` sites using the most disk, largest first. */
+export const topSites = (sites: SiteDiskUsage[], n: number): SiteDiskUsage[] =>
+  [...sites].sort((a, b) => b.totalBytes - a.totalBytes || a.slug.localeCompare(b.slug)).slice(0, n);
