@@ -48,7 +48,7 @@ Run `entrify deploy --json`. A build can take several minutes, so use a 10-minut
 
 Read `cause`, `fix` and `logTail`. For more of the log, run `entrify logs --json --lines 400`.
 
-- **The code or its config is wrong** (missing dependency, build error, app listening on 127.0.0.1 instead of 0.0.0.0 and `$PORT`): fix it in the repo, show the user the change, commit and push with their OK, then deploy again.
+- **The code or its config is wrong** (missing dependency, build error, app not listening on 0.0.0.0 at its type's port: 3000 for Node.js and Next.js, 8000 for Django and FastAPI, 5000 for Flask, 8080 for Go, Rust and Java; Entrify does not set `PORT`): fix it in the repo, show the user the change, commit and push with their OK, then deploy again.
 - **The app needs settings** (for example "Set SESSION_SECRET"): run `entrify env list --json` to see which names are set. Ask the user for the missing values, or offer `entrify env push <file>` for a `.env` file they choose. Never print secret values or put them in commits. Then deploy again.
 - **The server failed** (for example "out of disk space"): stop and tell the user it isn't their code.
 

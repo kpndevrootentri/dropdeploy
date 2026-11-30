@@ -432,8 +432,12 @@ export class DockerService {
   async waitUntilReady(containerName: string, hostPort: number, timeoutMs: number): Promise<void> {
     const deadline = Date.now() + timeoutMs;
     const container = this.docker.getContainer(containerName);
+    // The port inside the container the app must listen on: the one we published (hostPort is our side of
+    // the mapping). Not ExposedPorts, which also lists the base image's own, e.g. WordPress's 80 next to 8080.
+    let appPort: string | undefined;
     while (Date.now() < deadline) {
       const info = await container.inspect();
+      appPort ??= Object.keys(info.HostConfig?.PortBindings ?? {})[0]?.split('/')[0];
       // With restart-unless-stopped a crashing app looks "running" between
       // restarts; any restart during startup means it crashed.
       if (!info.State.Running || info.State.Restarting || info.RestartCount > 0) {
@@ -445,7 +449,7 @@ export class DockerService {
       await new Promise((r) => setTimeout(r, 500));
     }
     throw new Error(
-      `The app did not start listening within ${Math.round(timeoutMs / 1000)}s.\n${await this.tailLogs(containerName)}`,
+      `The app did not start listening${appPort ? ` on 0.0.0.0:${appPort}` : ''} within ${Math.round(timeoutMs / 1000)}s.\n${await this.tailLogs(containerName)}`,
     );
   }
 
