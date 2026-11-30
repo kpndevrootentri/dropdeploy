@@ -508,7 +508,7 @@ model PlatformSetting {
 /// email quotas; failed rows are listed on the admin Email page.
 model EmailLog {
   id        String   @id @default(cuid())
-  /// "invite", "reset", "test" or "health" (a site is down).
+  /// "invite", "reset", "test", "health" (a site is down) or "disk" (the server's disk is nearly full).
   kind      String
   recipient String
   /// "sent" or "failed".

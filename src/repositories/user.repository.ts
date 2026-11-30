@@ -26,6 +26,8 @@ export interface IUserRepository {
   findById(id: string): Promise<User | null>;
   findByEmail(email: string): Promise<User | null>;
   findAll(): Promise<User[]>;
+  /** Emails of the admins (CONTRIBUTORs) who are not suspended. */
+  findActiveAdminEmails(): Promise<string[]>;
   /** With `invite`, the user and their invite are written together or not at all. */
   create(data: NewUserData): Promise<User>;
   /**
@@ -70,6 +72,11 @@ export class UserRepository implements IUserRepository {
 
   async findAll(): Promise<User[]> {
     return prisma.user.findMany({ orderBy: { createdAt: 'asc' } });
+  }
+
+  async findActiveAdminEmails(): Promise<string[]> {
+    const admins = await prisma.user.findMany({ where: { role: 'CONTRIBUTOR', suspendedAt: null }, select: { email: true } });
+    return admins.map((a) => a.email);
   }
 
   async create(data: NewUserData): Promise<User> {

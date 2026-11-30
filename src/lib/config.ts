@@ -61,6 +61,9 @@ const envSchema = z.object({
   MAX_REPO_SIZE_MB: z.coerce.number().int().min(1).default(300),
   MAX_REPO_FILES: z.coerce.number().int().min(1).default(50_000),
   MAX_IMAGE_SIZE_MB: z.coerce.number().int().min(1).default(2048),
+  // The worker emails the admins when a disk it checks has this percent of its
+  // space or inodes used. A full disk stops Postgres and every site.
+  DISK_ALERT_PERCENT: z.coerce.number().int().min(1).max(100).default(85),
   CONTRIBUTOR_EMAIL: z.string().email().optional(),
   CONTRIBUTOR_PASSWORD: z.string().min(8).optional(),
   // Comma-separated list of blocked package names (npm, pip, etc.)

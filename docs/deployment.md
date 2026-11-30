@@ -207,6 +207,10 @@ NGINX_CONFIG_PATH="/etc/nginx/sites-enabled"
 BULLMQ_CONCURRENCY="5"
 # Per-job timeout in ms (default: 15 min)
 BULLMQ_JOB_TIMEOUT_MS="900000"
+# Email the admins (at most once a day) when the disk under STATIC_SERVE_DIR, the
+# app or Docker's data directory has this percent of its space or inodes used (1–100).
+# The worker checks every 10 minutes; restart dropdeploy-worker after a change.
+DISK_ALERT_PERCENT="85"
 
 # Database pool and query limits (optional — defaults shown, see Step 9)
 # Pooled connections per process
