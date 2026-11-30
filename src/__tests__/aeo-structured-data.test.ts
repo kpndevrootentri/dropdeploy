@@ -7,7 +7,7 @@ jest.mock('@/lib/prisma', () => ({
 }));
 
 describe('sitemap', () => {
-  it('lists every docs page, every framework page and the showcases', async () => {
+  it('lists every docs page, every framework page, the showcases and the Acceptable Use Policy', async () => {
     const paths = (await sitemap()).map((entry) => new URL(entry.url).pathname);
     for (const path of [
       '/docs/deploy-html',
@@ -20,6 +20,7 @@ describe('sitemap', () => {
       '/docs/frameworks/static',
       '/docs/frameworks/wordpress',
       '/explore/demo',
+      '/acceptable-use',
     ]) {
       expect(paths).toContain(path);
     }

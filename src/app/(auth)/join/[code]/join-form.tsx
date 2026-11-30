@@ -110,6 +110,12 @@ export function JoinForm({ code }: { code: string }): React.ReactElement {
             <Button type="submit" className="w-full" disabled={busy}>
               {busy ? 'Creating your account…' : 'Create account and join'}
             </Button>
+            <p className="text-center text-xs text-muted-foreground">
+              By creating an account you agree to the{' '}
+              <Link href="/acceptable-use" target="_blank" className="underline underline-offset-4">
+                Acceptable Use Policy
+              </Link>
+            </p>
             <p className="text-center text-sm text-muted-foreground">
               Already have an account?{' '}
               <Link href={`/login?from=${encodeURIComponent(`/join/${code}`)}`} className="underline underline-offset-4">

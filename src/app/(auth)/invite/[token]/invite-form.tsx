@@ -89,6 +89,12 @@ export function InviteForm({ token }: { token: string }): React.ReactElement {
               <Button type="submit" className="w-full" disabled={loading}>
                 {loading ? 'Saving…' : 'Set password'}
               </Button>
+              <p className="text-center text-xs text-muted-foreground">
+                By setting a password you agree to the{' '}
+                <Link href="/acceptable-use" target="_blank" className="underline underline-offset-4">
+                  Acceptable Use Policy
+                </Link>
+              </p>
             </form>
           )}
         </CardContent>

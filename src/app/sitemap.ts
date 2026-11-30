@@ -33,6 +33,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   return [
     { url: base, lastModified: new Date(), changeFrequency: 'weekly', priority: 1.0 },
     { url: `${base}/explore`, lastModified: new Date(), changeFrequency: 'daily', priority: 0.9 },
+    { url: `${base}/acceptable-use`, changeFrequency: 'yearly', priority: 0.3 },
     ...DOCS_PAGES.map(({ path, priority }) => ({ url: `${base}${path}`, changeFrequency: 'monthly' as const, priority })),
     ...frameworkParams().map(({ slug }) => ({
       url: `${base}/docs/frameworks/${slug}`,

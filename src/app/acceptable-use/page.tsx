@@ -1,0 +1,75 @@
+import type { Metadata } from 'next';
+import { docsBreadcrumbJsonLd, jsonLdScriptProps } from '@/lib/json-ld';
+import { DocsHeader, QA } from '@/components/docs/docs-ui';
+
+const PATH = '/acceptable-use';
+const TITLE = 'Acceptable Use Policy';
+// A mailbox, not the tenant domain; public/llms.txt states the same address.
+const ABUSE_EMAIL = 'abuse@entrify.site';
+
+export const metadata: Metadata = {
+  title: TITLE,
+  description:
+    'What you may not host on Entrify, what happens to sites that break the rules, and how to report abuse or appeal a decision.',
+  alternates: { canonical: PATH },
+};
+
+const NOT_ALLOWED = [
+  'Malware, phishing, fake login pages, or pretending to be another brand or person',
+  'Illegal content',
+  'Copyright infringement, including torrent or piracy distribution',
+  'Crypto mining',
+  'Network abuse: port scanning, DDoS attacks, spam, open proxies, and VPN or Tor exit relays',
+  'Using Entrify mainly to store files or media, such as large videos',
+  'Trying to break out of your site\'s isolation, or attacking Entrify or other sites',
+  'Collecting other people\'s passwords or personal data without their consent',
+];
+
+const abuseEmail = (
+  <a href={`mailto:${ABUSE_EMAIL}`} className="text-blue-500 hover:underline">
+    {ABUSE_EMAIL}
+  </a>
+);
+
+export default function AcceptableUsePage(): React.ReactElement {
+  return (
+    <div className="space-y-10">
+      <script {...jsonLdScriptProps(docsBreadcrumbJsonLd(TITLE, PATH))} />
+
+      <DocsHeader eyebrow="Policies" title={TITLE}>
+        <p>
+          Host only lawful sites and apps that don&apos;t harm people, other sites or Entrify. Entrify may stop a site
+          that breaks these rules without notice. To report abuse, email {abuseEmail}.
+        </p>
+      </DocsHeader>
+
+      <QA question="What is not allowed?">
+        <p>This covers everything you deploy or upload, and anything it runs:</p>
+        <ul className="list-disc pl-5 space-y-1">
+          {NOT_ALLOWED.map((item) => <li key={item}>{item}</li>)}
+        </ul>
+      </QA>
+
+      <QA question="What happens if a site breaks these rules?">
+        <p>
+          Entrify may stop the site without notice, suspend the account, and keep logs as evidence. When the law requires
+          it, Entrify reports the activity to the authorities.
+        </p>
+      </QA>
+
+      <QA id="report" question="How do I report abuse?">
+        <p>
+          Email {abuseEmail} with the site&apos;s URL and what you saw, such as a page asking for passwords or a file that
+          shouldn&apos;t be there. You don&apos;t need an Entrify account.
+        </p>
+      </QA>
+
+      <QA id="appeal" question="How do I appeal?">
+        <p>
+          If your site was stopped or your account suspended, email {abuseEmail} from your account&apos;s email address.
+          Say which site or account it is and why you think the decision is wrong.
+        </p>
+      </QA>
+    </div>
+  );
+}
