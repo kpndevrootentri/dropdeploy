@@ -44,6 +44,10 @@ const NAV_SECTIONS = [
       { href: '/docs/frameworks/wordpress', label: 'WordPress', Icon: () => <SiWordpress size={12} className="text-sky-700 shrink-0" /> },
     ],
   },
+  {
+    title: 'Policies',
+    items: [{ href: '/acceptable-use', label: 'Acceptable Use' }],
+  },
 ];
 
 export function DocsSidebar(): React.ReactElement {

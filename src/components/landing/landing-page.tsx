@@ -1115,6 +1115,7 @@ export function LandingPage() {
               <a href="#claude-code" className="hover:text-foreground transition-colors">Claude Code</a>
               <a href="#claude-desktop" className="hover:text-foreground transition-colors">Claude Desktop</a>
               <Link href="/docs/faq" className="hover:text-foreground transition-colors">FAQ</Link>
+              <Link href="/acceptable-use" className="hover:text-foreground transition-colors">Acceptable Use</Link>
               <a href="#" className="hover:text-foreground transition-colors">Privacy</a>
               <a href="#" className="hover:text-foreground transition-colors">Terms</a>
             </div>
