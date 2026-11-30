@@ -277,7 +277,10 @@ export class AdminService {
     });
   }
 
-  /** Suspending blocks sign-in and revokes every session; the user's sites keep running. */
+  /**
+   * Suspending blocks sign-in, revokes every session and stops all the user's
+   * sites. Reinstating does not restart them; an admin restarts each one.
+   */
   async setUserSuspended(userId: string, suspended: boolean, actorId: string): Promise<PublicUser> {
     if (suspended && userId === actorId) {
       throw new ValidationError('You cannot suspend your own account');
@@ -290,7 +293,27 @@ export class AdminService {
       (tx) => this.userRepo.setSuspended(userId, suspended, tx),
     ));
     await this.record(actorId, suspended ? 'USER_SUSPENDED' : 'USER_UNSUSPENDED', userTarget(user));
+    if (suspended) await this.stopAllProjects(userId, actorId);
     return updated;
+  }
+
+  /**
+   * Marks every running site of the user stopped, which the proxy and the deploy
+   * check read, before stopping any container: a Docker failure then leaves a
+   * site marked and unreachable, never serving unmarked.
+   */
+  private async stopAllProjects(userId: string, actorId: string): Promise<void> {
+    const projects = (await this.projectRepo.findByUserId(userId)).filter((p) => !p.stoppedAt);
+    for (const project of projects) {
+      await this.projectRepo.setStoppedAt(project.id, new Date());
+      await this.record(actorId, 'PROJECT_STOPPED', projectTarget(project), { slug: project.slug, reason: 'USER_SUSPENDED' });
+    }
+    // Static sites have no container; stopping a missing one is a no-op.
+    await Promise.all(projects.map((project) =>
+      this.docker.stopContainer(containerNameFor(project.slug)).catch((err) =>
+        log.error('Failed to stop a suspended user\'s container', { projectId: project.id, error: String(err) }),
+      ),
+    ));
   }
 
   /** Revokes every browser session, CLI login and API token the user holds. */
@@ -432,18 +455,19 @@ export class AdminService {
       throw new ConflictError('A deployment is in progress. Stop the project once it finishes.');
     }
     const name = containerNameFor(project.slug);
-    // Static-hosted and never-deployed projects have nothing to stop; marking
-    // them stopped would show STOPPED while the site keeps serving.
+    // Static, uploaded and never-deployed sites have no container: marking them
+    // stopped is the whole stop, since the proxy refuses a stopped project.
     const info = await this.docker.containerInfo(name);
-    if (!info) throw new ValidationError('This project has no container to stop');
-    // Just after a deployment goes live, the old container keeps this name until
-    // it is retired (or removed, on a switch to static hosting). Stopping it
-    // would mark the project stopped while the new deployment serves.
-    const live = await this.deploymentRepo.findLiveDeployment(project.slug);
-    if (!live?.containerPort || info.ports[0]?.hostPort !== live.containerPort) {
-      throw new ConflictError('This container is not the one serving the site. Try again in a moment.');
+    if (info) {
+      // Just after a deployment goes live, the old container keeps this name until
+      // it is retired (or removed, on a switch to static hosting). Stopping it
+      // would mark the project stopped while the new deployment serves.
+      const live = await this.deploymentRepo.findLiveDeployment(project.slug);
+      if (!live?.containerPort || info.ports[0]?.hostPort !== live.containerPort) {
+        throw new ConflictError('This container is not the one serving the site. Try again in a moment.');
+      }
+      await this.docker.stopContainer(name);
     }
-    await this.docker.stopContainer(name);
     await this.projectRepo.setStoppedAt(projectId, new Date());
     await this.record(actorId, 'PROJECT_STOPPED', projectTarget(project), { slug: project.slug });
   }
@@ -509,8 +533,7 @@ export class AdminService {
   async forceRedeploy(projectId: string, actorId: string): Promise<void> {
     const project = await this.projectRepo.findById(projectId);
     if (!project) throw new NotFoundError('Project');
-    // Bypass ownership check by delegating to deploymentService with the project's actual owner
-    await deploymentService.createDeployment(projectId, project.userId);
+    await deploymentService.createAdminDeployment(projectId);
     await this.record(actorId, 'PROJECT_REDEPLOYED', projectTarget(project), { slug: project.slug });
   }
 
@@ -540,6 +563,7 @@ export class AdminService {
       ownerEmail: p.user.email,
       lastStatus: p.deployments[0]?.status ?? null,
       stoppedAt: p.stoppedAt,
+      ownerSuspendedAt: p.user.suspendedAt,
     }));
     const { eligible, skipped } = planRedeployAll(candidates, new Set(active.map((d) => d.projectId)), filters);
 

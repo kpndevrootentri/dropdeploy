@@ -37,14 +37,16 @@ export interface IDeploymentRepository {
    * releases the subdomain and port held by its other deployments and marks
    * this one DEPLOYED with the given serving details. The proxy resolves the
    * live deployment per request, so doing this atomically means no request
-   * ever sees the project with no live deployment.
+   * ever sees the project with no live deployment. Clears an admin stop older
+   * than `deploymentCreatedAt` (an admin's redeploy lifts it), unless the owner is suspended.
    */
-  activate(
-    deploymentId: string,
-    projectId: string,
-    subdomain: string,
-    data: Partial<Pick<Deployment, 'containerPort' | 'servingMethod' | 'buildLog' | 'completedAt'>>,
-  ): Promise<Deployment>;
+  activate(args: {
+    deploymentId: string;
+    projectId: string;
+    subdomain: string;
+    data: Partial<Pick<Deployment, 'containerPort' | 'servingMethod' | 'buildLog' | 'completedAt'>>;
+    deploymentCreatedAt: Date;
+  }): Promise<Deployment>;
   /** DEPLOYED deployments of a project that still hold a retained image, newest first. */
   findWithRetainedImages(projectId: string): Promise<Deployment[]>;
   /** Clear subdomain on other deployments of this project so the given deployment can claim it (avoids unique constraint). */
@@ -125,12 +127,13 @@ export class DeploymentRepository implements IDeploymentRepository {
     });
   }
 
-  async activate(
-    deploymentId: string,
-    projectId: string,
-    subdomain: string,
-    data: Partial<Pick<Deployment, 'containerPort' | 'servingMethod' | 'buildLog' | 'completedAt'>>,
-  ): Promise<Deployment> {
+  async activate({ deploymentId, projectId, subdomain, data, deploymentCreatedAt }: {
+    deploymentId: string;
+    projectId: string;
+    subdomain: string;
+    data: Partial<Pick<Deployment, 'containerPort' | 'servingMethod' | 'buildLog' | 'completedAt'>>;
+    deploymentCreatedAt: Date;
+  }): Promise<Deployment> {
     const [, , activated] = await prisma.$transaction([
       prisma.deployment.updateMany({
         where: { projectId, subdomain, id: { not: deploymentId } },
@@ -145,8 +148,12 @@ export class DeploymentRepository implements IDeploymentRepository {
         data: { ...data, status: 'DEPLOYED', buildStep: null, subdomain },
       }),
       // A deployment going live (a build, a rollback, a switch to static) is serving again.
-      // Filtered so a deploy of a running project leaves its updatedAt alone.
-      prisma.project.updateMany({ where: { id: projectId, stoppedAt: { not: null } }, data: { stoppedAt: null } }),
+      // Filtered so a deploy of a running project leaves its updatedAt alone, and so a
+      // stop made during the deploy, or the owner's suspension, is not undone.
+      prisma.project.updateMany({
+        where: { id: projectId, stoppedAt: { lt: deploymentCreatedAt }, user: { suspendedAt: null } },
+        data: { stoppedAt: null },
+      }),
       // It has just passed the readiness gate, so a redeploy clears "Down" at once.
       prisma.project.updateMany({ where: { id: projectId, unhealthySince: { not: null } }, data: { unhealthySince: null, healthReason: null } }),
     ]);

@@ -36,7 +36,7 @@ function makeService() {
     findByProjectId: jest.fn(async (projectId: string, limit: number) =>
       rows.filter((r) => r.projectId === projectId).reverse().slice(0, limit)),
   };
-  return { service: new UploadDeployService(deploymentRepo), rows };
+  return { service: new UploadDeployService(deploymentRepo, { findStopState: async () => null }), rows };
 }
 
 const project = { id: 'p1', slug: 'shop' };

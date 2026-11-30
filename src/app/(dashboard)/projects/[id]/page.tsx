@@ -2161,7 +2161,7 @@ function OverviewPanel({
             )}
             <div>
               <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-1">Status</p>
-              <span className="text-sm">{isDeployed ? 'Live' : isInProgress ? 'Deploying' : 'Inactive'}</span>
+              <span className="text-sm">{project.stoppedAt ? 'Stopped' : isDeployed ? 'Live' : isInProgress ? 'Deploying' : 'Inactive'}</span>
             </div>
             {project.githubUrl && (
               <div className="sm:col-span-2 lg:col-span-3">

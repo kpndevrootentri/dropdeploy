@@ -554,8 +554,8 @@ export default function AdminProjectsPage(): React.ReactElement {
               const isDeleting   = acting === `${p.id}:delete`;
               const isOpen       = expanded.has(p.id);
               const canExpand    = !!latestDeployment;
-              // An admin stop leaves the deployment DEPLOYED; stoppedAt says the container is down.
-              const isStopped    = latestDeployment?.status === 'DEPLOYED' && !!p.stoppedAt;
+              // An admin stop or the owner's suspension sets stoppedAt, whatever the latest deployment's status.
+              const isStopped    = !!p.stoppedAt;
 
               return (
                 <React.Fragment key={p.id}>
@@ -622,10 +622,10 @@ export default function AdminProjectsPage(): React.ReactElement {
                     <td className="py-3">
                       <div className="flex items-center gap-2">
                         <button
-                          title="Stop — Stops the running container without deleting the project"
+                          title="Stop — Takes the site offline without deleting the project"
                           disabled={!!isActing || isStopped || !['DEPLOYED', 'BUILDING'].includes(latestDeployment?.status ?? '')}
                           onClick={() => {
-                            if (!confirm(`Stop container for "${p.name}"?`)) return;
+                            if (!confirm(`Stop "${p.name}"? The site goes offline until an admin restarts it.`)) return;
                             void action(`/api/admin/projects/${p.id}/stop`, 'POST', `${p.id}:stop`);
                           }}
                           className="inline-flex flex-col items-center gap-0.5 px-2 py-1.5 rounded-md border border-transparent text-muted-foreground hover:bg-red-50 hover:text-red-600 hover:border-red-200 dark:hover:bg-red-950 dark:hover:text-red-400 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"

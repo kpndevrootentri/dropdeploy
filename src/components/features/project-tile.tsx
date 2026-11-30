@@ -190,7 +190,7 @@ export function ProjectTile({
             <div className="flex items-center justify-between text-xs text-muted-foreground">
               <FrameworkLogo framework={framework} size={16} showLabel />
               {project.stoppedAt ? (
-                <Badge variant="outline" className="text-xs font-normal" title="Stopped by an admin. Redeploy to start it again.">
+                <Badge variant="outline" className="text-xs font-normal" title="An admin stopped this site. Ask an admin to restart it.">
                   Stopped
                 </Badge>
               ) : downBadge ?? (

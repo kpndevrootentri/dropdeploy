@@ -5,7 +5,7 @@ import type { CreateProjectDto, UpdateProjectDto } from '@/types/project.types';
 
 /** A project for the admin pages: its owner, its batch's name and its latest deployment. */
 export type ProjectWithOwner = Project & {
-  user: { id: string; email: string; role: string };
+  user: { id: string; email: string; role: string; suspendedAt: Date | null };
   cohort: { name: string } | null;
   deployments: { id: string; status: string; createdAt: Date; containerPort: number | null; buildStep: string | null; failureReason: string | null }[];
 };
@@ -31,6 +31,8 @@ export interface IProjectRepository {
   setStoppedAt(id: string, stoppedAt: Date | null): Promise<void>;
   /** Health sweep writes. `updatedAt` is the project's current one, so "Last Updated" does not move. */
   setHealth(id: string, data: Partial<Pick<Project, 'unhealthySince' | 'healthReason' | 'healthAlertedAt'>> & { updatedAt: Date }): Promise<void>;
+  /** Whether an admin stopped the project and whether its owner is suspended; null if there is no such project. */
+  findStopState(id: string): Promise<{ stoppedAt: Date | null; user: { suspendedAt: Date | null } } | null>;
   /** Enable auto-deploy and persist the GitHub hook id (null for GitLab) + encrypted webhook secret. */
   setWebhookConfig(id: string, data: { githubHookId: string | null; webhookSecretEnc: string; webhookSecretIv: string; webhookSecretTag: string }): Promise<Project>;
   /** Disable auto-deploy and clear all webhook fields. */
@@ -75,7 +77,7 @@ export class ProjectRepository implements IProjectRepository {
     return prisma.project.findMany({
       where: cohortId ? { cohortId } : undefined,
       include: {
-        user: { select: { id: true, email: true, role: true } },
+        user: { select: { id: true, email: true, role: true, suspendedAt: true } },
         cohort: { select: { name: true } },
         deployments: { orderBy: { createdAt: 'desc' }, take: 1, select: { id: true, status: true, createdAt: true, containerPort: true, buildStep: true, failureReason: true } },
       },
@@ -129,6 +131,10 @@ export class ProjectRepository implements IProjectRepository {
   async setHealth(id: string, data: Partial<Pick<Project, 'unhealthySince' | 'healthReason' | 'healthAlertedAt'>> & { updatedAt: Date }): Promise<void> {
     // updateMany: a project deleted since the sweep read it is no error.
     await prisma.project.updateMany({ where: { id }, data });
+  }
+
+  async findStopState(id: string): Promise<{ stoppedAt: Date | null; user: { suspendedAt: Date | null } } | null> {
+    return prisma.project.findUnique({ where: { id }, select: { stoppedAt: true, user: { select: { suspendedAt: true } } } });
   }
 
   async setWebhookConfig(
