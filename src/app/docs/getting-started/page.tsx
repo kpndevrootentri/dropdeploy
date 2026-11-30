@@ -116,6 +116,11 @@ export default function GettingStartedPage(): React.ReactElement {
             Exception: <Code>NEXT_PUBLIC_*</Code> variables must be available at{' '}
             <em>build time</em> for Next.js. Add them as env vars before deploying.
           </p>
+          <p>
+            Running sites can connect out over HTTP(S), DNS and the usual database ports (Postgres
+            5432, Supabase 6543, MySQL 3306, MongoDB 27015&ndash;27017, Redis 6379). SMTP is blocked,
+            so send email through an email provider&apos;s HTTPS API.
+          </p>
         </Step>
 
         <Step n={6} title="Click Deploy">

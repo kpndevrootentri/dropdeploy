@@ -15,6 +15,10 @@
 # Installs a systemd unit so the rule survives reboots and Docker restarts.
 # Idempotent: safe to re-run.
 #
+# Also installs dropdeploy-tenant-egress.service, which limits tenant
+# containers' outbound traffic to DNS, HTTP(S) and database ports — see tenant-egress.sh.
+# It is a separate unit so it can be turned off on its own.
+#
 # Usage (on the host):   sudo scripts/harden-host.sh
 # Verify:                docker run --rm curlimages/curl -m 3 http://169.254.169.254/  # must time out
 
@@ -50,6 +54,31 @@ systemctl restart dropdeploy-block-imds.service
 
 echo "IMDS blocked for containers:"
 iptables -S DOCKER-USER | grep 169.254.169.254
+
+# Copied, not run from the checkout: root runs it at boot, so it must not be
+# writable by the deploy user.
+install -m 0755 -o root -g root "$(dirname "$0")/tenant-egress.sh" /usr/local/sbin/dropdeploy-tenant-egress
+
+cat > /etc/systemd/system/dropdeploy-tenant-egress.service <<'EOF'
+[Unit]
+Description=Limit tenant containers' outbound traffic to DNS, HTTP(S) and database ports (DropDeploy)
+After=docker.service dropdeploy-block-imds.service
+Requires=docker.service
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/dropdeploy-tenant-egress
+
+[Install]
+WantedBy=docker.service
+EOF
+
+systemctl daemon-reload
+systemctl enable --now dropdeploy-tenant-egress.service
+systemctl restart dropdeploy-tenant-egress.service
+iptables -S DOCKER-USER
 
 cat <<'EOF'
 
