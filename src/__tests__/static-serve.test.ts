@@ -57,6 +57,14 @@ describe('serveStaticFile', () => {
     });
   });
 
+  it('names every file by its real name, even when the URL resolves to another file', async () => {
+    dir = await site({ 'index.html': 'home', 'payload bin.dat': 'x' });
+    const name = async (p: string) => (await serveStaticFile(dir, p))?.headers.get('content-disposition');
+    expect(await name('/payload bin.dat')).toBe("inline; filename*=UTF-8''payload%20bin.dat");
+    expect(await name('/')).toBe("inline; filename*=UTF-8''index.html");
+    expect(await name('/client/route')).toBe("inline; filename*=UTF-8''index.html");
+  });
+
   it('answers a matching If-None-Match with 304', async () => {
     dir = await site({ 'index.html': 'home' });
     const first = await get(dir, '/');
@@ -84,6 +92,8 @@ describe('serveStaticFile', () => {
       expect({ status, body, file }).toEqual({ status: 200, body: '', file: `/${path.basename(dir)}/assets/app.js` });
       expect(res.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
       expect(res.headers.get('content-type')).toBe('application/javascript; charset=utf-8');
+      // Copied onto the edge's response (copy_response_headers in infra/caddy/Caddyfile).
+      expect(res.headers.get('content-disposition')).toBe("inline; filename*=UTF-8''app.js");
       expect(res.headers.get('etag')).toBeNull();
       // Relative to the edge's root, wherever the site folder sits under it.
       const nested = await serveStaticFile(dir, '/assets/app.js', { edgeRoot: path.dirname(path.dirname(dir)) });

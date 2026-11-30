@@ -71,6 +71,51 @@ const PRIVATE_CACHE_CONTROL = 'private, no-cache';
 /** Longest wait for a deployed app to send response headers. */
 const UPSTREAM_HEADERS_TIMEOUT_MS = 60_000;
 
+/** One malware or fake-installer site could get Safe Browsing to flag the shared domain, every tenant and the dashboard with it. */
+const BLOCKED_DOWNLOAD_EXTENSIONS = [
+  '.exe', '.msi', '.msix', '.msp', '.scr', '.pif', '.cpl', '.bat', '.cmd', '.ps1', '.vbs', '.vbe', '.jse',
+  '.wsf', '.hta', '.apk', '.aab', '.xapk', '.ipa', '.dmg', '.pkg', '.mpkg', '.deb', '.rpm', '.appimage', '.snap',
+  '.jar', '.run', '.iso',
+];
+
+/** Content types that save as a runnable program whatever the URL or filename. */
+const BLOCKED_DOWNLOAD_TYPES = new Set([
+  'application/x-msdownload', 'application/x-msdos-program', 'application/x-dosexec', 'application/x-msi',
+  'application/x-ms-installer', 'application/vnd.microsoft.portable-executable',
+  'application/vnd.android.package-archive', 'application/x-apple-diskimage', 'application/java-archive',
+  'application/x-debian-package', 'application/x-rpm', 'application/x-redhat-package-manager',
+  'application/x-iso9660-image',
+]);
+
+function hasBlockedExtension(name: string): boolean {
+  // Windows drops trailing dots and spaces when saving, so "setup.exe." saves as setup.exe.
+  const saved = name.toLowerCase().replace(/[.\s]+$/, '');
+  return BLOCKED_DOWNLOAD_EXTENSIONS.some((ext) => saved.endsWith(ext));
+}
+
+function isBlockedDownload(path: string[]): boolean {
+  let decoded = path.join('/');
+  // As the app will read it: it decodes the path we forward once more.
+  try { decoded = decodeURIComponent(decoded); } catch { /* a stray %: leave it as it is */ }
+  return hasBlockedExtension(decoded.split('/').filter(Boolean).pop() ?? '');
+}
+
+/** Answered like a missing static file, for static and container sites alike. */
+const blockedDownload = () =>
+  new NextResponse('Not found', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+
+/**
+ * The name a container response is saved under: the app's own filename when it
+ * gives one, else the URL's last segment. The proxy always sends this name, so a
+ * page's download="…" attribute cannot pick another one.
+ */
+function downloadName(disposition: string, path: string[]): string {
+  const decode = (text: string) => { try { return decodeURIComponent(text); } catch { return text; } };
+  // A blank name would let the browser fall back to the download attribute.
+  const fromHeader = decode(/filename\*?\s*=\s*(?:[\w-]+'[^']*')?"?([^";]*)/i.exec(disposition)?.[1] ?? '').trim();
+  return fromHeader || decode(path.filter(Boolean).pop() ?? '').trim() || 'index';
+}
+
 /**
  * Returns a 3D isometric HTML denial page for private URLs.
  */
@@ -253,6 +298,8 @@ async function handler(
     return NextResponse.json({ error: 'Not found' }, { status: 404 });
   }
 
+  if (isBlockedDownload(path)) return blockedDownload();
+
   // Resolve active deployment port from DB, including project privacy flag
   const deployment = await prisma.deployment.findFirst({
     where: { subdomain: slug, status: 'DEPLOYED' },
@@ -422,6 +469,15 @@ async function handler(
       responseHeaders.set(key, value);
     }
   }
+  const disposition = upstream.headers.get('content-disposition') ?? '';
+  const savedAs = downloadName(disposition, path);
+  const contentType = upstream.headers.get('content-type')?.split(';')[0].trim().toLowerCase() ?? '';
+  if (hasBlockedExtension(savedAs) || BLOCKED_DOWNLOAD_TYPES.has(contentType)) {
+    await upstream.body?.cancel().catch(() => {});
+    return blockedDownload();
+  }
+  const dispositionType = /^\s*attachment/i.test(disposition) ? 'attachment' : 'inline';
+  responseHeaders.set('content-disposition', `${dispositionType}; filename*=UTF-8''${encodeURIComponent(savedAs)}`);
   // Set-Cookie is the one header that may legitimately repeat, so it is
   // appended one by one — `set` above would keep only the last. The platform's
   // own cookies are dropped: see isAuthSetCookie. Each line is split the way

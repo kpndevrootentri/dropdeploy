@@ -79,8 +79,8 @@
 		flush_interval -1
 
 		# Static tenant files. The app still resolves the path (SPA fallback,
-		# .html routes, dotfile block), runs the private-site gate and sets
-		# Cache-Control, then answers with an empty 200 that names the file.
+		# .html routes, dotfile block), runs the private-site gate and sets the
+		# headers below, then answers with an empty 200 that names the file.
 		# file_server sends it with Content-Length (unless `encode` compresses
 		# it), Range, Last-Modified and conditional requests, which a Next route
 		# handler cannot. The app strips this header from container responses,
@@ -94,7 +94,7 @@
 			root * /srv/static-sites
 			rewrite * {rp.header.X-Entrify-Static-File}
 			copy_response_headers {
-				include Cache-Control Content-Type
+				include Cache-Control Content-Type Content-Disposition
 			}
 			file_server {
 				# The app already chose the file; no trailing-slash redirects.
