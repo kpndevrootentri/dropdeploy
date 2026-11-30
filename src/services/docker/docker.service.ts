@@ -50,18 +50,23 @@ function isMissingOrUnchanged(err: unknown): boolean {
   return status === 404 || status === 304;
 }
 
-const CONTAINER_RESOURCES: Record<string, { memory: number; cpuShares: number }> = {
-  STATIC: { memory: 128 * 1024 * 1024, cpuShares: 256 },
-  NODEJS: { memory: 512 * 1024 * 1024, cpuShares: 1024 },
-  NEXTJS: { memory: 1024 * 1024 * 1024, cpuShares: 1024 },
-  DJANGO: { memory: 512 * 1024 * 1024, cpuShares: 512 },
-  REACT: { memory: 128 * 1024 * 1024, cpuShares: 256 },
-  FASTAPI: { memory: 512 * 1024 * 1024, cpuShares: 512 },
-  FLASK: { memory: 256 * 1024 * 1024, cpuShares: 512 },
-  VUE: { memory: 128 * 1024 * 1024, cpuShares: 256 },
-  SVELTE: { memory: 128 * 1024 * 1024, cpuShares: 256 },
-  WORDPRESS: { memory: 256 * 1024 * 1024, cpuShares: 512 },
+// cpus is a hard cap (NanoCpus); cpuShares only weighs containers against each
+// other when the CPU is contended, so alone it lets one container take every idle core.
+const CONTAINER_RESOURCES: Record<string, { memory: number; cpuShares: number; cpus: number }> = {
+  STATIC: { memory: 128 * 1024 * 1024, cpuShares: 256, cpus: 0.5 },
+  NODEJS: { memory: 512 * 1024 * 1024, cpuShares: 1024, cpus: 1 },
+  NEXTJS: { memory: 1024 * 1024 * 1024, cpuShares: 1024, cpus: 1 },
+  DJANGO: { memory: 512 * 1024 * 1024, cpuShares: 512, cpus: 1 },
+  REACT: { memory: 128 * 1024 * 1024, cpuShares: 256, cpus: 0.5 },
+  FASTAPI: { memory: 512 * 1024 * 1024, cpuShares: 512, cpus: 1 },
+  FLASK: { memory: 256 * 1024 * 1024, cpuShares: 512, cpus: 1 },
+  VUE: { memory: 128 * 1024 * 1024, cpuShares: 256, cpus: 0.5 },
+  SVELTE: { memory: 128 * 1024 * 1024, cpuShares: 256, cpus: 0.5 },
+  WORDPRESS: { memory: 256 * 1024 * 1024, cpuShares: 512, cpus: 1 },
 };
+
+/** A project type's hard CPU cap as Docker's NanoCpus (billionths of a CPU). */
+const nanoCpus = (projectType: string): number => Math.round((CONTAINER_RESOURCES[projectType]?.cpus ?? 1) * 1e9);
 
 /**
  * Network every tenant container joins instead of Docker's default bridge.
@@ -389,6 +394,7 @@ export class DockerService {
           Memory: resources.memory,
           MemorySwap: resources.memory,
           CpuShares: resources.cpuShares,
+          NanoCpus: nanoCpus(projectType),
           // A fork bomb otherwise exhausts the host's PID table.
           PidsLimit: 512,
           SecurityOpt: ['no-new-privileges'],
@@ -479,6 +485,17 @@ export class DockerService {
     const tag = `d-${deploymentId}`;
     await this.docker.getImage(imageName).tag({ repo: `dropdeploy/${slug}`, tag });
     return `dropdeploy/${slug}:${tag}`;
+  }
+
+  /** Gives an existing container its project type's CPU cap in place, without a restart. */
+  async applyCpuCap(containerName: string, projectType: string): Promise<void> {
+    assertNotPlatformResource(containerName);
+    await this.docker.getContainer(containerName).update({ NanoCpus: nanoCpus(projectType) });
+  }
+
+  /** An image's size in bytes, its base image's layers included. */
+  async imageSize(imageName: string): Promise<number> {
+    return (await this.docker.getImage(imageName).inspect()).Size;
   }
 
   /** Creates {@link TENANT_NETWORK} on first use. */

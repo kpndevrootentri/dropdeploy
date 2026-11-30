@@ -20,6 +20,7 @@ import { detectFromFiles } from '@/lib/type-detector';
 import { NotFoundError, ConflictError, ValidationError } from '@/lib/errors';
 import { parseSafeRepoUrl } from '@/lib/git-url';
 import { BUILD_LOGS_KEPT, buildLogCutoff } from '@/lib/build-log-retention';
+import { repoOverLimit } from './repo-size';
 import type { Deployment } from '@prisma/client';
 
 const log = createLogger('deployment-service');
@@ -388,6 +389,31 @@ export class DeploymentService {
         const token = await gitProviderService.getTokenForDeployment(project.userId, project.source);
         const credentials = token ? gitCredentialsFor(cleanUrl, project.source, token) : undefined;
 
+        const { MAX_REPO_SIZE_MB, MAX_REPO_FILES } = getConfig();
+        // Measures the clone while git writes it, .git included (pack plus
+        // checkout, hence twice the size cap), and stops git once it passes.
+        const cloneDir = this.git.getWorkDir(project.slug);
+        const cloneLimit = { maxMb: 2 * MAX_REPO_SIZE_MB, maxFiles: MAX_REPO_FILES, withGit: true };
+        // A kept clone already past the limit (its .git grew on every redeploy
+        // before each deploy pruned it) is cloned afresh rather than failed.
+        if (await repoOverLimit(cloneDir, cloneLimit)) await fs.promises.rm(cloneDir, { recursive: true, force: true });
+        const cloneTooBig = new AbortController();
+        let cloneOversized: string | null = null;
+        let measuring = false;
+        const watchdog = setInterval(() => {
+          if (measuring) return;
+          measuring = true;
+          repoOverLimit(cloneDir, cloneLimit)
+            .then((reason) => {
+              if (reason && !cloneOversized) {
+                cloneOversized = reason;
+                cloneTooBig.abort();
+              }
+            })
+            .catch((err) => log.warn('Failed to measure the clone', { slug: project.slug, error: String(err) }))
+            .finally(() => { measuring = false; });
+        }, 2_000);
+
         let workDir: string;
         let builtCommit: string;
         try {
@@ -396,9 +422,14 @@ export class DeploymentService {
             project.slug,
             project.branch,
             credentials,
-            signal,
+            signal ? AbortSignal.any([signal, cloneTooBig.signal]) : cloneTooBig.signal,
           ));
         } catch (err) {
+          if (cloneOversized) {
+            await fs.promises.rm(cloneDir, { recursive: true, force: true });
+            onLog(`✗ ${cloneOversized}\n`);
+            throw new ValidationError(cloneOversized);
+          }
           const msg = String(err);
           const isAuthFailure =
             msg.includes('Authentication failed') ||
@@ -415,8 +446,18 @@ export class DeploymentService {
             );
           }
           throw err;
+        } finally {
+          clearInterval(watchdog);
         }
         await this.deploymentRepo.update(deploymentId, { commitHash: builtCommit });
+
+        const oversized = await repoOverLimit(workDir, { maxMb: MAX_REPO_SIZE_MB, maxFiles: MAX_REPO_FILES });
+        if (oversized) {
+          // The clone would otherwise stay on disk until the project is deleted.
+          await fs.promises.rm(workDir, { recursive: true, force: true });
+          onLog(`✗ ${oversized}\n`);
+          throw new ValidationError(oversized);
+        }
 
         // Auto-correct project type from repo contents on first deploy
         const detected = await detectFromFiles(workDir).catch(() => null);
@@ -459,6 +500,16 @@ export class DeploymentService {
 
         // Clean up build artifacts from work directory
         await this.cleanBuildArtifacts(workDir);
+        const { MAX_IMAGE_SIZE_MB } = getConfig();
+        const imageBytes = await this.docker.imageSize(builtImage);
+        if (imageBytes > MAX_IMAGE_SIZE_MB * 1024 * 1024) {
+          // By tag, not ID: an unchanged build is the live deployment's image, which keeps its own tag.
+          await this.docker.removeImage(builtImage);
+          const reason = `The built image is ${Math.ceil(imageBytes / (1024 * 1024))} MB, over the ${MAX_IMAGE_SIZE_MB} MB limit. ` +
+            'If the app really needs a bigger image, ask an admin.';
+          onLog(`✗ ${reason}\n`);
+          throw new ValidationError(reason);
+        }
         imageName = builtImage;
         commitHash = builtCommit;
         runtimeEnv = builtRuntimeEnv;

@@ -55,6 +55,12 @@ const envSchema = z.object({
   // How long a new container gets to start listening before the deploy fails
   // and the previous deployment stays live.
   CONTAINER_READY_TIMEOUT_MS: z.coerce.number().int().min(5_000).default(90_000),
+  // Git deploys over these fail. Every site shares one disk: a repo of videos,
+  // kept as a clone and in up to three images, or a million tiny files
+  // (inodes) can fill it and take every site down.
+  MAX_REPO_SIZE_MB: z.coerce.number().int().min(1).default(300),
+  MAX_REPO_FILES: z.coerce.number().int().min(1).default(50_000),
+  MAX_IMAGE_SIZE_MB: z.coerce.number().int().min(1).default(2048),
   CONTRIBUTOR_EMAIL: z.string().email().optional(),
   CONTRIBUTOR_PASSWORD: z.string().min(8).optional(),
   // Comma-separated list of blocked package names (npm, pip, etc.)

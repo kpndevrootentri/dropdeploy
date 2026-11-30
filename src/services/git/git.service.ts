@@ -160,6 +160,11 @@ export class GitService implements IGitService {
       await git.reset(['--hard', `origin/${branch}`]);
       // Drop untracked and ignored files too, so the build sees exactly the commit.
       await git.clean('fdx', ['-f']);
+      // Each fetch adds the new tip's objects and the reflog keeps the old
+      // tips alive, so .git would grow on every redeploy. Keep only the tip.
+      const local = localGit(workDir);
+      await local.raw(['reflog', 'expire', '--expire=now', '--all']);
+      await local.raw(['gc', '--prune=now', '--quiet']);
 
       const commitHash = await git.revparse(['HEAD']);
       return { workDir, commitHash: commitHash.trim() };
