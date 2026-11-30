@@ -95,6 +95,8 @@ describe('serveStaticFile', () => {
       // Copied onto the edge's response (copy_response_headers in infra/caddy/Caddyfile).
       expect(res.headers.get('content-disposition')).toBe("inline; filename*=UTF-8''app.js");
       expect(res.headers.get('etag')).toBeNull();
+      // For the bandwidth count: the edge sends these bytes, not Next.
+      expect(res.headers.get('x-entrify-static-size')).toBe('2');
       // Relative to the edge's root, wherever the site folder sits under it.
       const nested = await serveStaticFile(dir, '/assets/app.js', { edgeRoot: path.dirname(path.dirname(dir)) });
       expect(nested!.headers.get('x-entrify-static-file'))
