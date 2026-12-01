@@ -220,6 +220,10 @@ DB_POOL_TIMEOUT_SECONDS="10"
 # Postgres cancels any longer statement (0 = no limit)
 DB_STATEMENT_TIMEOUT_MS="30000"
 
+# Daily bandwidth per tenant site, in whole GB per UTC day (optional — default shown).
+# A site over it answers 429 until midnight UTC (0 = no cap)
+SITE_BANDWIDTH_GB_PER_DAY="5"
+
 # Admin / contributor account (used by seed script)
 # Set these to auto-provision the first CONTRIBUTOR account on startup
 CONTRIBUTOR_EMAIL="admin@yourdomain.com"
@@ -775,6 +779,7 @@ pm2 set pm2-logrotate:retain 7
 | Admin dashboard not accessible | Verify the session JWT contains `role: CONTRIBUTOR`; re-run the seed script if needed |
 | Too many concurrent builds overloading server | Lower `BULLMQ_CONCURRENCY` in `.env` and restart the worker |
 | Build times out | Increase `BULLMQ_JOB_TIMEOUT_MS` (default 15 min); large images may need more |
+| A site answers 429 "daily bandwidth limit" | It served `SITE_BANDWIDTH_GB_PER_DAY` GB (default 5) today and comes back at midnight UTC. `pm2 logs dropdeploy-app` shows `Site reached its daily bandwidth limit` with its project id. Raise the limit (or set 0 for no cap) and restart `dropdeploy-app`; the day's count stays in Redis under `bw:<projectId>:<yyyymmdd>` |
 | Log output missing / too verbose | Adjust `LOG_LEVEL` in `.env` (`info` recommended for production, `debug` for troubleshooting) |
 
 ---

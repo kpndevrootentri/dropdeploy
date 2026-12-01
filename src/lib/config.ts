@@ -15,6 +15,10 @@ const envBool = (defaultValue: boolean) =>
     .optional()
     .transform((v) => (v === undefined || v === '' ? defaultValue : ['1', 'true', 'yes', 'on'].includes(v.trim().toLowerCase())));
 
+/** An optional integer env var; unset, empty or blank means the default (z.coerce would turn "" or " " into 0). */
+const envInt = (min: number, defaultValue: number) =>
+  z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? undefined : v), z.coerce.number().int().min(min).default(defaultValue));
+
 const envSchema = z.object({
   DATABASE_URL: z.string().url(),
   REDIS_HOST: z.string().default('localhost'),
@@ -116,11 +120,11 @@ const envSchema = z.object({
   // Without these the proxy 404s any named host it does not recognise once
   // custom domains are enabled.
   PLATFORM_EXTRA_HOSTS: z.string().optional(),
+  // GB (2^30 bytes) each tenant site may serve per UTC day; past it the site
+  // answers 429 until midnight UTC. Every tenant byte leaves through this one
+  // server, and outbound traffic is billed. 0 turns the cap off.
+  SITE_BANDWIDTH_GB_PER_DAY: envInt(0, 5),
 });
-
-/** An optional integer env var; unset, empty or blank means the default (z.coerce would turn "" or " " into 0). */
-const envInt = (min: number, defaultValue: number) =>
-  z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? undefined : v), z.coerce.number().int().min(min).default(defaultValue));
 
 /**
  * Prisma pool and query limits, applied to DATABASE_URL by src/lib/prisma.ts

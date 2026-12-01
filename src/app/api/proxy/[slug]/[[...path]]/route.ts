@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { splitCookiesString } from 'next/dist/server/web/utils';
 import { prisma } from '@/lib/prisma';
 import * as nodePath from 'path';
-import { serveStaticFile, STATIC_FILE_HEADER } from '@/lib/static-serve';
+import { serveStaticFile, STATIC_FILE_HEADER, STATIC_SIZE_HEADER } from '@/lib/static-serve';
+import { isOverDailyLimit, mayHandOff, meterResponse, secondsUntilUtcMidnight } from '@/lib/site-bandwidth';
 import { getSiteToken, isAuthSetCookie, withoutAuthCookie } from '@/lib/auth-cookie';
 import { getConfig } from '@/lib/config';
 import { mayServeTenant } from '@/lib/platform-host';
@@ -53,6 +54,8 @@ const STRIP_RESPONSE = new Set([
   'clear-site-data',
   // The edge would send whichever static file it names, another site's private files included.
   STATIC_FILE_HEADER,
+  // A tenant app could otherwise under-report its own bandwidth.
+  STATIC_SIZE_HEADER,
 ]);
 
 /**
@@ -117,15 +120,15 @@ function downloadName(disposition: string, path: string[]): string {
 }
 
 /**
- * Returns a 3D isometric HTML denial page for private URLs.
+ * Returns a 3D isometric HTML page showing `status`, for private URLs and sites over their limit.
  */
-function denialResponse(): NextResponse {
+function errorPage(status: number, heading: string, message: string): NextResponse {
   const html = `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>401 Access Denied</title>
+<title>${status} ${heading}</title>
 <style>
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -249,21 +252,19 @@ function denialResponse(): NextResponse {
   <div class="orb orb-3"></div>
 
   <div class="digits">
-    <span class="d">4</span>
-    <span class="d">0</span>
-    <span class="d">1</span>
+    ${[...String(status)].map((digit) => `<span class="d">${digit}</span>`).join('\n    ')}
   </div>
 
   <div class="label">
-    <h2>Access Denied</h2>
+    <h2>${heading}</h2>
     <div class="divider"></div>
-    <p>You don't have permission to view this page.</p>
+    <p>${message}</p>
   </div>
 </body>
 </html>`;
 
   return new NextResponse(html, {
-    status: 401,
+    status,
     headers: { 'Content-Type': 'text/html; charset=utf-8' },
   });
 }
@@ -357,10 +358,17 @@ async function handler(
     }
 
     if (!authorized) {
-      return denialResponse();
+      return errorPage(401, 'Access Denied', "You don't have permission to view this page.");
     }
   }
   // ─────────────────────────────────────────────────────────────────────────
+
+  if (isOverDailyLimit(deployment.projectId)) {
+    const page = errorPage(429, 'Bandwidth limit reached', 'This site has reached its daily bandwidth limit. It will be back tomorrow (UTC).');
+    page.headers.set('Retry-After', String(secondsUntilUtcMidnight()));
+    page.headers.set('Cache-Control', 'no-store');
+    return page;
+  }
 
   // Catch-all params drop a trailing slash; Django/WordPress routes depend on it.
   const trailingSlash = request.nextUrl.pathname.endsWith('/') ? '/' : '';
@@ -375,7 +383,7 @@ async function handler(
     const isLocalDev = NODE_ENV !== 'production' && !!NEXT_PUBLIC_APP_URL?.includes('localhost');
     // Off without a configured token: then no client and no other proxy can switch it on.
     const handOff = !!INTERNAL_EDGE_TOKEN && ['GET', 'HEAD'].includes(request.method)
-      && secretMatches(request.headers.get(STATIC_EDGE_HEADER), INTERNAL_EDGE_TOKEN);
+      && secretMatches(request.headers.get(STATIC_EDGE_HEADER), INTERNAL_EDGE_TOKEN) && mayHandOff(request);
     const response = await serveStaticFile(serveDir, targetPath, {
       slug: isLocalDev ? slug : undefined,
       ifNoneMatch: request.headers.get('if-none-match'),
@@ -398,7 +406,7 @@ async function handler(
         },
       }).catch(() => {});
     }
-    return response;
+    return meterResponse(deployment.projectId, request, response);
   }
 
   if (!deployment.containerPort) {
@@ -514,11 +522,11 @@ async function handler(
     }).catch(() => {});
   }
 
-  return new NextResponse(upstream.body, {
+  return meterResponse(deployment.projectId, request, new NextResponse(upstream.body, {
     status: upstream.status,
     statusText: upstream.statusText,
     headers: responseHeaders,
-  });
+  }));
 }
 
 export const GET = handler;

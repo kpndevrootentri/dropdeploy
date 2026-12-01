@@ -50,6 +50,7 @@ describe('getConfig', () => {
       CUSTOM_DOMAINS_ENABLED: false,
       TLS_CHECK_ENABLED: false,
       EDGE_TLS_ADDRESS: '127.0.0.1:443',
+      SITE_BANDWIDTH_GB_PER_DAY: 5,
     });
   });
 
@@ -70,6 +71,7 @@ describe('getConfig', () => {
         STATIC_SERVE_DIR: '/srv/static-sites',
         NODE_ENV: 'production',
         SES_REGION: '',
+        SITE_BANDWIDTH_GB_PER_DAY: '0',
       }),
     ).toMatchObject({
       REDIS_PORT: 6380,
@@ -85,7 +87,9 @@ describe('getConfig', () => {
       UPLOADS_DIR: '/srv/uploads',
       NODE_ENV: 'production',
       SES_REGION: '',
+      SITE_BANDWIDTH_GB_PER_DAY: 0,
     });
+    expect(await configFor({ ...REQUIRED, SITE_BANDWIDTH_GB_PER_DAY: ' ' })).toMatchObject({ SITE_BANDWIDTH_GB_PER_DAY: 5 });
   });
 
   it('turns a non-numeric REDIS_PORT into NaN rather than refusing it', async () => {
@@ -127,6 +131,8 @@ describe('getConfig', () => {
     ['INTERNAL_EDGE_TOKEN', 'too-short'],
     ['SES_REGION', 'mumbai'],
     ['BASE_DOMAIN', ''],
+    ['SITE_BANDWIDTH_GB_PER_DAY', '-1'],
+    ['SITE_BANDWIDTH_GB_PER_DAY', '2.5'],
   ])('refuses %s=%j', async (key, value) => {
     await expect(configFor({ ...REQUIRED, [key]: value })).rejects.toThrow(/^Invalid env: /);
   });

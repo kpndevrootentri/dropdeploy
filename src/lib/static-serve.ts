@@ -23,6 +23,12 @@ import { NextResponse } from 'next/server';
  */
 export const STATIC_FILE_HEADER = 'x-entrify-static-file';
 
+/**
+ * The served file's size, for the site's bandwidth count (src/lib/site-bandwidth.ts),
+ * which removes it before the response leaves. The proxy route strips it from container responses.
+ */
+export const STATIC_SIZE_HEADER = 'x-entrify-static-size';
+
 export function getMimeType(filePath: string): string {
   const ext = nodePath.extname(filePath).toLowerCase();
   const map: Record<string, string> = {
@@ -139,6 +145,7 @@ async function respondWithFile(
     'Cache-Control': isHashed ? 'public, max-age=31536000, immutable' : isHtml ? 'no-cache' : 'public, max-age=3600',
     // Saved under its real name, so a page's download="…" attribute cannot rename it.
     'Content-Disposition': `inline; filename*=UTF-8''${encodeURIComponent(nodePath.basename(filePath))}`,
+    [STATIC_SIZE_HEADER]: String(stat.size),
   };
 
   // HTML rewritten for local dev has a different body, so no validator for it.
