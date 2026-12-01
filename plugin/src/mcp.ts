@@ -108,7 +108,8 @@ async function listSitesTool(api: EntrifyApi, apiUrl: string) {
 }
 
 async function callTool(name: string, args: Record<string, unknown>) {
-  const creds = await readCredentials();
+  const creds = await readCredentials().catch((err: Error) => err);
+  if (creds instanceof Error) return failed(creds.message);
   if (!creds) return failed(needsToken(process.env.ENTRIFY_URL || PRODUCTION_URL));
   const api = new EntrifyApi(creds);
   try {

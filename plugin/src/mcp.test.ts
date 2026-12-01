@@ -63,8 +63,8 @@ after(async () => {
 interface Message { id?: number | null; result?: { [key: string]: unknown; instructions: string; content: { text: string }[] }; error?: { code: number; message: string } }
 
 /** Starts `entrify mcp` with a temp HOME and APPDATA, so the real saved login is never read. */
-function startMcp(token: string | undefined) {
-  const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, APPDATA: home, ENTRIFY_TOKEN: token, ENTRIFY_URL: baseUrl };
+function startMcp(token: string | undefined, url = baseUrl) {
+  const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, APPDATA: home, ENTRIFY_TOKEN: token, ENTRIFY_URL: url };
   if (token === undefined) delete env.ENTRIFY_TOKEN;
   delete env.DROPDEPLOY_TOKEN;
   delete env.DROPDEPLOY_URL;
@@ -186,4 +186,14 @@ test('without a token, the tools say how to add one in Claude Desktop', { timeou
   await once(child, 'exit');
   for (const line of lines) JSON.parse(line);
   assert.equal(uploadedNames.length, 1, 'no upload without a token');
+});
+
+test('a token is never sent to the retired en3 domain, and the server keeps running', { timeout: 30_000 }, async () => {
+  const { child, call } = startMcp(TOKEN, 'https://app.en3.wtf');
+  const out = await call(1, {}, 'list_my_sites');
+  assert.equal(out.isError, true);
+  assert.equal(out.content[0].text, 'ENTRIFY_URL or DROPDEPLOY_URL points at app.en3.wtf, which is retired. Set it to https://entrify.site, or unset it.');
+  child.stdin.end();
+  const [exitCode] = await once(child, 'exit');
+  assert.equal(exitCode, 0);
 });
