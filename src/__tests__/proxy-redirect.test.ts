@@ -49,7 +49,7 @@ describe('proxy route redirects', () => {
       containerPort: PORT,
       servingMethod: 'CONTAINER',
       projectId: 'p1',
-      project: { id: 'p1', isPrivate: false, userId: 'u1' },
+      project: { id: 'p1', isPrivate: false, userId: 'u1', user: { suspendedAt: null } },
     });
     global.fetch = jest.fn(async (url: unknown, init?: RequestInit) => {
       upstreamUrl = url;

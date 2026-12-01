@@ -307,7 +307,7 @@ async function handler(
       containerPort: true,
       servingMethod: true,
       projectId: true,
-      project: { select: { id: true, isPrivate: true, userId: true, cohortId: true } },
+      project: { select: { id: true, isPrivate: true, userId: true, cohortId: true, stoppedAt: true, user: { select: { suspendedAt: true } } } },
     },
   });
 
@@ -316,6 +316,12 @@ async function handler(
       { error: `No active deployment found for "${slug}"` },
       { status: 404 }
     );
+  }
+
+  // An admin stop or the owner's suspension takes the site down. Checked here
+  // because a static site has no container to stop.
+  if (deployment.project.stoppedAt || deployment.project.user.suspendedAt) {
+    return NextResponse.json({ error: 'This site is unavailable.' }, { status: 503 });
   }
 
   // ── Private URL gate ─────────────────────────────────────────────────────

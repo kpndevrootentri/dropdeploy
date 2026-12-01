@@ -75,11 +75,11 @@ describe('Project.stoppedAt', () => {
     expect(projectRepo.setStoppedAt).not.toHaveBeenCalled();
   });
 
-  it('refuses to stop a project with no container, e.g. a static site', async () => {
+  it('stops a site with no container, e.g. a static site, by marking it', async () => {
     const { service, projectRepo, docker } = setup(null);
-    await expect(service.stopContainer('p1')).rejects.toThrow('no container to stop');
+    await service.stopContainer('p1');
     expect(docker.stopContainer).not.toHaveBeenCalled();
-    expect(projectRepo.setStoppedAt).not.toHaveBeenCalled();
+    expect(projectRepo.setStoppedAt).toHaveBeenCalledWith('p1', expect.any(Date));
   });
 
   it.each([
@@ -110,11 +110,12 @@ describe('Project.stoppedAt', () => {
     expect(calls).toEqual(['restart', 'clearStopped']);
   });
 
-  it('a deployment going live clears stoppedAt in the same transaction', async () => {
-    await new DeploymentRepository().activate('d2', 'p1', 'shop', { containerPort: 3005 });
+  it('a deployment going live clears, in the same transaction, only a stop older than it, unless its owner is suspended', async () => {
+    const createdAt = new Date();
+    await new DeploymentRepository().activate({ deploymentId: 'd2', projectId: 'p1', subdomain: 'shop', data: { containerPort: 3005 }, deploymentCreatedAt: createdAt });
     const ops = (prisma.$transaction as jest.Mock).mock.calls[0][0] as unknown[];
     expect(ops).toContainEqual({
-      projectUpdateMany: { where: { id: 'p1', stoppedAt: { not: null } }, data: { stoppedAt: null } },
+      projectUpdateMany: { where: { id: 'p1', stoppedAt: { lt: createdAt }, user: { suspendedAt: null } }, data: { stoppedAt: null } },
     });
     expect(ops).toContainEqual({
       projectUpdateMany: { where: { id: 'p1', unhealthySince: { not: null } }, data: { unhealthySince: null, healthReason: null } },

@@ -16,6 +16,7 @@ import { getConfig } from '@/lib/config';
 import { createLogger } from '@/lib/logger';
 import { scanPackages } from './package-scanner';
 import { failureReason, redact } from './failure-reason';
+import { assertNotStoppedDuringDeploy, assertOwnerMayDeploy } from './deploy-guard';
 import { detectFromFiles } from '@/lib/type-detector';
 import { NotFoundError, ConflictError, ValidationError } from '@/lib/errors';
 import { parseSafeRepoUrl } from '@/lib/git-url';
@@ -54,7 +55,15 @@ export class DeploymentService {
     if (project.userId !== userId) {
       throw new NotFoundError('Project');
     }
+    await assertOwnerMayDeploy(this.projectRepo, projectId);
 
+    return this.enqueueDeployment(projectId);
+  }
+
+  /** An admin's redeploy: it lifts an admin stop, but is refused while the owner is suspended. */
+  async createAdminDeployment(projectId: string): Promise<{ deployment: Deployment; queued: boolean }> {
+    const state = await this.projectRepo.findStopState(projectId);
+    if (state?.user.suspendedAt) throw new ConflictError('The owner is suspended. Reinstate them first.');
     return this.enqueueDeployment(projectId);
   }
 
@@ -69,6 +78,7 @@ export class DeploymentService {
     if (!project) {
       throw new NotFoundError('Project');
     }
+    await assertOwnerMayDeploy(this.projectRepo, projectId);
     return this.enqueueDeployment(projectId);
   }
 
@@ -146,6 +156,7 @@ export class DeploymentService {
     if (!target || target.project.userId !== userId || target.projectId !== projectId) {
       throw new NotFoundError('Deployment');
     }
+    await assertOwnerMayDeploy(this.projectRepo, projectId);
     if (target.status !== 'DEPLOYED' || !target.imageTag) {
       throw new ValidationError('Only a previous successful deployment whose image is still kept can be rolled back to');
     }
@@ -220,6 +231,7 @@ export class DeploymentService {
         `Only FAILED deployments can be retried (current status: ${deployment.status})`
       );
     }
+    await assertOwnerMayDeploy(this.projectRepo, deployment.projectId);
     const updated = await this.deploymentRepo.update(deploymentId, {
       status: 'QUEUED',
       buildStep: null,
@@ -358,6 +370,8 @@ export class DeploymentService {
     let envValues: string[] = [];
 
     try {
+      // Fails a deploy queued before a stop or suspension without cloning or building anything.
+      await assertNotStoppedDuringDeploy(this.projectRepo, project.id, deployment.createdAt);
       await this.deploymentRepo.update(deploymentId, {
         status: 'BUILDING',
         buildStep: deployment.rollbackOfId ? 'STARTING' : 'CLONING',
@@ -470,15 +484,17 @@ export class DeploymentService {
       const isStaticDeploy = STATIC_CAPABLE_TYPES.has(project.type) && project.useStaticHosting;
 
       if (isStaticDeploy) {
+        await assertNotStoppedDuringDeploy(this.projectRepo, project.id, deployment.createdAt);
         await this.deploymentRepo.update(deploymentId, { buildStep: 'EXTRACTING' });
         addMarker('Extracting static files...');
         await this.publishStaticFiles(imageName, project.slug, deploymentId);
 
-        await this.deploymentRepo.activate(deploymentId, project.id, project.slug, {
-          buildLog: logLines.join(''),
-          containerPort: null,
-          servingMethod: 'STATIC_FILES',
-          completedAt: new Date(),
+        await this.deploymentRepo.activate({
+          deploymentId,
+          projectId: project.id,
+          subdomain: project.slug,
+          data: { buildLog: logLines.join(''), containerPort: null, servingMethod: 'STATIC_FILES', completedAt: new Date() },
+          deploymentCreatedAt: deployment.createdAt,
         });
         // A project that switched from a container to static hosting.
         await this.docker.stopAndRemoveContainer(liveContainerName(project.slug));
@@ -514,15 +530,24 @@ export class DeploymentService {
           onLog('  The previous deployment is still live.\n');
           throw err;
         }
+        // A stop that arrived during the build wins: this container must not go live and undo it.
+        try {
+          await assertNotStoppedDuringDeploy(this.projectRepo, project.id, deployment.createdAt);
+        } catch (err) {
+          await this.docker.stopAndRemoveContainer(candidate);
+          onLog(`✗ ${(err as Error).message}\n`);
+          throw err;
+        }
         addMarker('App is listening — switching traffic...');
 
         // Traffic moves here, atomically: the proxy reads the live port from
         // this row on every request.
-        await this.deploymentRepo.activate(deploymentId, project.id, project.slug, {
-          buildLog: logLines.join(''),
-          containerPort,
-          servingMethod: 'CONTAINER',
-          completedAt: new Date(),
+        await this.deploymentRepo.activate({
+          deploymentId,
+          projectId: project.id,
+          subdomain: project.slug,
+          data: { buildLog: logLines.join(''), containerPort, servingMethod: 'CONTAINER', completedAt: new Date() },
+          deploymentCreatedAt: deployment.createdAt,
         });
         await this.docker.promoteContainer(project.slug, candidate);
         // The previous build's image lost its tag to this one and its

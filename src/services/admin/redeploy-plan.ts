@@ -13,6 +13,8 @@ export interface RedeployCandidate {
   lastStatus: string | null;
   /** When an admin stopped the live container, or null while it runs. */
   stoppedAt: Date | null;
+  /** When the owner was suspended, or null; an admin redeploy is refused while it is set. */
+  ownerSuspendedAt: Date | null;
 }
 
 export interface RedeployFilters {
@@ -48,6 +50,7 @@ export function planRedeployAll(
       project.source === 'UPLOAD' ? 'Upload — nothing to pull; the owner uploads a new version'
       : !project.githubUrl ? 'No repository URL'
       : project.lastStatus === null ? 'Never deployed'
+      : project.ownerSuspendedAt ? 'Owner suspended'
       // A deploy going live starts the container, undoing the stop.
       : project.stoppedAt ? 'Stopped by an admin; restart it first'
       // A new deploy would cancel a queued one (supersede) or wait behind a running one.

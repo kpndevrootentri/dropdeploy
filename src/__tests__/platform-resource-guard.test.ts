@@ -78,7 +78,7 @@ describe('buildAndDeploy with a platform slug', () => {
     };
     const git = { ensureRepo: jest.fn() };
     const envVar = { resolveForDeployment: jest.fn(async () => ({})) };
-    const service = new DeploymentService(deploymentRepo, {}, {}, docker, git, envVar);
+    const service = new DeploymentService(deploymentRepo, { findStopState: async () => null }, {}, docker, git, envVar);
     return { service, deploymentRepo, docker, git };
   }
 

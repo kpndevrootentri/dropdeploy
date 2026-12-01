@@ -80,7 +80,7 @@ describe('private site gate', () => {
       containerPort: 4123,
       servingMethod: 'CONTAINER',
       projectId: 'p1',
-      project: { id: 'p1', isPrivate: true, userId: 'u1', cohortId: 'c1' },
+      project: { id: 'p1', isPrivate: true, userId: 'u1', cohortId: 'c1', user: { suspendedAt: null } },
     });
     canView.mockResolvedValue(true);
     getConfig().INTERNAL_EDGE_TOKEN = EDGE_TOKEN;
@@ -243,7 +243,7 @@ describe('private site gate', () => {
       containerPort: 4123,
       servingMethod: 'CONTAINER',
       projectId: 'p1',
-      project: { id: 'p1', isPrivate: false, userId: 'u1', cohortId: null },
+      project: { id: 'p1', isPrivate: false, userId: 'u1', cohortId: null, user: { suspendedAt: null } },
     });
     upstream.mockResolvedValueOnce(new Response('site', { status: 200, headers: { 'Cache-Control': 'public, max-age=600' } }));
     expect((await open()).headers.get('cache-control')).toBe('public, max-age=600');
@@ -254,7 +254,7 @@ describe('private site gate', () => {
       containerPort: null,
       servingMethod: 'STATIC_FILES',
       projectId: 'p1',
-      project: { id: 'p1', isPrivate, userId: 'u1', cohortId: null },
+      project: { id: 'p1', isPrivate, userId: 'u1', cohortId: null, user: { suspendedAt: null } },
     });
 
   it('serves a private static file private, no-cache, and leaves a public one cacheable', async () => {

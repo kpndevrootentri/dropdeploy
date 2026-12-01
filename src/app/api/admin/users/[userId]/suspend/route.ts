@@ -9,7 +9,7 @@ const suspendSchema = z.object({ suspended: z.boolean() });
 
 /**
  * PATCH /api/admin/users/[userId]/suspend – suspend or reinstate a user (contributor only).
- * Suspension blocks sign-in and revokes every session; the user's sites keep running.
+ * Suspension blocks sign-in, revokes every session and stops the user's sites; reinstating does not restart them.
  */
 export async function PATCH(
   req: NextRequest,

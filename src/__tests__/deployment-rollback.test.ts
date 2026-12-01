@@ -44,7 +44,7 @@ function makeService(rows: Row[]) {
       await fs.promises.writeFile(path.join(dest, 'index.html'), 'v2');
     }),
   };
-  const service = new DeploymentService(deploymentRepo, {}, queue, docker, {}, {});
+  const service = new DeploymentService(deploymentRepo, { findStopState: async () => null }, queue, docker, {}, {});
   return { service, created, queue, docker };
 }
 
@@ -118,7 +118,7 @@ describe('a failed build', () => {
       findById: async () => null, // the image to roll back to is gone
       update: async (_id: string, data: Row) => Object.assign(row, data),
     };
-    const service = new DeploymentService(deploymentRepo, {}, {}, {}, {}, {});
+    const service = new DeploymentService(deploymentRepo, { findStopState: async () => null }, {}, {}, {}, {});
     await expect(service.buildAndDeploy('dep-3')).rejects.toThrow(/no longer has an image/);
     expect(row).toMatchObject({ status: 'FAILED', buildStep: 'STARTING' });
   });

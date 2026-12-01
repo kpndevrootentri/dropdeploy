@@ -133,7 +133,7 @@ function setup(over: { project?: Record<string, unknown>; rollbackOfId?: string 
   };
   const git = { ensureRepo: jest.fn(async () => ({ workDir: WORK_DIR, commitHash: 'abc1234' })) };
   const envVar = { resolveForDeployment: jest.fn(async () => ({ API_KEY: 'sk-live-123456' })) };
-  const service = new DeploymentService(deploymentRepo as never, {} as never, {} as never, docker as never, git as never, envVar as never);
+  const service = new DeploymentService(deploymentRepo as never, { findStopState: async () => null } as never, {} as never, docker as never, git as never, envVar as never);
   return { service, row, docker, git, deploymentRepo };
 }
 
@@ -253,7 +253,7 @@ describe('each way a deployment fails records where and why', () => {
   it('an upload that cannot be extracted', async () => {
     const row: Record<string, unknown> = {};
     const repo = { create: async () => ({ id: 'dep-u' }), update: async (_id: string, data: Record<string, unknown>) => Object.assign(row, data) };
-    const service = new UploadDeployService(repo as never);
+    const service = new UploadDeployService(repo as never, { findStopState: async () => null });
     await expect(service.deploy(Buffer.from('not a zip'), 'zip', { id: 'p1', slug: 'site' } as never)).rejects.toThrow();
     expect(row).toMatchObject({ status: 'FAILED', failureReason: 'Invalid or corrupted zip file' });
   });
@@ -262,7 +262,7 @@ describe('each way a deployment fails records where and why', () => {
     jest.spyOn(fs.promises, 'writeFile').mockRejectedValueOnce(new Error(`ENOSPC: no space left on device, open '${WORK_DIR}/site.staging-1/index.html'`));
     const row: Record<string, unknown> = {};
     const repo = { create: async () => ({ id: 'dep-u' }), update: async (_id: string, data: Record<string, unknown>) => Object.assign(row, data) };
-    const service = new UploadDeployService(repo as never);
+    const service = new UploadDeployService(repo as never, { findStopState: async () => null });
     await expect(service.deploy(Buffer.from('<h1>hi</h1>'), 'html', { id: 'p1', slug: 'site' } as never)).rejects.toThrow('ENOSPC');
     expect(row).toMatchObject({ status: 'FAILED', failureReason: "ENOSPC: no space left on device, open 'site.staging-1/index.html'" });
     expect(row.buildLog).toBe(row.failureReason);
@@ -275,7 +275,7 @@ describe('each way a deployment fails records where and why', () => {
       update: jest.fn(async (_id: string, data: Record<string, unknown>) => Object.assign(row, data)),
       findBuildingDeployment: async () => null,
     };
-    const service = new DeploymentService(repo as never, {} as never, { retryFailed: jest.fn() } as never, {} as never, {} as never, {} as never);
+    const service = new DeploymentService(repo as never, { findStopState: async () => null } as never, { retryFailed: jest.fn() } as never, {} as never, {} as never, {} as never);
     await service.retryFailedDeployment('dep-1', 'u1');
     expect(row).toMatchObject({ status: 'QUEUED', buildStep: null, failureReason: null });
   });

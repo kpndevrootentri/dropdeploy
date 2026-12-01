@@ -1,10 +1,12 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { deploymentRepository, type IDeploymentRepository } from '@/repositories/deployment.repository';
+import { projectRepository, type IProjectRepository } from '@/repositories/project.repository';
 import { extractZipToDir, writeSingleHtmlToDir } from './upload.service';
 import { getConfig } from '@/lib/config';
 import { getDeployedProjectUrl } from '@/lib/project-url';
 import { failureReason } from '@/services/deployment/failure-reason';
+import { assertOwnerMayDeploy } from '@/services/deployment/deploy-guard';
 import { NotFoundError, ValidationError } from '@/lib/errors';
 import type { Deployment, Project } from '@prisma/client';
 import type { UploadFileType } from '@/lib/upload-utils';
@@ -23,7 +25,10 @@ export interface IUploadDeployService {
 }
 
 export class UploadDeployService implements IUploadDeployService {
-  constructor(private readonly deployRepo: IDeploymentRepository) {}
+  constructor(
+    private readonly deployRepo: IDeploymentRepository,
+    private readonly projectRepo: Pick<IProjectRepository, 'findStopState'>,
+  ) {}
 
   async deploy(
     buffer: Buffer,
@@ -31,6 +36,7 @@ export class UploadDeployService implements IUploadDeployService {
     project: Project,
     rollbackOfId?: string,
   ): Promise<DeployUploadResult> {
+    await assertOwnerMayDeploy(this.projectRepo, project.id);
     const { STATIC_SERVE_DIR } = getConfig();
     const destDir = path.join(STATIC_SERVE_DIR, project.slug);
 
@@ -118,4 +124,4 @@ function keptFilePath(slug: string, deploymentId: string, fileType: UploadFileTy
   return path.join(/*turbopackIgnore: true*/ getConfig().UPLOADS_DIR, slug, `${deploymentId}.${fileType}`);
 }
 
-export const uploadDeployService = new UploadDeployService(deploymentRepository);
+export const uploadDeployService = new UploadDeployService(deploymentRepository, projectRepository);

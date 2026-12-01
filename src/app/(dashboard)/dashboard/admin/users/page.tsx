@@ -278,8 +278,8 @@ export default function AdminUsersPage(): React.ReactElement {
     return runUserAction(
       `${u.id}:suspend`,
       suspend
-        ? `Suspend "${u.email}"? They are signed out everywhere and cannot sign in. Their sites keep running.`
-        : `Reinstate "${u.email}"? They will be able to sign in again.`,
+        ? `Suspend "${u.email}"? They are signed out everywhere and cannot sign in. Their sites are stopped too.`
+        : `Reinstate "${u.email}"? They will be able to sign in again. Their sites stay stopped until an admin restarts them.`,
       `/api/admin/users/${u.id}/suspend`,
       { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ suspended: suspend }) },
     );
@@ -577,7 +577,7 @@ export default function AdminUsersPage(): React.ReactElement {
 
                         {/* Suspend / Unsuspend */}
                         <button
-                          title={u.suspendedAt ? 'Unsuspend — Let this user sign in again' : 'Suspend — Block sign-in and sign out everywhere; sites keep running'}
+                          title={u.suspendedAt ? 'Unsuspend — Let this user sign in again' : 'Suspend — Block sign-in, sign out everywhere and stop their sites'}
                           disabled={!!isActing}
                           onClick={() => void handleSuspend(u)}
                           className="inline-flex flex-col items-center gap-0.5 px-2 py-1.5 rounded-md border border-transparent text-muted-foreground hover:bg-red-50 hover:text-red-600 hover:border-red-200 dark:hover:bg-red-950 dark:hover:text-red-400 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
