@@ -55,6 +55,12 @@ jest.mock('@/lib/prisma', () => ({
   },
 }));
 
+// The real parser, wrapped so a test can see whether it ran and how far it read.
+jest.mock('@/lib/dotenv', () => {
+  const actual = jest.requireActual('@/lib/dotenv');
+  return { ...actual, parseDotenv: jest.fn(actual.parseDotenv) };
+});
+
 const mockSession = { userId: 'owner', email: 'o@entri.me', role: 'USER', mustResetPassword: false };
 jest.mock('@/lib/get-session', () => ({ getSession: async () => mockSession }));
 jest.mock('@/services/project', () => {
@@ -75,6 +81,7 @@ const { POST } = require('@/app/api/projects/[id]/env-vars/bulk/route');
 const { POST: createOne } = require('@/app/api/projects/[id]/env-vars/route');
 const { encryptionService } = require('@/services/encryption');
 const { checkEnvVarRateLimit } = require('@/lib/rate-limit');
+const { parseDotenv } = require('@/lib/dotenv');
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 async function bulk(body: unknown, { projectId = 'p1', userId = 'owner' } = {}): Promise<{ status: number; json: { success: boolean; data?: unknown; error?: { message: string } } }> {
@@ -94,6 +101,7 @@ beforeEach(() => {
   mockDb.failOnKey = null;
   mockAudit.length = 0;
   mockAuditWrites.count = 0;
+  parseDotenv.mockClear();
 });
 
 describe('POST /api/projects/[id]/env-vars/bulk', () => {
@@ -163,16 +171,18 @@ describe('POST /api/projects/[id]/env-vars/bulk', () => {
     expect(mockDb.rows.size).toBe(200);
   });
 
-  it('refuses a body over the size limit, and a file at the limit, without slowing down', async () => {
-    let started = Date.now();
+  it('refuses a body over the size limit before parsing it, and reads a file at the limit only up to the cap', async () => {
     const tooBig = await bulk({ content: '1=1\n'.repeat(1_000_000) });
-    expect(Date.now() - started).toBeLessThan(100);
     expect(tooBig.json.error?.message).toBe('The .env file is too large');
+    expect(parseDotenv).not.toHaveBeenCalled();
 
-    started = Date.now();
+    const started = Date.now();
     const full = await bulk({ content: 'A=1\n'.repeat(525_000) });
-    expect(Date.now() - started).toBeLessThan(100);
+    // Not a speed target: the cap check below covers the cost; this only catches a quadratic parse, which takes minutes here.
+    expect(Date.now() - started).toBeLessThan(2_000);
     expect(full.json.error?.message).toBe('At most 200 variables at a time');
+    expect(parseDotenv).toHaveBeenCalledTimes(1);
+    expect(parseDotenv.mock.results[0].value.entries).toHaveLength(201);
     expect(mockDb.rows.size).toBe(0);
   });
 

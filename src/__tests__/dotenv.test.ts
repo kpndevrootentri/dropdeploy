@@ -96,7 +96,8 @@ describe('checkEnvFile', () => {
     const content = '1=1\n'.repeat(MAX_ENV_FILE_LENGTH / 4);
     const started = Date.now();
     const { tooMany, invalid } = checkEnvFile(content);
-    expect(Date.now() - started).toBeLessThan(100);
+    // Not a speed target: the length check below proves the cap; this only catches a quadratic parse, which takes minutes here.
+    expect(Date.now() - started).toBeLessThan(2_000);
     expect(tooMany).toBe(true);
     expect(invalid).toHaveLength(201);
   });
