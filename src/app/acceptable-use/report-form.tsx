@@ -42,7 +42,8 @@ export function ReportForm(): React.ReactElement {
 
   if (sent) {
     return (
-      <p role="status" className="rounded-lg border border-border p-4 text-foreground">
+      // Focused when it appears: the button that had focus is gone, and this gets it read out.
+      <p role="status" tabIndex={-1} ref={(el) => el?.focus()} className="rounded-lg border border-border p-4 text-foreground">
         Thanks. Your report went to the Entrify admins, who will check the site and act on it. You won&apos;t get a
         reply.
       </p>
@@ -69,6 +70,7 @@ export function ReportForm(): React.ReactElement {
           id="report-reason"
           className="h-9 w-full rounded-md border bg-background px-2 text-sm text-foreground"
           value={reason}
+          // The options are the keys of ABUSE_REASONS, so the value is always an AbuseReason.
           onChange={(e) => setReason(e.target.value as AbuseReason)}
         >
           {Object.entries(ABUSE_REASONS).map(([key, label]) => (

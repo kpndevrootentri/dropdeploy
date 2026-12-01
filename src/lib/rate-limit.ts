@@ -81,7 +81,7 @@ export function checkRateLimit(
  */
 export function holdRateLimit(
   key: string,
-  opts: { windowMs: number; max: number; message?: string },
+  opts: Parameters<typeof checkRateLimit>[1],
   cost: number,
 ): { refused: NextResponse } | { refused: null; refund: (amount: number) => void } {
   const refused = checkRateLimit(key, opts, cost);
@@ -292,10 +292,10 @@ const DEPLOY_TRIGGER_MAX = 20; // 20 deployments per hour per user
 const WEBHOOK_DEPLOY_MAX = 30; // 30 push deployments per hour per project
 const WEBHOOK_OWNER_DEPLOY_MAX = 60; // 60 push deployments per hour per owner, across all their projects
 
-/** "Try again in 12 minutes." — the windows here are at most an hour, so minutes are precise enough. */
+/** "Try again in 12 minutes.", or in hours when it is more than an hour away. */
 function retryIn(seconds: number): string {
-  const minutes = Math.max(1, Math.ceil(seconds / 60));
-  return `Try again in ${minutes} minute${minutes === 1 ? '' : 's'}.`;
+  const [count, unit] = seconds > 3600 ? [Math.ceil(seconds / 3600), 'hour'] : [Math.max(1, Math.ceil(seconds / 60)), 'minute'];
+  return `Try again in ${count} ${unit}${count === 1 ? '' : 's'}.`;
 }
 
 /**
@@ -340,18 +340,27 @@ const ABUSE_REPORT_ALL_WINDOW_MS = 24 * 60 * 60_000; // 1 day
 // quota with invites and password resets, so a spread of IPs must not be able to use it all up.
 const ABUSE_REPORT_ALL_MAX = 30;
 
-/** Rate limit the public abuse report form — 5 reports/hour/IP, and 30/day across all IPs. */
+/** Rate limit the public abuse report form — 5 requests/hour/IP, whether or not they are valid. */
 export function checkAbuseReportRateLimit(ip: string): NextResponse | null {
-  return (
-    checkRateLimit(`abuse-report:${ip}`, {
-      windowMs: ABUSE_REPORT_WINDOW_MS,
-      max: ABUSE_REPORT_MAX,
-      message: (retryAfter) => `Too many reports from your network. Try again in ${Math.ceil(retryAfter / 60)} minutes.`,
-    }) ??
-    checkRateLimit('abuse-report:all', {
+  return checkRateLimit(`abuse-report:${ip}`, {
+    windowMs: ABUSE_REPORT_WINDOW_MS,
+    max: ABUSE_REPORT_MAX,
+    message: (s) => `Too many reports from your network. ${retryIn(s)}`,
+  });
+}
+
+/**
+ * Rate limit abuse reports across all IPs — 30/day. Hold it only for a report about to be emailed, and
+ * refund it when the email fails, so junk, trapped bots and an email outage cannot use up the day.
+ */
+export function holdAbuseReportDailyLimit(): ReturnType<typeof holdRateLimit> {
+  return holdRateLimit(
+    'abuse-report:all',
+    {
       windowMs: ABUSE_REPORT_ALL_WINDOW_MS,
       max: ABUSE_REPORT_ALL_MAX,
-      message: (retryAfter) => `Too many reports have been sent today. Try again in ${Math.ceil(retryAfter / 3600)} hours.`,
-    })
+      message: (s) => `Too many reports have been sent today. ${retryIn(s)}`,
+    },
+    1,
   );
 }

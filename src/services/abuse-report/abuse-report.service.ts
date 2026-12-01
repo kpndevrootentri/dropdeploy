@@ -1,9 +1,7 @@
 import { userRepository, type IUserRepository } from '@/repositories/user.repository';
-import { emailService, type EmailService } from '@/services/email';
+import { emailService, sendToEach, type EmailService } from '@/services/email';
 import { ABUSE_REASONS, type AbuseReason } from '@/lib/abuse-report';
-import { SES_SEND_GAP_MS } from '@/lib/email';
-import { getConfig } from '@/lib/config';
-import { sleep } from '@/lib/utils';
+import { appUrl } from '@/lib/email';
 
 export interface AbuseReport {
   url: string;
@@ -24,19 +22,14 @@ export class AbuseReportService {
   /** Emails the report to every admin who is not suspended. True when at least one email went out. */
   async report({ url, reason, details }: AbuseReport): Promise<boolean> {
     const admins = await this.users.findActiveAdminEmails();
-    const projects = `${getConfig().NEXT_PUBLIC_APP_URL?.replace(/\/+$/, '') ?? ''}/dashboard/admin/projects`;
+    const projects = appUrl('/dashboard/admin/projects');
     const subject = `${reason === 'appeal' ? 'Appeal' : 'Abuse report'}: ${url}`;
     const text =
       `Someone sent this from the Acceptable Use Policy page.\n\n` +
       `Site: ${url}\nReason: ${ABUSE_REASONS[reason]}\n\n${details}\n\n` +
       `The form takes no contact details, so there is no one to reply to. ` +
       `Stop the site or suspend its owner in Admin → Projects, or restart it if an appeal is right:\n${projects}\n`;
-    let hasSent = false;
-    for (const [i, to] of admins.entries()) {
-      if (i > 0) await sleep(SES_SEND_GAP_MS);
-      if (await this.email.send({ to, kind: 'abuse', subject, text })) hasSent = true;
-    }
-    return hasSent;
+    return sendToEach(this.email, admins, { kind: 'abuse', subject, text });
   }
 }
 

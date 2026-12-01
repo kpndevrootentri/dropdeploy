@@ -14,6 +14,7 @@ import { projectRepository, type IProjectRepository } from '@/repositories/proje
 import { answersHttp, dockerService, liveContainerName, type DockerService } from '@/services/docker/docker.service';
 import { emailService, type EmailService } from '@/services/email';
 import { getConfig } from '@/lib/config';
+import { SES_SEND_GAP_MS, appUrl } from '@/lib/email';
 import { createLogger } from '@/lib/logger';
 import { sleep } from '@/lib/utils';
 
@@ -26,8 +27,6 @@ const FAILURES_TO_DOWN = 3;
 const ALERT_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 /** This many sites going down in one sweep points at the platform, not at the apps. */
 const OUTAGE_SIZE = 5;
-/** The SES sandbox sends one email a second. */
-const EMAIL_GAP_MS = 1100;
 
 type WatchedProject = LiveContainer['project'];
 
@@ -117,7 +116,7 @@ export class ContainerHealthService {
       if (alert) toAlert.push(project);
     }
     for (const [i, project] of toAlert.entries()) {
-      if (i > 0) await sleep(EMAIL_GAP_MS);
+      if (i > 0) await sleep(SES_SEND_GAP_MS);
       await this.notifyDown(project);
     }
   }
@@ -143,9 +142,8 @@ export class ContainerHealthService {
 
   /** Tells the owner, once per incident. Outbound webhooks will emit site.down here. */
   private async notifyDown(project: WatchedProject): Promise<void> {
-    const { BASE_DOMAIN, NEXT_PUBLIC_APP_URL } = getConfig();
-    const host = `${project.slug}.${BASE_DOMAIN}`;
-    const dashboard = `${NEXT_PUBLIC_APP_URL?.replace(/\/+$/, '') ?? ''}/projects/${project.id}`;
+    const host = `${project.slug}.${getConfig().BASE_DOMAIN}`;
+    const dashboard = appUrl(`/projects/${project.id}`);
     await this.email.send({
       to: project.user.email,
       kind: 'health',

@@ -30,6 +30,14 @@ export function missingEmailSettings(): string[] {
   return [...(SES_REGION ? [] : ['SES_REGION']), ...(NEXT_PUBLIC_APP_URL ? [] : ['NEXT_PUBLIC_APP_URL'])];
 }
 
+/**
+ * An absolute link to `path` in the app, for emails; just `path` while NEXT_PUBLIC_APP_URL is not set.
+ * appUrl('/projects/p1') is 'https://entrify.site/projects/p1' when NEXT_PUBLIC_APP_URL is 'https://entrify.site/'.
+ */
+export function appUrl(path: string): string {
+  return `${getConfig().NEXT_PUBLIC_APP_URL?.replace(/\/+$/, '') ?? ''}${path}`;
+}
+
 /** Whether password links can be emailed. */
 export function isEmailConfigured(): boolean {
   return missingEmailSettings().length === 0;
