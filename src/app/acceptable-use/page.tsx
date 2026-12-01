@@ -1,12 +1,10 @@
 import type { Metadata } from 'next';
 import { docsBreadcrumbJsonLd, jsonLdScriptProps } from '@/lib/json-ld';
 import { DocsHeader, QA } from '@/components/docs/docs-ui';
+import { ReportForm } from './report-form';
 
 const PATH = '/acceptable-use';
 const TITLE = 'Acceptable Use Policy';
-// A mailbox, not the tenant domain; public/llms.txt states the same address.
-const ABUSE_EMAIL = 'abuse@entrify.site';
-
 export const metadata: Metadata = {
   title: TITLE,
   description:
@@ -25,12 +23,6 @@ const NOT_ALLOWED = [
   'Collecting other people\'s passwords or personal data without their consent',
 ];
 
-const abuseEmail = (
-  <a href={`mailto:${ABUSE_EMAIL}`} className="text-blue-500 hover:underline">
-    {ABUSE_EMAIL}
-  </a>
-);
-
 export default function AcceptableUsePage(): React.ReactElement {
   return (
     <div className="space-y-10">
@@ -39,7 +31,8 @@ export default function AcceptableUsePage(): React.ReactElement {
       <DocsHeader eyebrow="Policies" title={TITLE}>
         <p>
           Host only lawful sites and apps that don&apos;t harm people, other sites or Entrify. Entrify may stop a site
-          that breaks these rules without notice. To report abuse, email {abuseEmail}.
+          that breaks these rules without notice. To report abuse,{' '}
+          <a href="#report" className="text-blue-500 hover:underline">use the form below</a>.
         </p>
       </DocsHeader>
 
@@ -59,15 +52,18 @@ export default function AcceptableUsePage(): React.ReactElement {
 
       <QA id="report" question="How do I report abuse?">
         <p>
-          Email {abuseEmail} with the site&apos;s URL and what you saw, such as a page asking for passwords or a file that
-          shouldn&apos;t be there. You don&apos;t need an Entrify account.
+          Send the site&apos;s URL and what you saw, such as a page asking for passwords or a file that shouldn&apos;t be
+          there. You don&apos;t need an Entrify account. The report goes to the Entrify admins, who act on it; you
+          won&apos;t get a reply.
         </p>
+        <ReportForm />
       </QA>
 
       <QA id="appeal" question="How do I appeal?">
         <p>
-          If your site was stopped or your account suspended, email {abuseEmail} from your account&apos;s email address.
-          Say which site or account it is and why you think the decision is wrong.
+          If your site was stopped or your account suspended, use the <a href="#report" className="text-blue-500 hover:underline">form above</a> with
+          the reason &ldquo;Appeal&rdquo;. Say which site or account it is and why you think the decision is wrong. An
+          admin reviews it and restores the site if the decision was wrong.
         </p>
       </QA>
     </div>

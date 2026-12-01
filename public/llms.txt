@@ -47,7 +47,7 @@ Four ways; each gives the page its own URL in seconds. Limits: 50 MB and 500 fil
 
 ## Policies
 
-- [Acceptable Use Policy](https://entrify.site/acceptable-use): Not allowed: malware, phishing and impersonation, illegal content, copyright infringement (including torrent or piracy distribution), crypto mining, network abuse (port scanning, DDoS, spam, open proxies, VPN or Tor exit relays), using Entrify mainly as file or media storage, attacking the platform or other sites, and collecting credentials or personal data without consent. Entrify may stop such sites without notice and suspend the account. Report abuse, or appeal as the account owner, by emailing abuse@entrify.site with the site URL and what you saw.
+- [Acceptable Use Policy](https://entrify.site/acceptable-use): Not allowed: malware, phishing and impersonation, illegal content, copyright infringement (including torrent or piracy distribution), crypto mining, network abuse (port scanning, DDoS, spam, open proxies, VPN or Tor exit relays), using Entrify mainly as file or media storage, attacking the platform or other sites, and collecting credentials or personal data without consent. Entrify may stop such sites without notice and suspend the account. Report abuse, or appeal as the account owner, with the form at https://entrify.site/acceptable-use#report: the site URL and what you saw. Reports go to the admins; there is no reply.
 
 ## API
 

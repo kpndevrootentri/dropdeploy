@@ -4,6 +4,9 @@ import { getConfig } from '@/lib/config';
 /** Every email comes from this address; entrify.site must be a verified identity in SES_REGION. */
 export const EMAIL_FROM = 'noreply@entrify.site';
 
+/** The SES sandbox sends one email a second: wait this long between emails to several people. */
+export const SES_SEND_GAP_MS = 1100;
+
 let client: SESv2Client | undefined;
 
 /**
