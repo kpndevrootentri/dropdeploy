@@ -41,11 +41,15 @@ async function processJob(job: Job<DeploymentJob>): Promise<void> {
     }, timeoutMs);
   });
 
+  const build = deploymentService.buildAndDeploy(deploymentId, controller.signal);
+  // Once the build has really ended (a timeout stops waiting before it has), so its row has left BUILDING.
+  // Not in the 'completed'/'failed' handlers: neither fires for a run whose lock BullMQ lost.
+  void build.catch(() => null).then(() => deploymentService.enqueueNextForProject(projectId)).catch((err) =>
+    log.error('enqueueNextForProject error after a build', { projectId, error: String(err) })
+  );
+
   try {
-    const result = await Promise.race([
-      deploymentService.buildAndDeploy(deploymentId, controller.signal),
-      timeoutPromise,
-    ]);
+    const result = await Promise.race([build, timeoutPromise]);
     if (result) {
       let details: Record<string, unknown>;
       if (result.servingMethod === 'STATIC_FILES') {
@@ -129,18 +133,15 @@ async function main(): Promise<void> {
 
   worker.on('completed', (job) => {
     log.info('Job completed', { jobId: job.id, projectId: job.data.projectId });
-    void deploymentService.enqueueNextForProject(job.data.projectId).catch((err) =>
-      log.error('enqueueNextForProject error after completion', { error: String(err) })
-    );
   });
 
   worker.on('failed', (job, err) => {
     log.error('Job failed', { jobId: job?.id, error: err?.message });
-    if (job?.data?.projectId) {
-      void deploymentService.enqueueNextForProject(job.data.projectId).catch((e) =>
-        log.error('enqueueNextForProject error after failure', { error: String(e) })
-      );
-    }
+  });
+
+  // e.g. "Missing lock" when a run whose lock was lost finishes; without a listener it goes to console.error.
+  worker.on('error', (err) => {
+    log.error('Deployment worker error', { error: err.message });
   });
 
   const heartbeatTimer = startHeartbeat(redis);

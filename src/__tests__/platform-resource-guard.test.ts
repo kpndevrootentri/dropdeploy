@@ -67,6 +67,7 @@ describe('buildAndDeploy with a platform slug', () => {
       findByIdWithProject: jest.fn(async () => ({ id: 'dep-2', rollbackOfId: 'dep-1', project })),
       findById: jest.fn(async () => ({ id: 'dep-1', projectId: 'p1', imageTag: `dropdeploy/${slug}:d-dep-1`, commitHash: 'abc1234' })),
       update: jest.fn(async () => ({})),
+      claimForBuild: jest.fn(async () => true),
       activate: jest.fn(async () => ({})),
       findActiveContainerPorts: jest.fn(async () => []),
       findWithRetainedImages: jest.fn(async () => []),
