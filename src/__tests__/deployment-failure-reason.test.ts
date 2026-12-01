@@ -122,6 +122,7 @@ function setup(over: { project?: Record<string, unknown>; rollbackOfId?: string 
   };
   const docker = {
     buildImage: jest.fn(async () => 'dropdeploy/shop:latest'),
+    imageSize: jest.fn(async () => 100 * 1024 * 1024),
     tagForDeployment: jest.fn(async () => 'dropdeploy/shop:d-dep-1'),
     extractStaticFiles: jest.fn(async () => undefined),
     startContainer: jest.fn(async () => 4000),
@@ -131,7 +132,7 @@ function setup(over: { project?: Record<string, unknown>; rollbackOfId?: string 
     removeSupersededImages: jest.fn(async () => undefined),
     removeImage: jest.fn(async () => undefined),
   };
-  const git = { ensureRepo: jest.fn(async () => ({ workDir: WORK_DIR, commitHash: 'abc1234' })) };
+  const git = { getWorkDir: jest.fn(() => WORK_DIR), ensureRepo: jest.fn(async () => ({ workDir: WORK_DIR, commitHash: 'abc1234' })) };
   const envVar = { resolveForDeployment: jest.fn(async () => ({ API_KEY: 'sk-live-123456' })) };
   const service = new DeploymentService(deploymentRepo as never, { findStopState: async () => null } as never, {} as never, docker as never, git as never, envVar as never);
   return { service, row, docker, git, deploymentRepo };
@@ -173,6 +174,60 @@ describe('each way a deployment fails records where and why', () => {
     expect(row).toMatchObject({ buildStep: 'SCANNING', failureReason: 'Blocked package(s) detected: event-stream' });
   });
 
+  it('clone: a repository over the size limit, whose clone is then deleted', async () => {
+    const { service, row, git, docker } = setup();
+    const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'big-repo-'));
+    fs.writeFileSync(path.join(repo, 'video.mp4'), '');
+    fs.truncateSync(path.join(repo, 'video.mp4'), 301 * 1024 * 1024); // sparse: no real disk used
+    git.ensureRepo.mockResolvedValueOnce({ workDir: repo, commitHash: 'abc1234' });
+    await expect(service.buildAndDeploy('dep-1')).rejects.toThrow();
+    expect(row).toMatchObject({ buildStep: 'CLONING', failureReason: expect.stringMatching(/^The repository is over 301 MB without \.git, past the 300 MB limit\. Keep large media/) });
+    expect(fs.existsSync(repo)).toBe(false);
+    expect(docker.buildImage).not.toHaveBeenCalled();
+  });
+
+  it('clone: a clone that grows past twice the size limit is stopped while it runs, and deleted', async () => {
+    jest.useFakeTimers();
+    try {
+      const { service, row, git, docker } = setup();
+      const clone = fs.mkdtempSync(path.join(os.tmpdir(), 'growing-clone-'));
+      git.getWorkDir.mockReturnValue(clone);
+      git.ensureRepo.mockImplementationOnce((...args: unknown[]) => {
+        const signal = args[4] as AbortSignal;
+        fs.mkdirSync(path.join(clone, '.git'));
+        fs.writeFileSync(path.join(clone, '.git', 'tmp_pack_x'), '');
+        fs.truncateSync(path.join(clone, '.git', 'tmp_pack_x'), 601 * 1024 * 1024); // sparse: no real disk used
+        jest.advanceTimersByTime(2_000);
+        // Like simple-git: the git process is killed once the signal aborts.
+        return new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(new Error('Abort signal received'))));
+      });
+      await expect(service.buildAndDeploy('dep-1')).rejects.toThrow();
+      expect(row).toMatchObject({ buildStep: 'CLONING', failureReason: expect.stringMatching(/^The repository is over 601 MB with \.git, past the 600 MB limit\. Keep large media/) });
+      expect(fs.existsSync(clone)).toBe(false);
+      expect(docker.buildImage).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('clone: a kept clone already past the limit is deleted and cloned afresh, not failed', async () => {
+    const { service, git, docker } = setup();
+    const clone = fs.mkdtempSync(path.join(os.tmpdir(), 'bloated-clone-'));
+    fs.mkdirSync(path.join(clone, '.git'));
+    fs.writeFileSync(path.join(clone, '.git', 'pack-old'), '');
+    fs.truncateSync(path.join(clone, '.git', 'pack-old'), 601 * 1024 * 1024); // sparse: no real disk used
+    git.getWorkDir.mockReturnValue(clone);
+    git.ensureRepo.mockImplementationOnce(async () => {
+      expect(fs.existsSync(clone)).toBe(false);
+      return { workDir: WORK_DIR, commitHash: 'abc1234' };
+    });
+
+    await service.buildAndDeploy('dep-1').catch(() => undefined);
+
+    expect(git.ensureRepo).toHaveBeenCalledTimes(1);
+    expect(docker.buildImage).toHaveBeenCalled();
+  });
+
   it('build: the failing line of the build output, with env var values redacted', async () => {
     const { service, row, docker } = setup();
     docker.buildImage.mockRejectedValueOnce(new Error(
@@ -181,6 +236,21 @@ describe('each way a deployment fails records where and why', () => {
     ));
     await expect(service.buildAndDeploy('dep-1')).rejects.toThrow();
     expect(row).toMatchObject({ buildStep: 'BUILDING_IMAGE', failureReason: 'Error: invalid key [REDACTED]' });
+  });
+
+  it('build: an image over the size limit is removed, and the live site is left alone', async () => {
+    const { service, row, docker } = setup();
+    docker.imageSize.mockResolvedValueOnce(3 * 1024 ** 3);
+    await expect(service.buildAndDeploy('dep-1')).rejects.toThrow();
+    expect(row).toMatchObject({
+      buildStep: 'BUILDING_IMAGE',
+      failureReason: 'The built image is 3072 MB, over the 2048 MB limit. If the app really needs a bigger image, ask an admin.',
+    });
+    expect(String(row.buildLog)).toContain('✗ The built image is 3072 MB');
+    expect(docker.removeImage).toHaveBeenCalledWith('dropdeploy/shop:latest');
+    expect(docker.tagForDeployment).not.toHaveBeenCalled();
+    expect(docker.startContainer).not.toHaveBeenCalled();
+    expect(docker.stopAndRemoveContainer).not.toHaveBeenCalled();
   });
 
   it('static export: extraction fails', async () => {
