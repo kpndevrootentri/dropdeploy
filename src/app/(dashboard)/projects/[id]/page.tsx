@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState, useCallback, useRef } from 'react';
-import { useParams, useRouter } from 'next/navigation';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Accordion, AccordionItem, AccordionTrigger, AccordionContent } from '@/components/ui/accordion';
@@ -2213,7 +2213,9 @@ export default function ProjectDetailPage(): React.ReactElement {
   const [project, setProject] = useState<ProjectDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<Tab>('overview');
+  const tabParam = useSearchParams().get('tab');
+  // ?tab= lets other pages link straight to a panel, e.g. the dashboard tile to a failed build's log.
+  const [activeTab, setActiveTab] = useState<Tab>(TABS.find((t) => t.key === tabParam)?.key ?? 'overview');
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const toastedDeploymentsRef = useRef<Set<string>>(new Set());
 
