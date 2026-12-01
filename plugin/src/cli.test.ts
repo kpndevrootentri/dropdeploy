@@ -282,15 +282,44 @@ test('an empty ENTRIFY_URL means the default URL, not an invalid one', async () 
   assert.equal(out.apiUrl, 'https://entrify.site');
 });
 
+test('a token in the environment is never sent to the retired en3 domain', async () => {
+  // USAGE and exit 2, not NETWORK and exit 1: the CLI stops before making any request.
+  const { code, out } = await cliWithEnv({ ENTRIFY_URL: 'https://app.en3.wtf' }, 'projects');
+  assert.equal(code, 2);
+  assert.deepEqual(out.error, { code: 'USAGE', message: 'ENTRIFY_URL or DROPDEPLOY_URL points at app.en3.wtf, which is retired. Set it to https://entrify.site, or unset it.' });
+  assert.deepEqual(await cliWithEnv({ ENTRIFY_URL: 'https://entrify.site' }, 'auth', 'status'), { code: 0, out: { ok: true, email: 'env', apiUrl: 'https://entrify.site' } });
+});
+
+/** Writes `creds` as the login `entrify auth login` saves, in the temp HOME. */
+async function saveLogin(creds: object): Promise<void> {
+  const dir = process.platform === 'win32' ? join(home, 'dropdeploy') : join(home, '.config', 'dropdeploy');
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, 'credentials.json'), JSON.stringify(creds));
+}
+
 test('auth token prints only the saved token, never the one in the environment', async () => {
   const none = await cli('auth', 'token');
   assert.equal(none.code, 3);
   assert.equal((none.out.error as { code: string }).code, 'NOT_LOGGED_IN');
 
-  const dir = process.platform === 'win32' ? join(home, 'dropdeploy') : join(home, '.config', 'dropdeploy');
-  await mkdir(dir, { recursive: true });
-  await writeFile(join(dir, 'credentials.json'), JSON.stringify({ token: 'saved-token', email: 'me@x.io', apiUrl: baseUrl }));
+  await saveLogin({ token: 'saved-token', email: 'me@x.io', apiUrl: baseUrl });
   const env = { ...process.env, HOME: home, APPDATA: home, ENTRIFY_TOKEN: TOKEN };
   const { stdout } = await run(process.execPath, ['--import', TSX, CLI, 'auth', 'token'], { cwd: repo, env });
   assert.equal(stdout, 'saved-token\n');
+});
+
+test('a saved login for the retired en3 domain, or one missing its token or URL, is no login', async () => {
+  for (const creds of [
+    { token: 'old-token', email: 'me@x.io', apiUrl: 'https://app.en3.wtf' },
+    { email: 'me@x.io', apiUrl: 'https://entrify.site' },
+    { token: 'saved-token', email: 'me@x.io' },
+  ]) {
+    await saveLogin(creds);
+    const { code, out } = await cli('--logged-out', 'auth', 'status');
+    assert.equal(code, 3, JSON.stringify(creds));
+    assert.equal((out.error as { code: string }).code, 'NOT_LOGGED_IN');
+  }
+
+  await saveLogin({ token: 'saved-token', email: 'me@x.io', apiUrl: 'https://entrify.site' });
+  assert.deepEqual(await cli('--logged-out', 'auth', 'status'), { code: 0, out: { ok: true, email: 'me@x.io', apiUrl: 'https://entrify.site' } });
 });
