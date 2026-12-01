@@ -191,8 +191,11 @@ re-run both scripts with the old `.env` in place, passing `entrify.site` to
   `entrify.site`.
 - **Custom domains.** Ask owners from step 3 to change their CNAME to
   `ingress.entrify.site`. Until they do, those domains depend on `en3.wtf` DNS.
-- **Retire the old domain** before its certificate expires on 2026-12-03:
-  1. Delete `sites/legacy-domain.caddy` and run `docker compose up -d`.
+- **Retire the old domain** before its certificate expires on 2026-12-03
+  (done 2026-12-01 for `en3.wtf`; steps kept for the next move):
+  1. Delete `sites/legacy-domain.caddy` and reload Caddy
+     (`docker exec dropdeploy-caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile`,
+     no downtime); remove the `LEGACY_*` lines from `caddy/.env`.
   2. Remove the old GitLab redirect URI.
   3. Delete the old certificate:
      ```bash
@@ -201,5 +204,6 @@ re-run both scripts with the old `.env` in place, passing `entrify.site` to
      ```
   4. Drop the `en3.wtf` records only once no custom domain points at
      `ingress.en3.wtf`.
-- **Clean-up.** Remove the `ponytail:` legacy-URL remap in `plugin/src/auth.ts`
-  in a later CLI release.
+- **Clean-up.** Remove the legacy-URL remap in `plugin/src/auth.ts` in a later
+  CLI release (done for `app.en3.wtf`: CLIs from then on need `auth login` again
+  if their saved login still names the old host).
