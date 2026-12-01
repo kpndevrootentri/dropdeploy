@@ -203,8 +203,8 @@ NGINX_CONFIG_PATH="/etc/nginx/sites-enabled"
 
 # Worker tuning (optional — defaults shown). Keep comments on their own line:
 # systemd's EnvironmentFile (the Step 13 web unit) keeps a trailing "# ..." in the value.
-# Max simultaneous builds (1–20)
-BULLMQ_CONCURRENCY="5"
+# Max simultaneous builds (1–20); each may use BUILD_CPUS and BUILD_MEMORY_MB
+BULLMQ_CONCURRENCY="2"
 # Per-job timeout in ms (default: 15 min)
 BULLMQ_JOB_TIMEOUT_MS="900000"
 # Email the admins (at most once a day) when the disk under STATIC_SERVE_DIR, the

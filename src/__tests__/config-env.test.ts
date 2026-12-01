@@ -35,7 +35,7 @@ describe('getConfig', () => {
       STATIC_SERVE_DIR: path.join(base, 'static-sites'),
       UPLOADS_DIR: path.join(base, 'uploads'),
       DOCKER_DATA_DIR: path.join(base, 'docker'),
-      BULLMQ_CONCURRENCY: 5,
+      BULLMQ_CONCURRENCY: 2,
       BULLMQ_JOB_TIMEOUT_MS: 900_000,
       BUILD_MEMORY_MB: 3072,
       BUILD_CPUS: 2,

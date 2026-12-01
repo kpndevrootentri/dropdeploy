@@ -257,7 +257,7 @@ graph LR
 
 > How background jobs run and how routes are protected.
 
-- [ ] **`src/workers/deployment.worker.ts`** -- Separate process via `npm run worker`. BullMQ Worker with concurrency 5. Calls `deploymentService.buildAndDeploy()` per job.
+- [ ] **`src/workers/deployment.worker.ts`** -- Separate process via `npm run worker`. BullMQ Worker with concurrency 2 (`BULLMQ_CONCURRENCY`). Calls `deploymentService.buildAndDeploy()` per job.
   - **Learn:** BullMQ worker pattern, background processing, concurrency
 
 - [ ] **`src/middleware.ts`** -- Next.js middleware for route protection. Protects `/dashboard/*` → redirects to `/login` if no valid JWT. Redirects `/login`, `/register` to `/dashboard` if already authenticated. Uses `jose` to verify JWT directly.

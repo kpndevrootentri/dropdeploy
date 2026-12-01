@@ -42,7 +42,9 @@ const envSchema = z.object({
   // Defaults to `uploads/` next to STATIC_SERVE_DIR (see getConfig).
   UPLOADS_DIR: z.string().optional(),
   DOCKER_DATA_DIR: z.string().default(path.join(defaultBaseDir, 'docker')),
-  BULLMQ_CONCURRENCY: z.coerce.number().int().min(1).max(20).default(5),
+  // Builds the worker runs at once; the rest wait in the queue. Concurrency
+  // times BUILD_CPUS/BUILD_MEMORY_MB must fit the host, so raise it only on a big one.
+  BULLMQ_CONCURRENCY: z.coerce.number().int().min(1).max(20).default(2),
   BULLMQ_JOB_TIMEOUT_MS: z.coerce.number().int().min(60_000).default(15 * 60 * 1000),
   // Per-build limits. Builds run arbitrary install/build scripts, and up to
   // BULLMQ_CONCURRENCY of them at once, on the host that also runs Postgres
