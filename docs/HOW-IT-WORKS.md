@@ -327,7 +327,7 @@ flowchart TB
 
 - Runs as a **separate process** via `npm run worker`.
 - BullMQ `Worker` listens on the `deployments` queue.
-- **Concurrency: 5** -- up to 5 builds run simultaneously.
+- **Concurrency: 2** -- up to 2 builds run simultaneously (`BULLMQ_CONCURRENCY`); the rest wait in the queue.
 - Calls `deploymentService.buildAndDeploy(deploymentId)`.
 
 ### Step 4: Clone or update repo

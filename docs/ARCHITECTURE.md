@@ -220,7 +220,7 @@ dropDeploy/
 │   │   └── index.ts
 │   │
 │   └── workers/
-│       └── deployment.worker.ts       # BullMQ worker (concurrency: 5)
+│       └── deployment.worker.ts       # BullMQ worker (concurrency: 2)
 │
 ├── prisma/
 │   └── schema.prisma                  # User, Project, Deployment, GitProvider, ProjectShowcase, ProxyHit, PlatformEvent models
