@@ -88,7 +88,7 @@ const FRAMEWORK_DOCS: Record<string, FrameworkDoc> = {
     port: 3000,
     requires: [
       { label: 'package.json with a "start" script', detail: 'Entrify runs npm start to launch your server.' },
-      { label: 'App must listen on port 3000', detail: 'Hard-code 3000 or read process.env.PORT.' },
+      { label: 'App must listen on port 3000', detail: 'Hard-code 3000, or read process.env.PORT with 3000 as the fallback. Entrify does not set PORT.' },
     ],
     demoApp: {
       files: [
