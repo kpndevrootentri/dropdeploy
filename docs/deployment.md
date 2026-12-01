@@ -615,6 +615,27 @@ docker run --rm curlimages/curl -m 3 http://169.254.169.254/
 
 Then require IMDSv2 with a hop limit of 1 (the script prints the `aws ec2 modify-instance-metadata-options` command).
 
+The same script installs a second, separate unit, `dropdeploy-tenant-egress.service`, which limits what running sites can reach. Containers on the `dropdeploy-tenants` network may connect out only to DNS (UDP/TCP 53), HTTP(S) (TCP 80, 443) and the usual hosted-database ports: Postgres 5432 (Neon, Supabase's session pooler), Supabase's transaction pooler 6543, MySQL 3306, MongoDB Atlas 27015–27017 (27016 for sharded clusters) and Redis 6379. Everything else is rejected with a TCP reset or ICMP port-unreachable, so apps fail fast instead of hanging. That stops torrents, port scans, mining pools, flood tools and SMTP spam from using the host's IP. SMTP is blocked on every port: sites send mail through an HTTPS email API. A database on any other port (some Redis Cloud plans, self-hosted servers) is refused.
+
+The unit runs `/usr/local/sbin/dropdeploy-tenant-egress` (a root-owned copy of `scripts/tenant-egress.sh`) after Docker starts. It creates `dropdeploy-tenants` if it is missing, resolves its bridge interface, and rebuilds a `DROPDEPLOY-EGRESS` chain jumped to from `DOCKER-USER` right below the metadata DROP; it mirrors the rules for IPv6 when ip6tables has `DOCKER-USER`. Re-running it adds no duplicates. The app's loopback proxy into containers, and Caddy (host network), are unaffected.
+
+```bash
+# Verify: metadata DROP first, then the jump; the chain's rules all name the tenant bridge (-i br-...)
+sudo iptables -S DOCKER-USER
+sudo iptables -S DROPDEPLOY-EGRESS
+
+# HTTPS and the database ports work; any other port is refused at once
+docker run --rm --network dropdeploy-tenants alpine wget -qO /dev/null https://example.com && echo ok
+docker run --rm --network dropdeploy-tenants alpine nc -w 5 -z portquiz.net 27017; echo "exit $?"  # exit 0
+docker run --rm --network dropdeploy-tenants alpine nc -w 5 -z portquiz.net 587; echo "exit $?"   # exit 1, immediately
+
+# Undo (open egress again), without touching the metadata block
+sudo systemctl disable --now dropdeploy-tenant-egress.service
+sudo /usr/local/sbin/dropdeploy-tenant-egress --remove
+```
+
+Build containers (classic and BuildKit) run on the default bridge and are not limited by this unit — installs need package registries. Limiting builds is a separate follow-up.
+
 ---
 
 ## Step 15 — Verify the Deployment
