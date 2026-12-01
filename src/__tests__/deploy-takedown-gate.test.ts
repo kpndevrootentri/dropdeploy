@@ -6,6 +6,8 @@ jest.mock('@/lib/redis', () => ({
   getRedisConnection: () => ({ set: async () => 'OK', del: async () => 1, publish: async () => 1 }),
 }));
 jest.mock('@/repositories/audit-log.repository', () => ({ auditLogRepository: { create: async () => ({}) } }));
+// A failed deploy queues its notifications; the real service would reach for a database.
+jest.mock('@/services/notification', () => ({ notificationService: { deploymentFinished: async () => {} } }));
 jest.mock('@/services/webhook', () => ({
   webhookService: {
     findProjectsForPush: async () => [{ id: 'p1', userId: 'owner', user: { role: 'USER' } }],

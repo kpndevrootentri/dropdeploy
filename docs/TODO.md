@@ -161,10 +161,10 @@ graph TD
 
 ### API & Integrations
 
-- [ ] Webhook notifications for deployment events
+- [x] Webhook notifications for deployment events (per project, Settings > Notifications; signed, retried, sent by the worker)
 - [x] GitHub webhook for auto-deploy on push
 - [x] GitLab auto-deploy on push. Done with a webhook the student adds in GitLab by hand: Settings shows the URL and a one-time secret.
-- [ ] Slack/Discord notification integration
+- [x] Slack/Discord notification integration (formatted by the webhook URL's host)
 
 ### UI Polish
 
