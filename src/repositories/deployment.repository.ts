@@ -33,6 +33,19 @@ export interface IDeploymentRepository {
   create(data: { projectId: string; status?: string; rollbackOfId?: string; commitHash?: string | null }): Promise<Deployment>;
   update(id: string, data: Partial<Pick<Deployment, 'status' | 'containerPort' | 'subdomain' | 'buildStep' | 'failureReason' | 'buildLog' | 'commitHash' | 'servingMethod' | 'startedAt' | 'completedAt' | 'imageTag'>>): Promise<Deployment>;
   /**
+   * Starts a build attempt: moves a QUEUED deployment, or a FAILED one whose project has no newer
+   * deployment (restart recovery ends a build before its stalled job comes back, and also queues the
+   * deploy held behind it), to BUILDING and clears what an earlier attempt left. `createdAt` is the
+   * deployment's own. Returns false, changing nothing, otherwise: BUILDING (another run has it),
+   * DEPLOYED, CANCELLED, or superseded.
+   */
+  claimForBuild(id: string, createdAt: Date): Promise<boolean>;
+  /**
+   * Marks the deployment FAILED, keeping its buildStep, unless it is already DEPLOYED (the run
+   * failed after going live). Returns whether it was marked; also false for a deleted row.
+   */
+  markFailed(id: string, data: Partial<Pick<Deployment, 'failureReason' | 'buildLog' | 'completedAt' | 'imageTag'>>): Promise<boolean>;
+  /**
    * Makes `deploymentId` the project's live deployment in one transaction:
    * releases the subdomain and port held by its other deployments and marks
    * this one DEPLOYED with the given serving details. The proxy resolves the
@@ -145,7 +158,7 @@ export class DeploymentRepository implements IDeploymentRepository {
       }),
       prisma.deployment.update({
         where: { id: deploymentId },
-        data: { ...data, status: 'DEPLOYED', buildStep: null, subdomain },
+        data: { ...data, status: 'DEPLOYED', buildStep: null, failureReason: null, subdomain },
       }),
       // A deployment going live (a build, a rollback, a switch to static) is serving again.
       // Filtered so a deploy of a running project leaves its updatedAt alone, and so a
@@ -175,6 +188,22 @@ export class DeploymentRepository implements IDeploymentRepository {
       where: { id },
       data: data as Prisma.DeploymentUpdateInput,
     });
+  }
+
+  async claimForBuild(id: string, createdAt: Date): Promise<boolean> {
+    const { count } = await prisma.deployment.updateMany({
+      where: {
+        id,
+        OR: [{ status: 'QUEUED' }, { status: 'FAILED', project: { deployments: { none: { createdAt: { gt: createdAt } } } } }],
+      },
+      data: { status: 'BUILDING', buildStep: null, failureReason: null, buildLog: null, completedAt: null, startedAt: new Date() },
+    });
+    return count > 0;
+  }
+
+  async markFailed(id: string, data: Partial<Pick<Deployment, 'failureReason' | 'buildLog' | 'completedAt' | 'imageTag'>>): Promise<boolean> {
+    const { count } = await prisma.deployment.updateMany({ where: { id, status: { not: 'DEPLOYED' } }, data: { ...data, status: 'FAILED' } });
+    return count > 0;
   }
 
   async clearSubdomainForOtherDeployments(

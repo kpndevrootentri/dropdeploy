@@ -319,6 +319,11 @@ export class DeploymentService {
       log.warn('Deployment not found (stale or deleted job)', { deploymentId });
       return null;
     }
+    // BullMQ can run a job again (a stalled job, a lost lock); only one run may build a deployment, never a live or cancelled one.
+    if (!(await this.deploymentRepo.claimForBuild(deploymentId, deployment.createdAt))) {
+      log.warn('Deployment already building, live, cancelled or superseded; skipping this run', { deploymentId });
+      return null;
+    }
     const { project } = deployment;
     if (!project.githubUrl) {
       await this.deploymentRepo.update(deploymentId, { status: 'FAILED', failureReason: 'The project has no repository to build from.' });
@@ -342,7 +347,6 @@ export class DeploymentService {
       return null;
     }
 
-    const startedAt = new Date();
     const redisChannel = `build:${deploymentId}`;
     const logLines: string[] = [];
 
@@ -378,11 +382,7 @@ export class DeploymentService {
     try {
       // Fails a deploy queued before a stop or suspension without cloning or building anything.
       await assertNotStoppedDuringDeploy(this.projectRepo, project.id, deployment.createdAt);
-      await this.deploymentRepo.update(deploymentId, {
-        status: 'BUILDING',
-        buildStep: deployment.rollbackOfId ? 'STARTING' : 'CLONING',
-        startedAt,
-      });
+      await this.deploymentRepo.update(deploymentId, { buildStep: deployment.rollbackOfId ? 'STARTING' : 'CLONING' });
 
       let imageName: string;
       let commitHash: string;
@@ -618,12 +618,8 @@ export class DeploymentService {
         return { slug: project.slug, servingMethod: 'CONTAINER', containerPort, commitHash, projectType: project.type };
       }
     } catch (err) {
-      if (createdTag) {
-        await this.docker.removeImage(createdTag);
-      }
       // buildStep is kept: it records where the build stopped (admin analytics groups failures by it).
-      await this.deploymentRepo.update(deploymentId, {
-        status: 'FAILED',
+      const markedFailed = await this.deploymentRepo.markFailed(deploymentId, {
         failureReason: signal?.aborted
           ? `Stopped after ${Math.round(getConfig().BULLMQ_JOB_TIMEOUT_MS / 60_000)} minutes, the longest a build may run.`
           : failureReason(err instanceof Error ? err.message : String(err), envValues),
@@ -631,6 +627,11 @@ export class DeploymentService {
         completedAt: new Date(),
         ...(createdTag ? { imageTag: null } : {}),
       });
+      if (createdTag) {
+        // Kept only when this run failed after going live: the tag is then the live deployment's image.
+        const live = !markedFailed && (await this.deploymentRepo.findById(deploymentId))?.status === 'DEPLOYED';
+        if (!live) await this.docker.removeImage(createdTag);
+      }
       // Signal SSE subscribers that the build ended (with failure)
       getRedisConnection().publish(redisChannel, '__DONE__').catch(() => {});
       void this.notifications.deploymentFinished(deploymentId);

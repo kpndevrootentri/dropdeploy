@@ -120,6 +120,8 @@ describe('a failed build', () => {
       findByIdWithProject: async () => ({ ...row, project: { id: 'p1', slug: 'shop', type: 'NEXTJS', githubUrl: 'https://github.com/o/shop' } }),
       findById: async () => null, // the image to roll back to is gone
       update: async (_id: string, data: Row) => Object.assign(row, data),
+      claimForBuild: async () => true,
+      markFailed: async (_id: string, data: Row) => !!Object.assign(row, data, { status: 'FAILED' }),
     };
     const service = new DeploymentService(deploymentRepo, { findStopState: async () => null }, {}, {}, {}, {});
     await expect(service.buildAndDeploy('dep-3')).rejects.toThrow(/no longer has an image/);

@@ -108,6 +108,8 @@ describe('a deploy about to go live', () => {
       findByIdWithProject: jest.fn(async () => ({ id: 'dep-2', rollbackOfId: 'dep-1', createdAt, project })),
       findById: jest.fn(async () => ({ id: 'dep-1', projectId: 'p1', imageTag: 'dropdeploy/shop:d-dep-1', commitHash: 'abc1234' })),
       update: jest.fn(async () => ({})),
+      claimForBuild: jest.fn(async () => true),
+      markFailed: jest.fn(async () => true),
       activate: jest.fn(async () => ({})),
       findActiveContainerPorts: jest.fn(async () => []),
       findWithRetainedImages: jest.fn(async () => []),
@@ -136,7 +138,7 @@ describe('a deploy about to go live', () => {
     await expect(service.buildAndDeploy('dep-2')).rejects.toThrow(reason);
     expect(deploymentRepo.findById).not.toHaveBeenCalled();
     expect(docker.startContainer).not.toHaveBeenCalled();
-    expect(deploymentRepo.update).toHaveBeenLastCalledWith('dep-2', expect.objectContaining({ status: 'FAILED', failureReason: reason }));
+    expect(deploymentRepo.markFailed).toHaveBeenCalledWith('dep-2', expect.objectContaining({ failureReason: reason }));
   });
 
   it('aborts and removes the candidate container when an admin stopped the site during the build', async () => {
@@ -148,8 +150,7 @@ describe('a deploy about to go live', () => {
     expect(docker.stopAndRemoveContainer).toHaveBeenCalledWith(expect.stringMatching(/^dropdeploy-shop-next-/));
     expect(deploymentRepo.activate).not.toHaveBeenCalled();
     expect(docker.promoteContainer).not.toHaveBeenCalled();
-    expect(deploymentRepo.update).toHaveBeenLastCalledWith('dep-2', expect.objectContaining({
-      status: 'FAILED',
+    expect(deploymentRepo.markFailed).toHaveBeenCalledWith('dep-2', expect.objectContaining({
       failureReason: 'An admin stopped this site during the deploy.',
     }));
   });

@@ -19,7 +19,15 @@ jest.mock('@/services/git-provider', () => ({ gitProviderService: { getTokenForD
 jest.mock('@/lib/type-detector', () => ({ detectFromFiles: async () => null }));
 const mockScan = jest.fn(async () => ({ blocked: [] as string[] }));
 jest.mock('@/services/deployment/package-scanner', () => ({ scanPackages: () => mockScan() }));
-const mockPrisma = { deployment: { updateMany: jest.fn(async () => ({ count: 1 })), findMany: jest.fn(async () => []) }, project: { findMany: jest.fn(async () => []) } };
+const mockPrisma = {
+  $transaction: jest.fn(async (ops: unknown[]) => Promise.all(ops)),
+  deployment: {
+    updateMany: jest.fn(async () => ({ count: 1 })),
+    findMany: jest.fn(async () => []),
+    update: jest.fn(async (args: { data: Record<string, unknown> }) => args.data),
+  },
+  project: { findMany: jest.fn(async () => []), updateMany: jest.fn(async () => ({ count: 0 })) },
+};
 jest.mock('@/lib/prisma', () => ({ prisma: mockPrisma }));
 // Deployment notifications are covered by notification-service.test.ts.
 const mockFinished = jest.fn<Promise<void>, [string]>(async () => undefined);
@@ -110,7 +118,9 @@ describe('failureReason', () => {
 
 /** A deployment that goes through buildAndDeploy, with Docker and git stubbed out. */
 function setup(over: { project?: Record<string, unknown>; rollbackOfId?: string } = {}) {
-  const row: Record<string, unknown> = { id: 'dep-1', projectId: 'p1', status: 'QUEUED', buildStep: null, rollbackOfId: over.rollbackOfId ?? null };
+  const row: Record<string, unknown> = {
+    id: 'dep-1', projectId: 'p1', status: 'QUEUED', buildStep: null, rollbackOfId: over.rollbackOfId ?? null, createdAt: new Date('2026-11-30T10:00:00Z'),
+  };
   const project = {
     id: 'p1', slug: 'shop', type: 'NODEJS', useStaticHosting: false, githubUrl: 'https://github.com/o/shop',
     branch: 'main', source: 'GITHUB', userId: 'u1', ...over.project,
@@ -119,6 +129,16 @@ function setup(over: { project?: Record<string, unknown>; rollbackOfId?: string 
     findByIdWithProject: jest.fn(async () => ({ ...row, project })),
     findById: jest.fn(async () => null),
     update: jest.fn(async (_id: string, data: Record<string, unknown>) => Object.assign(row, data)),
+    claimForBuild: jest.fn(async () => {
+      if (row.status !== 'QUEUED' && row.status !== 'FAILED') return false; // as the real one's where clause
+      Object.assign(row, { status: 'BUILDING', buildStep: null, failureReason: null, buildLog: null, completedAt: null, startedAt: new Date() });
+      return true;
+    }),
+    markFailed: jest.fn(async (_id: string, data: Record<string, unknown>) => {
+      if (row.status === 'DEPLOYED') return false; // as the real one's where clause
+      Object.assign(row, data, { status: 'FAILED' });
+      return true;
+    }),
     activate: jest.fn(async () => row),
     findActiveContainerPorts: jest.fn(async () => []),
     findWithRetainedImages: jest.fn(async () => []),
@@ -280,6 +300,25 @@ describe('each way a deployment fails records where and why', () => {
     docker.waitUntilReady.mockRejectedValueOnce(new Error('The app did not start listening within 60s.\n(no output)'));
     await expect(service.buildAndDeploy('dep-1')).rejects.toThrow();
     expect(row).toMatchObject({ buildStep: 'STARTING', failureReason: 'The app did not start listening within 60s.' });
+    expect(docker.removeImage).toHaveBeenCalledWith('dropdeploy/shop:d-dep-1');
+  });
+
+  it('a run that fails after going live leaves the live row and its image alone', async () => {
+    const { service, row, docker, deploymentRepo } = setup();
+    deploymentRepo.activate.mockImplementationOnce(async () => Object.assign(row, { status: 'DEPLOYED', buildStep: null, failureReason: null }));
+    deploymentRepo.findById.mockImplementation(async () => row as never);
+    docker.promoteContainer.mockRejectedValueOnce(new Error('rename failed'));
+    await expect(service.buildAndDeploy('dep-1')).rejects.toThrow();
+    expect(row).toMatchObject({ status: 'DEPLOYED', failureReason: null, imageTag: 'dropdeploy/shop:d-dep-1' });
+    expect(docker.removeImage).not.toHaveBeenCalled();
+  });
+
+  it('a run whose deployment was deleted mid-build still removes the image it tagged', async () => {
+    const { service, docker, deploymentRepo } = setup();
+    deploymentRepo.markFailed.mockResolvedValueOnce(false); // the row is gone; findById finds nothing
+    docker.waitUntilReady.mockRejectedValueOnce(new Error('The app did not start listening within 60s.'));
+    await expect(service.buildAndDeploy('dep-1')).rejects.toThrow();
+    expect(docker.removeImage).toHaveBeenCalledWith('dropdeploy/shop:d-dep-1');
   });
 
   it('rollback: the image is gone', async () => {
@@ -331,7 +370,7 @@ describe('each way a deployment fails records where and why', () => {
   it('a deployment that succeeds records no reason', async () => {
     const { service, row } = setup();
     await expect(service.buildAndDeploy('dep-1')).resolves.toMatchObject({ servingMethod: 'CONTAINER' });
-    expect(row.failureReason).toBeUndefined();
+    expect(row.failureReason).toBeNull();
   });
 
   it('a worker restart mid-build, and the hooks hear about each one', async () => {
@@ -386,6 +425,67 @@ describe('each way a deployment fails records where and why', () => {
     const service = new DeploymentService(repo as never, { findStopState: async () => null } as never, { retryFailed: jest.fn() } as never, {} as never, {} as never, {} as never);
     await service.retryFailedDeployment('dep-1', 'u1');
     expect(row).toMatchObject({ status: 'QUEUED', buildStep: null, failureReason: null });
+  });
+
+  it.each(['DEPLOYED', 'BUILDING', 'CANCELLED'])('a run on a %s deployment does nothing: it is live, another run has it, or it was cancelled', async (status) => {
+    const { service, row, docker, git, deploymentRepo } = setup();
+    Object.assign(row, { status, buildLog: 'its log', imageTag: 'dropdeploy/shop:d-dep-1' });
+    const before = { ...row };
+    mockFinished.mockReset();
+    await expect(service.buildAndDeploy('dep-1')).resolves.toBeNull();
+    expect(row).toEqual(before);
+    for (const fn of [deploymentRepo.update, deploymentRepo.markFailed, deploymentRepo.activate, git.ensureRepo, docker.removeImage, mockFinished]) {
+      expect(fn).not.toHaveBeenCalled();
+    }
+  });
+
+  it.each(['QUEUED', 'FAILED'])('a run on a %s deployment builds it', async (status) => {
+    const { service, row } = setup();
+    row.status = status;
+    await expect(service.buildAndDeploy('dep-1')).resolves.toMatchObject({ servingMethod: 'CONTAINER' });
+  });
+
+  it("a job run again starts clean: the earlier attempt's reason goes, and a new failure records its own", async () => {
+    const earlier = { status: 'FAILED', buildStep: 'BUILDING_IMAGE', failureReason: 'Stopped after 15 minutes, the longest a build may run.', buildLog: 'old log', completedAt: new Date(0) };
+
+    const ok = setup();
+    Object.assign(ok.row, earlier);
+    await expect(ok.service.buildAndDeploy('dep-1')).resolves.toMatchObject({ servingMethod: 'CONTAINER' });
+    expect(ok.deploymentRepo.claimForBuild).toHaveBeenCalledWith('dep-1', ok.row.createdAt);
+    expect(ok.row).toMatchObject({ failureReason: null, completedAt: null });
+
+    const failed = setup();
+    Object.assign(failed.row, earlier);
+    failed.git.ensureRepo.mockRejectedValueOnce(new Error('fatal: boom'));
+    await expect(failed.service.buildAndDeploy('dep-1')).rejects.toThrow();
+    expect(failed.row).toMatchObject({ status: 'FAILED', buildStep: 'CLONING', failureReason: 'fatal: boom' });
+    expect((failed.row.completedAt as Date).getTime()).toBeGreaterThan(0);
+  });
+
+  it("an attempt is claimed only from QUEUED, or FAILED with no newer deployment; going live clears an earlier reason; a failure can't overwrite a live row", async () => {
+    const row: Record<string, unknown> = { status: 'FAILED', buildStep: 'BUILDING_IMAGE', failureReason: 'Stopped after 15 minutes, the longest a build may run.' };
+    mockPrisma.deployment.update.mockImplementationOnce(async ({ data }) => Object.assign(row, data));
+    await new DeploymentRepository().activate({ deploymentId: 'dep-1', projectId: 'p1', subdomain: 'shop', data: {}, deploymentCreatedAt: new Date() });
+    expect(row).toMatchObject({ status: 'DEPLOYED', buildStep: null, failureReason: null, subdomain: 'shop' });
+
+    mockPrisma.deployment.updateMany.mockResolvedValueOnce({ count: 0 });
+    const createdAt = new Date('2026-11-30T10:00:00Z');
+    await expect(new DeploymentRepository().claimForBuild('dep-1', createdAt)).resolves.toBe(false);
+    expect(mockPrisma.deployment.updateMany).toHaveBeenLastCalledWith({
+      where: {
+        id: 'dep-1',
+        // A FAILED row is claimed only while its project has no deployment created after it.
+        OR: [{ status: 'QUEUED' }, { status: 'FAILED', project: { deployments: { none: { createdAt: { gt: createdAt } } } } }],
+      },
+      data: { status: 'BUILDING', buildStep: null, failureReason: null, buildLog: null, completedAt: null, startedAt: expect.any(Date) },
+    });
+
+    mockPrisma.deployment.updateMany.mockResolvedValueOnce({ count: 0 });
+    await expect(new DeploymentRepository().markFailed('dep-1', { failureReason: 'boom' })).resolves.toBe(false);
+    expect(mockPrisma.deployment.updateMany).toHaveBeenLastCalledWith({
+      where: { id: 'dep-1', status: { not: 'DEPLOYED' } },
+      data: { failureReason: 'boom', status: 'FAILED' },
+    });
   });
 });
 
