@@ -5,12 +5,6 @@ import { apiErrorMessage } from './util.js';
 
 /** Where `entrify auth login` connects unless --api-url says otherwise. */
 export const PRODUCTION_URL = 'https://entrify.site';
-// ponytail: the platform moved from app.en3.wtf; drop this once that domain is retired.
-const LEGACY_PRODUCTION_URL = 'https://app.en3.wtf';
-
-/** Saved logins keep working after the move: same server, same token, new host. */
-const currentUrl = (url: string): string =>
-  url.replace(/\/$/, '') === LEGACY_PRODUCTION_URL ? PRODUCTION_URL : url;
 
 export interface Credentials {
   token: string;
@@ -46,7 +40,7 @@ export async function readCredentials(): Promise<Credentials | null> {
     return {
       token,
       email: env.ENTRIFY_EMAIL ?? env.DROPDEPLOY_EMAIL ?? 'env',
-      apiUrl: currentUrl(url),
+      apiUrl: url,
     };
   }
   return readSavedCredentials();
@@ -59,8 +53,7 @@ export async function readCredentials(): Promise<Credentials | null> {
 export async function readSavedCredentials(): Promise<Credentials | null> {
   try {
     const raw = await readFile(credsPath(), 'utf8');
-    const creds = JSON.parse(raw) as Credentials;
-    return { ...creds, apiUrl: currentUrl(creds.apiUrl) };
+    return JSON.parse(raw) as Credentials;
   } catch {
     return null;
   }

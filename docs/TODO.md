@@ -198,7 +198,7 @@ Found on 2026-11-26 by checking `main` and the production host.
 ### Reliability and operations
 
 - [ ] Check that the daily backup cron runs on the production host, and keep a copy off the server
-- [ ] Retire `en3.wtf`: remove `sites/legacy-domain.caddy` and the CLI fallback in `plugin/src/auth.ts`. Its DNS is already gone, and its certificate expires 2026-12-03.
+- [x] Retire `en3.wtf`: remove `sites/legacy-domain.caddy` and the CLI fallback in `plugin/src/auth.ts`. Done 2026-12-01: the edge no longer answers for `en3.wtf`, its certificate is deleted, and the CLI no longer remaps saved `app.en3.wtf` logins.
 - [ ] Remove unused Docker images (about 10 GB reclaimable)
 - [ ] Mount the static-sites folder into the Caddy container and enable the static hand-off (see docs/deployment.md)
 - [ ] Roll out BuildKit on production: canary projects, then all (see docs/deployment.md)
