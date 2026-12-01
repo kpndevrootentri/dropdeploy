@@ -619,6 +619,11 @@ export class DockerService {
     return diskUsageFromDf(await this.docker.df());
   }
 
+  /** Where the daemon keeps images, containers and volumes (`DockerRootDir` of `docker info`). */
+  async getRootDir(): Promise<string> {
+    return (await this.docker.info()).DockerRootDir;
+  }
+
   /** One stats sample of a container; null if it is missing or stopped. */
   async getContainerStats(containerName: string): Promise<ContainerUsage | null> {
     try {

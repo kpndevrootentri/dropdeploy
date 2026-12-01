@@ -10,7 +10,7 @@ import { createLogger } from '@/lib/logger';
 
 const log = createLogger('email');
 
-export type EmailKind = 'invite' | 'reset' | 'test' | 'health';
+export type EmailKind = 'invite' | 'reset' | 'test' | 'health' | 'disk';
 
 export interface OutgoingEmail {
   to: string;

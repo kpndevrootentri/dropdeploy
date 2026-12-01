@@ -10,7 +10,7 @@ import { getRedisConnection } from '@/lib/redis';
 import { getConfig } from '@/lib/config';
 import { createLogger } from '@/lib/logger';
 import { deploymentService } from '@/services/deployment';
-import { containerHealthService, HEALTH_SWEEP_INTERVAL_MS } from '@/services/health';
+import { containerHealthService, diskAlertService, DISK_CHECK_INTERVAL_MS, HEALTH_SWEEP_INTERVAL_MS } from '@/services/health';
 import type { DeploymentJob } from '@/types/deployment.types';
 import { DOCKER_OPS_QUEUE, type DockerOpRequest, type DockerOpResult } from '@/lib/docker-ops';
 import { processDockerOp } from './docker-ops.processor';
@@ -85,6 +85,10 @@ function clearOldBuildLogs(): void {
     .catch((err) => log.error('Clearing old build logs failed', { error: String(err) }));
 }
 
+function checkDisk(): void {
+  diskAlertService.check().catch((err) => log.error('Disk check failed', { error: String(err) }));
+}
+
 async function main(): Promise<void> {
   await deploymentService.recoverStuckDeployments();
 
@@ -134,12 +138,15 @@ async function main(): Promise<void> {
   // Once at startup, then daily; one worker process runs it (instances: 1).
   clearOldBuildLogs();
   const logRetentionTimer = setInterval(clearOldBuildLogs, LOG_RETENTION_INTERVAL_MS);
+  checkDisk();
+  const diskTimer = setInterval(checkDisk, DISK_CHECK_INTERVAL_MS);
 
   const shutdown = async (): Promise<void> => {
     log.info('Shutting down...');
     clearInterval(heartbeatTimer);
     clearInterval(healthTimer);
     clearInterval(logRetentionTimer);
+    clearInterval(diskTimer);
     await redis.del(HEARTBEAT_KEY).catch(() => {});
     await Promise.all([worker.close(), dockerOpsWorker.close()]);
     process.exit(0);
