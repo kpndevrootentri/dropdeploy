@@ -9,12 +9,11 @@ import { statfs as readStatfs } from 'fs/promises';
 import type { Redis } from 'ioredis';
 import { userRepository, type IUserRepository } from '@/repositories/user.repository';
 import { dockerService, type DockerService } from '@/services/docker/docker.service';
-import { emailService, type EmailService } from '@/services/email';
+import { emailService, sendToEach, type EmailService } from '@/services/email';
 import { getConfig } from '@/lib/config';
-import { SES_SEND_GAP_MS } from '@/lib/email';
+import { appUrl } from '@/lib/email';
 import { createLogger } from '@/lib/logger';
 import { getRedisConnection, withRedisTimeout } from '@/lib/redis';
-import { sleep } from '@/lib/utils';
 
 const log = createLogger('disk');
 
@@ -122,8 +121,7 @@ export class DiskAlertService {
     }
     if (claimed !== 'OK') return;
 
-    const { NEXT_PUBLIC_APP_URL } = getConfig();
-    const dashboard = `${NEXT_PUBLIC_APP_URL?.replace(/\/+$/, '') ?? ''}/dashboard/admin/system`;
+    const dashboard = appUrl('/dashboard/admin/system');
     const subject = `The server's disk is ${Math.round(level(disk))}% full`;
     const text =
       `The disk holding ${disk.path} is ${Math.round(disk.bytesPercent)}% full, with ` +
@@ -131,12 +129,7 @@ export class DiskAlertService {
       `Alerts start at ${threshold}% (DISK_ALERT_PERCENT). A full disk stops Postgres and every site.\n\n` +
       `See what is using it on the admin System page:\n${dashboard}\n\n` +
       `You get at most one of these emails a day.\n`;
-    let hasSent = false;
-    for (const [i, to] of admins.entries()) {
-      if (i > 0) await sleep(SES_SEND_GAP_MS);
-      if (await this.email.send({ to, kind: 'disk', subject, text })) hasSent = true;
-    }
-    if (hasSent) return;
+    if (await sendToEach(this.email, admins, { kind: 'disk', subject, text })) return;
     // A failed send would otherwise leave the admins unwarned for a day while the disk fills.
     await withRedisTimeout(this.redis().expire(ALERT_KEY, RETRY_AFTER_S)).catch((err: unknown) => {
       log.warn('Could not shorten the disk alert cooldown', { error: String(err) });

@@ -4,6 +4,7 @@ import { inviteRepository, type IInviteRepository } from '@/repositories/invite.
 import { userRepository, type IUserRepository } from '@/repositories/user.repository';
 import { ValidationError } from '@/lib/errors';
 import { getConfig } from '@/lib/config';
+import { appUrl } from '@/lib/email';
 import { createLogger } from '@/lib/logger';
 import { sleep } from '@/lib/utils';
 import { SALT_ROUNDS } from '@/services/auth/auth.service';
@@ -83,13 +84,12 @@ export class InviteService {
    * header cannot point the link at another site.
    */
   async sendLink(email: string, token: string, kind: PasswordLinkKind): Promise<boolean> {
-    const base = getConfig().NEXT_PUBLIC_APP_URL?.replace(/\/+$/, '');
-    if (!base) {
+    if (!getConfig().NEXT_PUBLIC_APP_URL) {
       log.warn('NEXT_PUBLIC_APP_URL is not set, so no link can be built; nothing sent');
       return false;
     }
     const { subject, body } = EMAILS[kind];
-    return this.email.send({ to: email, subject, text: body(`${base}${invitePath(token)}`), kind });
+    return this.email.send({ to: email, subject, text: body(appUrl(invitePath(token))), kind });
   }
 
   /**

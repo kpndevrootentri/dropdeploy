@@ -5,8 +5,17 @@ import {
   type PlatformSettings,
 } from '@/services/platform-settings/platform-settings.service';
 import { getConfig } from '@/lib/config';
-import { EMAIL_FROM, getSesAccount, isEmailConfigured, missingEmailSettings, sendViaSes, type SesAccount } from '@/lib/email';
+import {
+  EMAIL_FROM,
+  SES_SEND_GAP_MS,
+  getSesAccount,
+  isEmailConfigured,
+  missingEmailSettings,
+  sendViaSes,
+  type SesAccount,
+} from '@/lib/email';
 import { createLogger } from '@/lib/logger';
+import { sleep } from '@/lib/utils';
 
 const log = createLogger('email');
 
@@ -197,6 +206,25 @@ export class EmailService {
       return null;
     }
   }
+}
+
+/**
+ * Sends one email to each recipient through `sender`, one at a time, SES_SEND_GAP_MS apart.
+ * True when at least one was sent: sendToEach(emailService, ['a@x.test', 'b@x.test'], { kind, subject, text })
+ * sends two emails and is true unless both fail. A function of the sender rather than a method, so
+ * services keep injecting Pick<EmailService, 'send'>.
+ */
+export async function sendToEach(
+  sender: Pick<EmailService, 'send'>,
+  recipients: string[],
+  email: Omit<OutgoingEmail, 'to'>,
+): Promise<boolean> {
+  let hasSent = false;
+  for (const [i, to] of recipients.entries()) {
+    if (i > 0) await sleep(SES_SEND_GAP_MS);
+    if (await sender.send({ ...email, to })) hasSent = true;
+  }
+  return hasSent;
 }
 
 export const emailService = new EmailService(emailLogRepository, platformSettingsService);
