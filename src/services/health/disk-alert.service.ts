@@ -11,6 +11,7 @@ import { userRepository, type IUserRepository } from '@/repositories/user.reposi
 import { dockerService, type DockerService } from '@/services/docker/docker.service';
 import { emailService, type EmailService } from '@/services/email';
 import { getConfig } from '@/lib/config';
+import { SES_SEND_GAP_MS } from '@/lib/email';
 import { createLogger } from '@/lib/logger';
 import { getRedisConnection, withRedisTimeout } from '@/lib/redis';
 import { sleep } from '@/lib/utils';
@@ -25,8 +26,6 @@ const ALERT_COOLDOWN_S = 24 * 60 * 60;
 const RETRY_AFTER_S = 60 * 60;
 /** Docker's client has no timeout of its own; a daemon that never answers would stall every later check. */
 const DOCKER_TIMEOUT_MS = 10_000;
-/** The SES sandbox sends one email a second. */
-const EMAIL_GAP_MS = 1100;
 const GB = 1024 ** 3;
 
 type FsStats = Pick<StatsFs, 'bsize' | 'blocks' | 'bfree' | 'bavail' | 'files' | 'ffree'>;
@@ -134,7 +133,7 @@ export class DiskAlertService {
       `You get at most one of these emails a day.\n`;
     let hasSent = false;
     for (const [i, to] of admins.entries()) {
-      if (i > 0) await sleep(EMAIL_GAP_MS);
+      if (i > 0) await sleep(SES_SEND_GAP_MS);
       if (await this.email.send({ to, kind: 'disk', subject, text })) hasSent = true;
     }
     if (hasSent) return;

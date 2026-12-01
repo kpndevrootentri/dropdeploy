@@ -332,3 +332,26 @@ export function checkWebhookOwnerDeployRateLimit(owner: { userId: string; role: 
     message: (s) => `Push deployment limit reached: ${WEBHOOK_OWNER_DEPLOY_MAX} per hour across all your projects. ${retryIn(s)}`,
   });
 }
+
+const ABUSE_REPORT_WINDOW_MS = 60 * 60_000; // 1 hour
+const ABUSE_REPORT_MAX = 5; // 5 reports per hour per IP
+const ABUSE_REPORT_ALL_WINDOW_MS = 24 * 60 * 60_000; // 1 day
+// 30 reports a day from everyone together. Each emails every admin, and those emails share the platform
+// quota with invites and password resets, so a spread of IPs must not be able to use it all up.
+const ABUSE_REPORT_ALL_MAX = 30;
+
+/** Rate limit the public abuse report form — 5 reports/hour/IP, and 30/day across all IPs. */
+export function checkAbuseReportRateLimit(ip: string): NextResponse | null {
+  return (
+    checkRateLimit(`abuse-report:${ip}`, {
+      windowMs: ABUSE_REPORT_WINDOW_MS,
+      max: ABUSE_REPORT_MAX,
+      message: (retryAfter) => `Too many reports from your network. Try again in ${Math.ceil(retryAfter / 60)} minutes.`,
+    }) ??
+    checkRateLimit('abuse-report:all', {
+      windowMs: ABUSE_REPORT_ALL_WINDOW_MS,
+      max: ABUSE_REPORT_ALL_MAX,
+      message: (retryAfter) => `Too many reports have been sent today. Try again in ${Math.ceil(retryAfter / 3600)} hours.`,
+    })
+  );
+}
