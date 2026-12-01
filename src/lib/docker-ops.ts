@@ -20,7 +20,7 @@ import { Queue, QueueEvents } from 'bullmq';
 import { createRedisConnection } from '@/lib/redis';
 import { AppError } from '@/lib/errors';
 import { PLATFORM_RESOURCE_SLUGS } from '@/lib/reserved-slugs';
-import type { DiskUsage } from '@/lib/disk-usage';
+import type { DiskUsage, SiteDiskUsage } from '@/lib/disk-usage';
 import type { ContainerUsage } from '@/lib/container-usage';
 
 export const DOCKER_OPS_QUEUE = 'docker-ops';
@@ -34,6 +34,7 @@ export type DockerOpRequest =
   | { op: 'removeProjectResources'; slug: string }
   | { op: 'containerLogs'; containerName: string; tail: number }
   | { op: 'diskUsage' }
+  | { op: 'siteDiskUsage' }
   | { op: 'listTenantContainers' }
   | { op: 'listDanglingImages' }
   | { op: 'removeSupersededImages'; slug: string };
@@ -111,6 +112,7 @@ const TIMEOUT_MS: Record<DockerOpRequest['op'], number> = {
   containerLogs: 15_000,
   // `docker system df` walks every layer and volume; the System route gives up sooner.
   diskUsage: 30_000,
+  siteDiskUsage: 30_000,
   listTenantContainers: 15_000,
   listDanglingImages: 15_000,
   removeSupersededImages: 60_000,
@@ -185,6 +187,8 @@ export interface IDockerOps {
   containerLogs(containerName: string, tail: number): Promise<string | null>;
   /** Totals of `docker system df`. */
   diskUsage(): Promise<DiskUsage>;
+  /** Disk use per project slug (data volume, container, images, static files); no other names. */
+  siteDiskUsage(): Promise<SiteDiskUsage[]>;
   /** Every container carrying the project slug label, running or not. */
   listTenantContainers(): Promise<LabelledContainer[]>;
   /** Untagged images carrying the project slug label. */
@@ -202,6 +206,7 @@ export const dockerOps: IDockerOps = {
   removeProjectResources: (slug) => call({ op: 'removeProjectResources', slug }),
   containerLogs: (containerName, tail) => call({ op: 'containerLogs', containerName, tail }),
   diskUsage: () => call({ op: 'diskUsage' }),
+  siteDiskUsage: () => call({ op: 'siteDiskUsage' }),
   listTenantContainers: () => call({ op: 'listTenantContainers' }),
   listDanglingImages: () => call({ op: 'listDanglingImages' }),
   removeSupersededImages: (slug) => call({ op: 'removeSupersededImages', slug }),

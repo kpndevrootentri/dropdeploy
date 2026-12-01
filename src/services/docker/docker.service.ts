@@ -14,7 +14,8 @@ import { createLogger } from '@/lib/logger';
 import { assertNotPlatformResource } from '@/lib/docker-ops';
 import { demuxLogs } from '@/lib/container-logs';
 import { buildkitTraceText } from '@/lib/buildkit-trace';
-import { diskUsageFromDf, type DiskUsage } from '@/lib/disk-usage';
+import { diskUsageFromDf, siteDiskUsageFromDf, SITE_FOLDER, type DiskUsage, type RawDiskUsage, type SiteDiskUsage } from '@/lib/disk-usage';
+import { folderSizes } from '@/lib/dir-size';
 import { containerUsageFromStats, type ContainerUsage, type RawContainerStats } from '@/lib/container-usage';
 import type { DanglingImage, LabelledContainer } from '@/lib/docker-ops';
 import {
@@ -622,6 +623,26 @@ export class DockerService {
   /** Where the daemon keeps images, containers and volumes (`DockerRootDir` of `docker info`). */
   async getRootDir(): Promise<string> {
     return (await this.docker.info()).DockerRootDir;
+  }
+
+  /**
+   * Disk use of every site our naming scheme can name, by slug, unsorted.
+   * Dialled directly: API 1.52+ lists the objects only with `verbose`, and
+   * dockerode's df() drops its options.
+   */
+  async getSiteDiskUsage(): Promise<SiteDiskUsage[]> {
+    const [df, statics] = await Promise.all([
+      new Promise<RawDiskUsage>((resolve, reject) => {
+        this.docker.modem.dial(
+          { path: '/system/df?', method: 'GET', options: { verbose: true }, statusCodes: { 200: true, 500: 'server error' } },
+          (err, data) => (err ? reject(err) : resolve(data as RawDiskUsage)),
+        );
+      }),
+      // Well inside the 5s the System page waits, and run alongside the df call.
+      folderSizes(getConfig().STATIC_SERVE_DIR, SITE_FOLDER, { maxEntries: 100_000, timeoutMs: 3_000 }),
+    ]);
+    if (!statics.complete) log.warn('Static folder sizes stopped early; they are a lower bound');
+    return siteDiskUsageFromDf(df, statics.sizes);
   }
 
   /** One stats sample of a container; null if it is missing or stopped. */

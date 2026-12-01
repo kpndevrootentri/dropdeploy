@@ -4,7 +4,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Loader2 } from 'lucide-react';
 import type { WorkerHeartbeat } from '@/lib/worker-health';
-import type { DiskUsage } from '@/lib/disk-usage';
+import type { DiskUsage, SiteDiskUsage } from '@/lib/disk-usage';
+import { ProjectDetailsDrawer } from '@/components/admin/project-details-drawer';
 import { formatBytes } from '@/lib/utils';
 
 const REFRESH_MS = 20_000;
@@ -18,11 +19,17 @@ interface StuckDeployment {
   project: { id: string; name: string; slug: string; user: { email: string } };
 }
 
+interface SiteRow extends SiteDiskUsage {
+  project: { id: string; name: string; user: { email: string } };
+}
+
 interface SystemStatus {
   worker: WorkerHeartbeat;
   queue: Record<'waiting' | 'active' | 'delayed' | 'failed' | 'completed', number> | null;
   /** Null when the worker or Docker did not answer in time. */
   disk: DiskUsage | null;
+  /** The 25 largest sites; null when the worker or Docker did not answer in time. */
+  sites: SiteRow[] | null;
   stuck: StuckDeployment[];
   stuckAfterMinutes: number;
 }
@@ -35,6 +42,7 @@ export default function AdminSystemPage(): React.ReactElement {
   const [status, setStatus] = useState<SystemStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [checkedAt, setCheckedAt] = useState<Date | null>(null);
+  const [detailsFor, setDetailsFor] = useState<SiteRow['project'] | null>(null);
 
   const load = useCallback(() => {
     fetch('/api/admin/system')
@@ -156,6 +164,53 @@ export default function AdminSystemPage(): React.ReactElement {
 
           <Card>
             <CardHeader className="pb-3">
+              <CardTitle className="text-sm">Disk use by site</CardTitle>
+              <CardDescription className="text-xs">
+                The 25 largest sites. Images count only layers no other image shares, so base layers several sites share are in no row. Static folders stop counting after 100,000 files in all.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              {!status.sites ? (
+                <p className="text-xs text-destructive">The worker did not report disk use by site in time.</p>
+              ) : status.sites.length === 0 ? (
+                <p className="text-xs text-muted-foreground">No site uses disk yet.</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm border-collapse">
+                    <thead>
+                      <tr className="border-b text-left text-muted-foreground text-xs">
+                        <th className="pb-2 pr-4">Site</th>
+                        <th className="pb-2 pr-4 text-right">Data</th>
+                        <th className="pb-2 pr-4 text-right">Container</th>
+                        <th className="pb-2 pr-4 text-right">Images</th>
+                        <th className="pb-2 pr-4 text-right">Static</th>
+                        <th className="pb-2 text-right">Total</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {status.sites.map((s) => (
+                        <tr key={s.slug} className="border-b">
+                          <td className="py-2 pr-4">
+                            <button type="button" className="font-medium text-left hover:underline" onClick={() => setDetailsFor(s.project)}>
+                              {s.project.name}
+                            </button>
+                            <span className="block text-xs text-muted-foreground">{s.slug}</span>
+                          </td>
+                          {[s.dataBytes, s.containerBytes, s.imageBytes, s.staticBytes].map((bytes, i) => (
+                            <td key={i} className="py-2 pr-4 text-right text-xs tabular-nums">{formatBytes(bytes)}</td>
+                          ))}
+                          <td className="py-2 text-right text-xs font-medium tabular-nums">{formatBytes(s.totalBytes)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="pb-3">
               <CardTitle className="text-sm">Stuck deployments</CardTitle>
               <CardDescription className="text-xs">
                 Queued or building for more than {status.stuckAfterMinutes} minutes, the longest a build may run.
@@ -194,6 +249,8 @@ export default function AdminSystemPage(): React.ReactElement {
           </Card>
         </>
       )}
+
+      <ProjectDetailsDrawer key={detailsFor?.id} project={detailsFor} onClose={() => setDetailsFor(null)} />
     </div>
   );
 }
