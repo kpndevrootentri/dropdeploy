@@ -31,6 +31,17 @@ describe('effectiveBlocklist', () => {
     expect(normalizePackageName('@Scope/Some_Pkg')).toBe('@scope/some-pkg');
   });
 
+  it('splits the built-in names by ecosystem, losing none', () => {
+    const npm = effectiveBlocklist({}, 'npm');
+    const pypi = effectiveBlocklist({}, 'pypi');
+    expect(new Set([...npm, ...pypi])).toEqual(effectiveBlocklist());
+    expect([npm.has('crypt'), npm.has('urllib'), npm.has('colors'), npm.has('libtorrent')]).toEqual([false, false, true, true]);
+    expect([pypi.has('crypt'), pypi.has('urllib'), pypi.has('faker'), pypi.has('keylogger')]).toEqual([true, true, false, true]);
+    const withRules = { rules: [rule('my-evil-lib', 'BLOCK'), rule('crypt', 'ALLOW')], blocked: 'env-evil' };
+    expect(['my-evil-lib', 'env-evil'].every((n) => effectiveBlocklist(withRules, 'npm').has(n) && effectiveBlocklist(withRules, 'pypi').has(n))).toBe(true);
+    expect(effectiveBlocklist(withRules, 'pypi').has('crypt')).toBe(false);
+  });
+
   it('groups every built-in name under a category', () => {
     expect(new Set(Object.values(BUILT_IN_PACKAGE_GROUPS).flat())).toEqual(BUILT_IN_BLOCKED_PACKAGES);
     expect(NORMALIZED_BUILT_IN_PACKAGES.has('d3-js')).toBe(true); // "d3.js"
@@ -75,9 +86,15 @@ describe('PackageRuleService', () => {
   });
 
   it('refuses to block a name that is already blocked', async () => {
-    await expect(setup().service.add('admin', { name: 'Event_Stream', action: 'BLOCK', reason: null })).rejects.toThrow('already blocked by the built-in list');
+    await expect(setup().service.add('admin', { name: 'Coin_Hive', action: 'BLOCK', reason: null })).rejects.toThrow('already blocked by the built-in list');
     await expect(setup([rule('evil', 'BLOCK')]).service.add('admin', { name: 'evil', action: 'BLOCK', reason: null })).rejects.toThrow('already blocked');
     await expect(setup([], { BLOCKED_PACKAGES: 'evil' }).service.add('admin', { name: 'evil', action: 'BLOCK', reason: null })).rejects.toThrow('already blocked on the server');
+  });
+
+  it('blocks a name built in for one ecosystem only, so the other refuses it too', async () => {
+    const { service, repo } = setup();
+    await service.add('admin', { name: 'faker', action: 'BLOCK', reason: null });
+    expect(repo.create).toHaveBeenCalledWith(expect.objectContaining({ name: 'faker', action: 'BLOCK' }));
   });
 
   it('sends a block of an allowed built-in name to Undo, and refuses one the server allows', async () => {

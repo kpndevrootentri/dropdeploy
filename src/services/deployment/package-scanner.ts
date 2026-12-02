@@ -144,7 +144,8 @@ function extractPyprojectPackages(content: string): string[] {
  * Scans package manifests in workDir against the effective blocklist: the
  * built-in list, the admin Packages page rules (read by the caller, so this
  * stays free of database access) and the BLOCKED_PACKAGES / ALLOWED_PACKAGES
- * env strings, combined by effectiveBlocklist().
+ * env strings, combined by effectiveBlocklist(). The npm files are checked
+ * against the npm list and the Python files against the PyPI list.
  * Checks package.json (all dep fields and npm alias targets), package-lock.json
  * (transitive dependencies), requirements.txt with its `-r` includes, and
  * pyproject.toml. Returns the list of blocked package names found.
@@ -156,7 +157,8 @@ function extractPyprojectPackages(content: string): string[] {
  */
 export async function scanPackages(workDir: string, sources: BlocklistSources = {}): Promise<PackageScanResult> {
   log.debug('Scanning packages', { workDir })
-  const blocklistSet = effectiveBlocklist(sources);
+  const npmBlocklist = effectiveBlocklist(sources, 'npm');
+  const pypiBlocklist = effectiveBlocklist(sources, 'pypi');
   const blocked = new Set<string>();
 
   // --- package.json, plus package-lock.json for transitive dependencies ---
@@ -166,7 +168,7 @@ export async function scanPackages(workDir: string, sources: BlocklistSources = 
     const npmPackages = extractNpmPackages(parsed);
     log.debug('Scanned package.json', { count: npmPackages.length });
     for (const pkg of npmPackages) {
-      if (blocklistSet.has(normalizeName(pkg))) {
+      if (npmBlocklist.has(normalizeName(pkg))) {
         blocked.add(pkg);
       }
     }
@@ -179,7 +181,7 @@ export async function scanPackages(workDir: string, sources: BlocklistSources = 
     const lockPackages = extractNpmLockPackages(JSON.parse(raw ?? '') as Record<string, unknown>);
     log.debug('Scanned package-lock.json', { count: lockPackages.length });
     for (const pkg of lockPackages) {
-      if (blocklistSet.has(normalizeName(pkg)) && !VERSION_SPECIFIC_COMPROMISES.has(normalizeName(pkg))) {
+      if (npmBlocklist.has(normalizeName(pkg)) && !VERSION_SPECIFIC_COMPROMISES.has(normalizeName(pkg))) {
         blocked.add(pkg);
       }
     }
@@ -193,7 +195,7 @@ export async function scanPackages(workDir: string, sources: BlocklistSources = 
     const reqPackages = extractRequirementsTxtPackages(raw);
     log.debug('Scanned requirements.txt', { count: reqPackages.length });
     for (const pkg of reqPackages) {
-      if (blocklistSet.has(normalizeName(pkg))) {
+      if (pypiBlocklist.has(normalizeName(pkg))) {
         blocked.add(pkg);
       }
     }
@@ -207,7 +209,7 @@ export async function scanPackages(workDir: string, sources: BlocklistSources = 
     const pyprojectPackages = extractPyprojectPackages(raw ?? '');
     log.debug('Scanned pyproject.toml', { count: pyprojectPackages.length });
     for (const pkg of pyprojectPackages) {
-      if (blocklistSet.has(normalizeName(pkg))) {
+      if (pypiBlocklist.has(normalizeName(pkg))) {
         blocked.add(pkg);
       }
     }

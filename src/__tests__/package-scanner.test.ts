@@ -268,6 +268,43 @@ describe('scanPackages — torrent clients and crypto miners', () => {
   });
 });
 
+describe('scanPackages — each ecosystem has its own built-in names', () => {
+  let dir: string;
+  beforeEach(async () => { dir = await makeTmpDir(); });
+  afterEach(async () => { await cleanup(dir); });
+
+  it('passes npm md5 and urllib, which share names with PyPI malware', async () => {
+    await writeFile(dir, 'package.json', JSON.stringify({ dependencies: { md5: '^2.3.0', urllib: '^4.0.0' } }));
+    await writeFile(dir, 'package-lock.json', JSON.stringify({
+      lockfileVersion: 3,
+      packages: { 'node_modules/md5': {}, 'node_modules/crypt': {}, 'node_modules/charenc': {}, 'node_modules/urllib': {} },
+    }));
+    expect((await scanPackages(dir)).blocked).toEqual([]);
+  });
+
+  it('still refuses the PyPI crypt and urllib in Python manifests', async () => {
+    await writeFile(dir, 'requirements.txt', 'crypt==1.0\n');
+    await writeFile(dir, 'pyproject.toml', '[project]\ndependencies = ["urllib"]\n');
+    expect((await scanPackages(dir)).blocked.sort()).toEqual(['crypt', 'urllib']);
+  });
+
+  it('passes Python Faker but refuses npm faker', async () => {
+    await writeFile(dir, 'requirements.txt', 'Faker==30.0.0\n');
+    expect((await scanPackages(dir)).blocked).toEqual([]);
+    await writeFile(dir, 'package.json', JSON.stringify({ dependencies: { faker: '6.6.6' } }));
+    expect((await scanPackages(dir)).blocked).toEqual(['faker']);
+  });
+
+  it('refuses abuse tools, admin names and env names from either registry', async () => {
+    const sources = { blocked: 'env-evil', rules: [{ name: 'admin-evil', action: 'BLOCK' as const }] };
+    await writeFile(dir, 'requirements.txt', 'webtorrent\nkeylogger\nadmin_evil\nenv_evil\n'); // npm-listed names
+    expect((await scanPackages(dir, sources)).blocked.sort()).toEqual(['admin_evil', 'env_evil', 'keylogger', 'webtorrent']);
+    await fs.promises.rm(path.join(dir, 'requirements.txt'));
+    await writeFile(dir, 'package.json', JSON.stringify({ dependencies: { libtorrent: '1.0.0', 'monero-miner': '1.0.0', 'admin-evil': '1.0.0' } })); // PyPI-listed
+    expect((await scanPackages(dir, sources)).blocked.sort()).toEqual(['admin-evil', 'libtorrent', 'monero-miner']);
+  });
+});
+
 // ---------------------------------------------------------------------------
 // blocked (BLOCKED_PACKAGES env var)
 // ---------------------------------------------------------------------------

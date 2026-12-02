@@ -534,7 +534,7 @@ BLOCKED_PACKAGES="internal-secret-pkg,legacy-bad-lib"
 ALLOWED_PACKAGES="colors"
 ```
 
-The effective list is `((built-in − admin allows) ∪ admin blocks ∪ BLOCKED_PACKAGES) − ALLOWED_PACKAGES`. Names are compared lower-cased with runs of `-`, `_` and `.` treated as one `-` (PEP 503 rules).
+The effective list is `((built-in − admin allows) ∪ admin blocks ∪ BLOCKED_PACKAGES) − ALLOWED_PACKAGES`. Names are compared lower-cased with runs of `-`, `_` and `.` treated as one `-` (PEP 503 rules). Built-in compromised, typosquat and malicious names are checked only in their own ecosystem (npm names against `package.json` and `package-lock.json`, PyPI names against `requirements.txt` and `pyproject.toml`), so PyPI's `crypt` does not block npm's `md5`. Built-in torrent clients, crypto miners, credential stealers and botnet tools, and names added on the page or in `.env`, are checked in both. An admin can block a name that is built in for only one ecosystem, such as `faker`, to refuse it in the other too.
 
 ---
 

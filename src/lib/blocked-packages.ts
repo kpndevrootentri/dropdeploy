@@ -1,7 +1,9 @@
 /**
  * Built-in blocklist of packages with documented malicious behaviour, plus
  * torrent clients and crypto miners, which the Acceptable Use Policy forbids.
- * Entries are lower-cased; both npm and pip package names live here.
+ * Entries are lower-cased. Compromised, typosquat and malicious names are checked
+ * only in their own ecosystem (PyPI's `crypt` is not npm's `crypt`); the abuse
+ * groups (miners, torrent clients, stealers, botnets) are checked in both.
  *
  * Sources: npm security advisories, PyPI malware reports, Snyk/Sonatype
  * research, npm blog "typosquatting research" (2017), Socket.dev threat
@@ -249,6 +251,24 @@ export function normalizePackageName(name: string): string {
 /** The built-in names, normalized: what every comparison uses. */
 export const NORMALIZED_BUILT_IN_PACKAGES: ReadonlySet<string> = new Set([...BUILT_IN_BLOCKED_PACKAGES].map(normalizePackageName));
 
+export type PackageEcosystem = 'npm' | 'pypi';
+
+const normalizedSet = (groups: readonly (readonly string[])[]): ReadonlySet<string> =>
+  new Set(groups.flat().map(normalizePackageName));
+
+// Banned for what they do, whichever registry they come from: `libtorrent` and `keylogger` exist on both.
+const ABUSE_GROUPS = [NPM_CRYPTOMINERS, NPM_TORRENT_ABUSE, NPM_STEALERS, NPM_BOTNET, PIP_CRYPTOMINERS, PIP_TORRENT_ABUSE, PIP_STEALERS];
+
+/**
+ * The built-in names per ecosystem. Supply-chain names stay in their own: one
+ * shared list blocked npm's `md5` (it depends on npm's `crypt`, not the PyPI
+ * malware) and Python's `Faker` (npm's sabotaged `faker` is another package).
+ */
+const BUILT_IN_BY_ECOSYSTEM: Readonly<Record<PackageEcosystem, ReadonlySet<string>>> = {
+  npm: normalizedSet([NPM_COMPROMISED, NPM_TYPOSQUATS, ...ABUSE_GROUPS]),
+  pypi: normalizedSet([PIP_MALICIOUS, ...ABUSE_GROUPS]),
+};
+
 /** A comma-separated env list (BLOCKED_PACKAGES / ALLOWED_PACKAGES) as normalized names. */
 export function parsePackageList(raw = ''): Set<string> {
   return new Set(
@@ -273,12 +293,19 @@ export interface BlocklistSources {
  * The names a build refuses, normalized:
  * ((built-in − admin ALLOW) ∪ admin BLOCK ∪ env BLOCKED_PACKAGES) − env ALLOWED_PACKAGES.
  * Whoever runs the server keeps the final say over the admin page.
+ * With an ecosystem, the built-in part is only that ecosystem's names; admin
+ * and env entries carry no ecosystem, so they apply to both.
+ * e.g. effectiveBlocklist({}, 'npm').has('crypt') === false, but 'pypi' has it.
  */
-export function effectiveBlocklist({ blocked = '', allowed = '', rules = [] }: BlocklistSources = {}): Set<string> {
+export function effectiveBlocklist(
+  { blocked = '', allowed = '', rules = [] }: BlocklistSources = {},
+  ecosystem?: PackageEcosystem,
+): Set<string> {
   const ruled = (action: PackageRule['action']): string[] =>
     rules.filter((r) => r.action === action).map((r) => normalizePackageName(r.name));
   const adminAllowed = new Set(ruled('ALLOW'));
-  const list = new Set([...NORMALIZED_BUILT_IN_PACKAGES].filter((n) => !adminAllowed.has(n)));
+  const builtIn = ecosystem ? BUILT_IN_BY_ECOSYSTEM[ecosystem] : NORMALIZED_BUILT_IN_PACKAGES;
+  const list = new Set([...builtIn].filter((n) => !adminAllowed.has(n)));
   for (const n of [...ruled('BLOCK'), ...parsePackageList(blocked)]) list.add(n);
   for (const n of parsePackageList(allowed)) list.delete(n);
   return list;
