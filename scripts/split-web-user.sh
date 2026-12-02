@@ -23,14 +23,18 @@
 # The worker (deployment + docker-ops queues) keeps running under PM2 as the
 # current deploy user, which stays in the docker group.
 #
-# Usage (on the host, as the deploy user with sudo):
-#   sudo scripts/split-web-user.sh install      # one-time migration
-#   sudo scripts/split-web-user.sh after-build  # after every `npm run build`
+# Usage (on the host, as the deploy user with sudo). sudo resets PATH, and
+# node and pm2 usually come from nvm, so hand your PATH on:
+#   sudo env "PATH=$PATH" scripts/split-web-user.sh install      # one-time migration
+#   sudo env "PATH=$PATH" scripts/split-web-user.sh after-build  # after every `npm run build`
+#
+# The static-sites and uploads folders are read from STATIC_SERVE_DIR and
+# UPLOADS_DIR in the app's .env, with the app's own defaults (src/lib/config.ts).
 #
 # Environment overrides (defaults match the production host):
-#   APP_DIR=/home/ubuntu/ShipEntri   DATA_DIR=/home/ubuntu/.dropdeploy
+#   APP_DIR=/home/ubuntu/ShipEntri   DATA_DIR=/home/ubuntu/.dropdeploy (when .env sets no STATIC_SERVE_DIR)
 #   DEPLOY_USER=ubuntu               APP_PORT=3000
-#   SKIP_SYSTEMD=1                   (permissions only; for testing)
+#   NODE_BIN=<path to node>          SKIP_SYSTEMD=1 (permissions only; for testing)
 #
 # Rollback:
 #   sudo systemctl disable --now dropdeploy-web
@@ -43,8 +47,6 @@ APP_DIR=${APP_DIR:-/home/ubuntu/ShipEntri}
 DATA_DIR=${DATA_DIR:-/home/ubuntu/.dropdeploy}
 DEPLOY_USER=${DEPLOY_USER:-ubuntu}
 APP_PORT=${APP_PORT:-3000}
-STATIC_DIR="$DATA_DIR/static-sites"
-UPLOADS_DIR="$DATA_DIR/uploads"
 UNIT=/etc/systemd/system/dropdeploy-web.service
 
 die() { echo "error: $*" >&2; exit 1; }
@@ -52,6 +54,16 @@ die() { echo "error: $*" >&2; exit 1; }
 [[ $EUID -eq 0 ]] || die "run as root: sudo $0 ${1:-install}"
 command -v setfacl >/dev/null || die "setfacl not found: sudo apt install -y acl"
 [[ -d "$APP_DIR" ]] || die "APP_DIR $APP_DIR does not exist"
+
+# A value from the app's .env, unquoted; empty when unset.
+env_value() { [[ -f "$APP_DIR/.env" ]] || return 0; sed -n "s/^$1=//p" "$APP_DIR/.env" | tail -1 | tr -d "\"'"; }
+# The folders the app really writes, resolved the way src/lib/config.ts does.
+STATIC_DIR=$(env_value STATIC_SERVE_DIR)
+STATIC_DIR=${STATIC_DIR:-$DATA_DIR/static-sites}
+UPLOADS_DIR=$(env_value UPLOADS_DIR)
+UPLOADS_DIR=${UPLOADS_DIR:-$(dirname "$STATIC_DIR")/uploads}
+# Relative paths would resolve against a different working directory per process.
+[[ "$STATIC_DIR" == /* && "$UPLOADS_DIR" == /* ]] || die "STATIC_SERVE_DIR and UPLOADS_DIR must be absolute paths (got $STATIC_DIR, $UPLOADS_DIR)"
 
 # Traverse (x only) every ancestor directory, so the user can reach the app
 # and data directories without being able to list home directories.
@@ -87,8 +99,11 @@ install() {
     gpasswd -d "$WEB_USER" docker
   fi
 
+  echo "static sites: $STATIC_DIR; uploads: $UPLOADS_DIR"
+  mkdir -p "$STATIC_DIR" "$UPLOADS_DIR"
   grant_traverse "$APP_DIR"
   grant_traverse "$STATIC_DIR"
+  grant_traverse "$UPLOADS_DIR"
 
   # App checkout: read-only, including files a later `git pull` creates.
   setfacl -R -m "u:$WEB_USER:rX" "$APP_DIR"
@@ -116,7 +131,8 @@ install() {
   fi
 
   local node_bin
-  node_bin=$(command -v node) || die "node not found in PATH"
+  node_bin=${NODE_BIN:-$(command -v node || true)}
+  [[ -n "$node_bin" ]] || die "node not found in PATH: run sudo env \"PATH=\$PATH\" $0 install, or set NODE_BIN"
 
   cat > "$UNIT" <<EOF
 [Unit]
@@ -130,6 +146,9 @@ Group=$WEB_USER
 WorkingDirectory=$APP_DIR
 EnvironmentFile=$APP_DIR/.env
 Environment=NODE_ENV=production
+# The app's defaults hang off its home directory, and this user has none: pin
+# the folders the worker uses. A value in .env (EnvironmentFile) still wins.
+Environment="STATIC_SERVE_DIR=$STATIC_DIR" "UPLOADS_DIR=$UPLOADS_DIR"
 ExecStart=$node_bin $APP_DIR/node_modules/next/dist/bin/next start -H 127.0.0.1 -p $APP_PORT
 Restart=always
 RestartSec=3
@@ -154,10 +173,19 @@ EOF
 
   systemctl daemon-reload
 
-  # Hand over from PM2: stop the old process first so the port is free.
-  if sudo -u "$DEPLOY_USER" -H bash -lc 'command -v pm2 >/dev/null && pm2 describe dropdeploy-app >/dev/null 2>&1'; then
-    sudo -u "$DEPLOY_USER" -H bash -lc 'pm2 delete dropdeploy-app && pm2 save'
+  # A re-run: stop our own unit first, or the port check below sees it.
+  systemctl stop dropdeploy-web.service 2>/dev/null || true
+
+  # Hand over from PM2: stop the old process first so the port is free. pm2
+  # comes from nvm, which a login shell without a terminal does not load, so
+  # use the PATH this script was given.
+  if sudo -u "$DEPLOY_USER" -H env "PATH=$PATH" pm2 describe dropdeploy-app >/dev/null 2>&1; then
+    sudo -u "$DEPLOY_USER" -H env "PATH=$PATH" bash -c 'pm2 delete dropdeploy-app && pm2 save'
     echo "removed dropdeploy-app from PM2 (the worker stays under PM2)"
+  fi
+  # Something else on the port would leave the new unit restarting forever.
+  if ss -Hltn "sport = :$APP_PORT" | grep -q .; then
+    die "port $APP_PORT is still in use (is dropdeploy-app still running under PM2?); free it and re-run"
   fi
   systemctl enable --now dropdeploy-web.service
 

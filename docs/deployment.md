@@ -490,10 +490,11 @@ Move the web app to its own user, outside the `docker` group, under systemd:
 
 ```bash
 sudo apt install -y acl
-sudo scripts/split-web-user.sh install
+# sudo resets PATH; node and pm2 come from nvm, so hand yours on
+sudo env "PATH=$PATH" scripts/split-web-user.sh install
 ```
 
-The script creates `dropdeploy-web`, gives it read-only access to the checkout (so it can never change code the worker runs), read/write on `static-sites/`, `uploads/` and `.next/cache`, installs `dropdeploy-web.service` with the Docker socket made inaccessible, removes `dropdeploy-app` from PM2, and verifies all of it. The worker and domain worker stay in PM2.
+The script creates `dropdeploy-web`, gives it read-only access to the checkout (so it can never change code the worker runs), read/write on the static-sites and uploads folders (`STATIC_SERVE_DIR` and `UPLOADS_DIR` from `.env`) and `.next/cache`, installs `dropdeploy-web.service` with the Docker socket made inaccessible, removes `dropdeploy-app` from PM2, and verifies all of it. The worker and domain worker stay in PM2.
 
 Rollback: `sudo systemctl disable --now dropdeploy-web`, then `pm2 start ecosystem.config.js --only dropdeploy-app && pm2 save`. While the split is in place, start only the workers from the file (`--only dropdeploy-worker,dropdeploy-domains`): its `dropdeploy-app` would compete with the systemd unit for port 3000.
 
@@ -633,7 +634,7 @@ npm run build
 
 # Restart processes. After the web/worker split (see Step 13) the web app
 # is a systemd service; `after-build` re-grants .next/cache and restarts it.
-sudo scripts/split-web-user.sh after-build   # before the split: pm2 reload dropdeploy-app
+sudo env "PATH=$PATH" scripts/split-web-user.sh after-build   # before the split: pm2 reload dropdeploy-app
 pm2 restart dropdeploy-worker
 pm2 restart dropdeploy-domains
 
