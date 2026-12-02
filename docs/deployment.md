@@ -363,7 +363,7 @@ server {
 ```
 
 > **Note:** The current version requires manual Nginx config updates after each deployment.
-> See [TODO.md](./TODO.md) (Nginx Dynamic Routing) for the planned auto-generation feature.
+> Production has since moved the edge to Caddy: see [nginx-to-caddy-cutover.md](./nginx-to-caddy-cutover.md).
 
 ### Per-project routing (add after each successful deployment)
 
@@ -835,4 +835,4 @@ In-app proxy (`/api/proxy/[slug]/[[...path]]`) routes requests: static types are
 
 - [estimate.md](./estimate.md) — VPS sizing for 50–100 active projects
 - [HOW-IT-WORKS.md](./HOW-IT-WORKS.md) — end-to-end runtime behavior
-- [TODO.md](./TODO.md) — planned improvements (dynamic Nginx routing, container health checks)
+- [TODO.md](./TODO.md) — planned improvements
