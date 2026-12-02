@@ -577,7 +577,7 @@ No additional configuration is needed on the server — templates are built into
 
 ## Step 13c — Package Security Scanning
 
-Before each build, DropDeploy scans `package.json`, `requirements.txt`, and `pyproject.toml` against a built-in blocklist of known-malicious packages (typosquats, cryptominers, credential stealers, etc.). Any match aborts the deployment with a `FAILED` status.
+Before each build, DropDeploy scans `package.json`, `requirements.txt`, and `pyproject.toml` against a built-in blocklist of known-malicious packages (typosquats, cryptominers, credential stealers, etc.), plus torrent clients and crypto miners that the Acceptable Use Policy forbids. Any match aborts the deployment with a `FAILED` status.
 
 **To add your own blocked packages**, set `BLOCKED_PACKAGES` in `.env`:
 

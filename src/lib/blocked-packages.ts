@@ -1,5 +1,6 @@
 /**
- * Built-in blocklist of packages with documented malicious behaviour.
+ * Built-in blocklist of packages with documented malicious behaviour, plus
+ * torrent clients and crypto miners, which the Acceptable Use Policy forbids.
  * Entries are lower-cased; both npm and pip package names live here.
  *
  * Sources: npm security advisories, PyPI malware reports, Snyk/Sonatype
@@ -69,6 +70,9 @@ const NPM_CRYPTOMINERS = [
   'xmrig-js',                // XMRig Monero miner JS binding
   'coinhive',                // Coinhive browser/server miner (service shut down 2019)
   'coinhive-stratum-proxy',  // Coinhive mining proxy
+  'coin-hive',               // Coinhive Monero miner (`coinhive` is an alias of it)
+  'coin-hive-stratum',       // proxy pointing Coinhive miners at a mining pool
+  'minero',                  // command-line crypto miner
   'minero-js',               // Monero miner library; no legitimate server use case
   'node-miner',              // generic miner package flagged by Socket.dev
   'minergate-cli',           // MinerGate CLI mining client
@@ -88,6 +92,14 @@ const NPM_TORRENT_ABUSE = [
   'piratebay-api',          // The Pirate Bay scraper; used to drive torrent leeching
   'rarbg-api',              // RARBG scraper; no legitimate server use case
   'webtorrent-server',      // exposes a torrent seeding HTTP server on the host
+  'webtorrent',             // streaming torrent client
+  'webtorrent-cli',         // WebTorrent command-line client
+  'webtorrent-hybrid',      // WebTorrent client for Node.js with WebRTC peers
+  'torrent-stream',         // torrent engine behind peerflix and similar clients
+  'torrent-client',         // torrent downloader (a PyPI BitTorrent client shares the name)
+  'bittorrent-dht',         // BitTorrent DHT node
+  'peerflix',               // streaming torrent client
+  'peerflix-server',        // peerflix with a web UI
 ] as const;
 
 // ---------------------------------------------------------------------------
@@ -171,6 +183,14 @@ const PIP_TORRENT_ABUSE = [
   'scrapy-torrent',      // Scrapy spider that drives torrent downloads
   'piratebay-scraper',   // drives automated torrent leeching via TPB
   'torrent-cloud-dl',    // routes torrent traffic through the host as a cloud downloader
+  'libtorrent',          // libtorrent-rasterbar bindings, a BitTorrent engine
+  'python-libtorrent',   // older name of the same bindings
+  'lbry-libtorrent',     // packaged fork of the same bindings
+  'torrentp',            // downloads from magnet links and .torrent files
+  'torrentstream',       // torrent streaming on libtorrent
+  'btdht',               // BitTorrent mainline DHT node
+  'deluge',              // BitTorrent client
+  'tribler',             // BitTorrent client
 ] as const;
 
 // ---------------------------------------------------------------------------
