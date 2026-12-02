@@ -1,10 +1,13 @@
 'use client';
 
-import { Suspense, useEffect, useState, useCallback } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
 import { getProjectUrl } from '@/components/ui/framework-logo';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Pagination } from '@/components/ui/pagination';
+import { usePaginatedList } from '@/hooks/use-paginated-list';
 import { RedeployAllDialog } from './redeploy-all-dialog';
 import React from 'react';
 import {
@@ -444,13 +447,19 @@ function TransferDialog({
   );
 }
 
+// A project whose latest deploy is in one of these is still moving, so the page polls.
+const TRANSITIONAL_STATUSES = ['QUEUED', 'BUILDING'];
+
 function AdminProjects(): React.ReactElement {
   const router = useRouter();
-  const [projects, setProjects] = useState<AdminProject[]>([]);
+  const searchParams = useSearchParams();
   // The URL is the filter (the System tab links here with ?status=failed), so reloads, links and the tab agree.
-  const failedOnly = useSearchParams().get('status') === 'failed';
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const failedOnly = searchParams.get('status') === 'failed';
+  const list = usePaginatedList<AdminProject, { failedCount: number }>('/api/admin/projects', {
+    pageSize: 25,
+    params: { status: failedOnly ? 'failed' : undefined },
+  });
+  const { items: projects, reload } = list;
   const [acting, setActing] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [transferTarget, setTransferTarget] = useState<AdminProject | null>(null);
@@ -459,34 +468,29 @@ function AdminProjects(): React.ReactElement {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [redeployAllOpen, setRedeployAllOpen] = useState(false);
 
-  const TRANSITIONAL = ['QUEUED', 'BUILDING'];
+  // A new page, search or filter drops ticks on rows no longer shown.
+  const [selectedView, setSelectedView] = useState(list.viewKey);
+  if (list.viewKey !== selectedView) {
+    setSelectedView(list.viewKey);
+    setSelected(new Set());
+  }
 
-  const load = useCallback((silent = false) => {
-    if (!silent) setLoading(true);
-    return fetch('/api/admin/projects')
-      .then((r) => r.json())
-      .then((res) => {
-        // On failure keep the last good list, so a failed poll doesn't empty the table.
-        if (res.success) { setProjects(res.data ?? []); setError(null); }
-        else setError(res.error?.message ?? 'Failed to load projects');
-      })
-      .catch(() => setError('Failed to load projects'))
-      .finally(() => { if (!silent) setLoading(false); });
-  }, []);
-
-  // Poll every 3 s while any project has a transitional deployment status
+  // Poll the current page every 3 s while one of its projects is queued or building.
+  const hasTransitional = projects.some((p) => TRANSITIONAL_STATUSES.includes(p.deployments[0]?.status ?? ''));
   useEffect(() => {
-    load();
-  }, [load]);
-
-  useEffect(() => {
-    const hasTransitional = projects.some((p) =>
-      TRANSITIONAL.includes(p.deployments[0]?.status ?? ''),
-    );
     if (!hasTransitional) return;
-    const id = setInterval(() => { void load(true); }, 3000);
+    const id = setInterval(() => { void reload({ silent: true }); }, 3000);
     return () => clearInterval(id);
-  }, [projects, load]);
+  }, [hasTransitional, reload]);
+
+  const toggleFailed = (): void => {
+    const next = new URLSearchParams(searchParams.toString());
+    if (failedOnly) next.delete('status');
+    else next.set('status', 'failed');
+    next.delete('page');
+    const qs = next.toString();
+    router.replace(qs ? `/dashboard/admin/projects?${qs}` : '/dashboard/admin/projects', { scroll: false });
+  };
 
   const toggleExpanded = (id: string): void => {
     setExpanded((prev) => {
@@ -505,7 +509,7 @@ function AdminProjects(): React.ReactElement {
         toast.error(body?.error?.message ?? body?.error ?? 'Action failed');
         return;
       }
-      void load();
+      void reload();
     } catch {
       toast.error('Network error');
     } finally {
@@ -513,38 +517,45 @@ function AdminProjects(): React.ReactElement {
     }
   };
 
-  if (loading) return <p className="text-sm text-muted-foreground">Loading…</p>;
-
-  const failed = projects.filter((p) => p.deployments[0]?.status === 'FAILED');
-  // Select-all and the bulk bar use this too, so a bulk action never reaches rows the filter hides.
-  const visible = failedOnly ? failed : projects;
+  // The applied search (the URL), not the box text still waiting on the debounce.
+  let emptyText = 'No projects found.';
+  if (searchParams.get('q')) emptyText = 'No projects match your search.';
+  else if (failedOnly) emptyText = 'No project has a failed latest deploy.';
 
   return (
     <div className="space-y-4">
       <ProjectBulkBar
-        // Only rows still listed: a project deleted or gone since it was ticked drops out.
-        selected={visible.filter((p) => selected.has(p.id)).map((p) => p.id)}
+        // Only rows on this page: a project deleted or gone since it was ticked drops out.
+        selected={projects.filter((p) => selected.has(p.id)).map((p) => p.id)}
         names={new Map(projects.map((p) => [p.id, p.name]))}
         onChange={setSelected}
-        onDone={() => void load()}
+        onDone={() => void reload()}
       />
-      <div className="flex justify-end gap-2">
-        <Button variant={failedOnly ? 'default' : 'outline'} aria-pressed={failedOnly} onClick={() => router.replace(failedOnly ? '/dashboard/admin/projects' : '/dashboard/admin/projects?status=failed', { scroll: false })}>
-          Failed ({failed.length})
+      <div className="flex flex-wrap justify-end gap-2">
+        <Input
+          type="search"
+          aria-label="Search projects"
+          placeholder="Search by name, slug or owner email"
+          value={list.query}
+          onChange={(e) => list.setQuery(e.target.value)}
+          className="mr-auto h-9 w-full sm:w-80"
+        />
+        <Button variant={failedOnly ? 'default' : 'outline'} aria-pressed={failedOnly} onClick={toggleFailed}>
+          Failed{list.meta && ` (${list.meta.failedCount})`}
         </Button>
         <Button variant="outline" asChild>
           <a href="/api/admin/projects/export" download>Export CSV</a>
         </Button>
         <Button variant="outline" onClick={() => setRedeployAllOpen(true)}>Redeploy all…</Button>
       </div>
-      <RedeployAllDialog open={redeployAllOpen} onOpenChange={setRedeployAllOpen} onDone={() => void load()} />
-      {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
+      <RedeployAllDialog open={redeployAllOpen} onOpenChange={setRedeployAllOpen} onDone={() => void reload()} />
+      {list.error && <p className="text-sm text-destructive" role="alert">{list.error}</p>}
       <div className="overflow-x-auto">
-        <table className="w-full text-sm border-collapse">
+        <table aria-busy={list.loading} className={cn('w-full text-sm border-collapse', list.loading && 'opacity-60')}>
           <thead>
             <tr className="border-b text-left text-muted-foreground">
               <th className="pb-2 pr-2 w-6">
-                <SelectAllCheckbox ids={visible.map((p) => p.id)} selected={selected} onChange={setSelected} />
+                <SelectAllCheckbox ids={projects.map((p) => p.id)} selected={selected} onChange={setSelected} />
               </th>
               <th className="pb-2 w-6" />
               <th className="pb-2 pr-4">Name</th>
@@ -556,7 +567,7 @@ function AdminProjects(): React.ReactElement {
             </tr>
           </thead>
           <tbody>
-            {visible.map((p) => {
+            {projects.map((p) => {
               const latestDeployment = p.deployments[0];
               const isActing = acting?.startsWith(p.id + ':');
               const isStopping   = acting === `${p.id}:stop`;
@@ -731,21 +742,23 @@ function AdminProjects(): React.ReactElement {
                 </React.Fragment>
               );
             })}
-            {visible.length === 0 && !error && (
+            {projects.length === 0 && !list.error && (
               <tr>
                 <td colSpan={8} className="py-8 text-center text-muted-foreground">
-                  {failedOnly ? 'No project has a failed latest deploy.' : 'No projects found.'}
+                  {list.loading ? 'Loading…' : emptyText}
                 </td>
               </tr>
             )}
           </tbody>
         </table>
       </div>
+      {/* Its "No results" would contradict the Loading… row on the first load. */}
+      {(projects.length > 0 || !list.loading) && <Pagination {...list} onPageChange={list.setPage} />}
 
       <TransferDialog
         project={transferTarget}
         onClose={() => setTransferTarget(null)}
-        onDone={() => { setTransferTarget(null); void load(); }}
+        onDone={() => { setTransferTarget(null); void reload(); }}
       />
       <ContainerLogsDialog project={logsTarget} onClose={() => setLogsTarget(null)} />
       <ProjectDetailsDrawer key={detailsFor?.id} project={detailsFor} onClose={() => setDetailsFor(null)} />

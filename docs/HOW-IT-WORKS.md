@@ -654,7 +654,7 @@ flowchart LR
 | `POST` | `/api/admin/users/:userId/invite` | New one-time invite link for a user who has not chosen a password yet; earlier unused links stop working |
 | `DELETE` | `/api/admin/users/:userId` | Delete user |
 | `POST` | `/api/admin/users/:userId/impersonate` | View the dashboard as a non-admin user: read-only, 30 minutes, recorded as a `PlatformEvent` |
-| `GET` | `/api/admin/projects` | List all projects across all users |
+| `GET` | `/api/admin/projects` | One page of all users' projects (`?page=&pageSize=&q=`, `q` matches name, slug or owner email; `?status=failed` keeps projects whose latest deploy failed); `meta.failedCount` counts those platform-wide |
 | `GET` | `/api/admin/projects/:projectId` | Get project details (any user) |
 | `POST` | `/api/admin/projects/:projectId/deploy` | Force-deploy any project; refuses uploads and projects with no repository URL (400) |
 | `POST` | `/api/admin/projects/redeploy-all` | Rebuild every matching repository project (`{ type?, source?, dryRun, confirm: "redeploy all", projectIds }`; a confirmed run must send the previewed `projectIds` and queues only those); skips uploads, never-deployed projects, sites an admin stopped and ones already queued or building; the worker's `BULLMQ_CONCURRENCY` caps how many build at once |
