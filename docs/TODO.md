@@ -54,7 +54,6 @@ graph TD
 ### Deploys and Running Sites
 
 - [ ] WebSocket support through the proxy (it strips `Upgrade` today)
-- [ ] Send site down and recovered events to the project's notification webhooks (today they only send deployment events; the owner gets an email)
 
 ---
 
@@ -87,7 +86,7 @@ graph TD
 ## Done
 
 - [x] **Deploys:** rollback to one of the last 3 builds, cancel a queued deploy, one active deploy per project, per-user deploy limits, paginated history with a Compare link, the failed step and reason shown to students and mentors, Django and Flask on gunicorn, WordPress hosting
-- [x] **Running sites:** custom domains with automatic TLS, a Down badge and an owner email when a site stops answering, `.env` paste and import, an opt-in BuildKit build cache per project, build logs cleared after 30 days
+- [x] **Running sites:** custom domains with automatic TLS, a Down badge and an owner email when a site stops answering (and `site.down` / `site.recovered` events to notification hooks), `.env` paste and import, an opt-in BuildKit build cache per project, build logs cleared after 30 days
 - [x] **Integrations:** GitHub and GitLab auto-deploy on push, signed deployment webhooks (formatted for Slack and Discord), the `entrify-deploy` CLI, Claude Code plugin and Claude Desktop with API tokens, drag-and-drop folder, zip or HTML upload
 - [x] **Batches and admin:** batches with mentors, adding students by email, `/explore` filter and CSV exports by batch, moving a project between batches, invites and bulk import, audit log, failed-deploys view with Redeploy, view as user, quota display
 - [x] **Accounts:** logout revokes the session, the dashboard cookie is host-only, email invites and password reset
