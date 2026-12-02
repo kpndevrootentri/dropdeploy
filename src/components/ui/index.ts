@@ -6,3 +6,4 @@ export * from './card';
 export * from './badge';
 export * from './framework-logo';
 export * from './dialog';
+export * from './pagination';

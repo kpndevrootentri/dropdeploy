@@ -168,6 +168,7 @@ dropDeploy/
 │   │
 │   ├── hooks/
 │   │   ├── use-fetch-mutation.ts      # Generic API mutation hook
+│   │   ├── use-paginated-list.ts      # Page-number list kept in the URL (?page=&q=), debounced search
 │   │   ├── use-terminal.ts            # Terminal state + command execution
 │   │   └── index.ts
 │   │
@@ -178,6 +179,7 @@ dropDeploy/
 │   │   ├── errors.ts                  # AppError hierarchy
 │   │   ├── get-session.ts             # JWT → { userId } extraction
 │   │   ├── local-ip.ts               # WebRTC-based local IP detection
+│   │   ├── pagination.ts              # parsePageQuery() / toPage() for page-number list endpoints
 │   │   ├── prisma.ts                  # Singleton Prisma client
 │   │   ├── queue.ts                   # IDeploymentQueue interface + BullMQ impl
 │   │   ├── redis.ts                   # ioredis connection factory
@@ -209,7 +211,7 @@ dropDeploy/
 │   │       └── index.ts
 │   │
 │   ├── types/                         # Domain types & DTOs
-│   │   ├── api.types.ts               # ApiResponse<T>, PaginatedResponse
+│   │   ├── api.types.ts               # ApiResponse<T>
 │   │   ├── deployment.types.ts        # DeploymentStatus, DeploymentJob
 │   │   ├── project.types.ts           # ProjectType, CreateProjectDto
 │   │   └── index.ts

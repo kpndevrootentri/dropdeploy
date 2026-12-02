@@ -109,7 +109,7 @@ graph LR
 
 > The domain language. These files define shapes -- no logic, just definitions.
 
-- [ ] **`src/types/api.types.ts`** -- `ApiResponse<T>` envelope: `{ success, data?, error? }`. `PaginatedResponse<T>`, `PaginationParams`.
+- [ ] **`src/types/api.types.ts`** -- `ApiResponse<T>` envelope: `{ success, data?, error? }`. Paged lists use `Page<T>` from `src/lib/pagination.ts`.
   - **Learn:** Generic response types, API contract design
 
 - [ ] **`src/types/project.types.ts`** -- `ProjectType` enum (STATIC, NODEJS, NEXTJS, DJANGO), `SourceType` (GITHUB), DTOs: `CreateProjectDto`, `UpdateProjectDto`.
