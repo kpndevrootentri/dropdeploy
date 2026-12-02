@@ -7,9 +7,11 @@
  * research, npm blog "typosquatting research" (2017), Socket.dev threat
  * feed, and OSV / NVD CVE database.
  *
- * To add operator-specific blocks at runtime, use the BLOCKED_PACKAGES
- * env var (comma-separated names).  That list is merged with this one.
+ * Admins add and allow names on the admin Packages page (PackageRule rows);
+ * the BLOCKED_PACKAGES / ALLOWED_PACKAGES env vars still have the final say.
+ * effectiveBlocklist() below is the one place that combines them.
  */
+import type { PackageRule } from '@prisma/client';
 
 // ---------------------------------------------------------------------------
 // npm — confirmed supply-chain compromises
@@ -205,20 +207,23 @@ const PIP_STEALERS = [
 ] as const;
 
 // ---------------------------------------------------------------------------
-// Exported flat set for O(1) lookup in the scanner
+// Category label → names, shown read-only on the admin Packages page
 // ---------------------------------------------------------------------------
-export const BUILT_IN_BLOCKED_PACKAGES: ReadonlySet<string> = new Set([
-  ...NPM_COMPROMISED,
-  ...NPM_TYPOSQUATS,
-  ...NPM_CRYPTOMINERS,
-  ...NPM_TORRENT_ABUSE,
-  ...NPM_STEALERS,
-  ...NPM_BOTNET,
-  ...PIP_MALICIOUS,
-  ...PIP_CRYPTOMINERS,
-  ...PIP_TORRENT_ABUSE,
-  ...PIP_STEALERS,
-]);
+export const BUILT_IN_PACKAGE_GROUPS: Readonly<Record<string, readonly string[]>> = {
+  'npm: compromised': NPM_COMPROMISED,
+  'npm: typosquats': NPM_TYPOSQUATS,
+  'npm: crypto miners': NPM_CRYPTOMINERS,
+  'npm: torrent clients': NPM_TORRENT_ABUSE,
+  'npm: credential stealers': NPM_STEALERS,
+  'npm: botnets and remote access': NPM_BOTNET,
+  'PyPI: malicious and typosquats': PIP_MALICIOUS,
+  'PyPI: crypto miners': PIP_CRYPTOMINERS,
+  'PyPI: torrent clients': PIP_TORRENT_ABUSE,
+  'PyPI: credential stealers': PIP_STEALERS,
+};
+
+// Exported flat set for O(1) lookup in the scanner
+export const BUILT_IN_BLOCKED_PACKAGES: ReadonlySet<string> = new Set(Object.values(BUILT_IN_PACKAGE_GROUPS).flat());
 
 /**
  * Legitimate packages listed above because specific *versions* were
@@ -231,3 +236,50 @@ export const BUILT_IN_BLOCKED_PACKAGES: ReadonlySet<string> = new Set([
 export const VERSION_SPECIFIC_COMPROMISES: ReadonlySet<string> = new Set(
   NPM_COMPROMISED.filter((name) => name !== 'flatmap-stream' && name !== 'getcookies'),
 );
+
+/**
+ * PEP 503 normalization: lowercase and collapse runs of [-_.] to a single dash.
+ * Applies to both npm and pip names so comparisons are always canonical.
+ * e.g. "typing_extensions" == "typing-extensions" == "Typing.Extensions"
+ */
+export function normalizePackageName(name: string): string {
+  return name.toLowerCase().replace(/[-_.]+/g, '-');
+}
+
+/** The built-in names, normalized: what every comparison uses. */
+export const NORMALIZED_BUILT_IN_PACKAGES: ReadonlySet<string> = new Set([...BUILT_IN_BLOCKED_PACKAGES].map(normalizePackageName));
+
+/** A comma-separated env list (BLOCKED_PACKAGES / ALLOWED_PACKAGES) as normalized names. */
+export function parsePackageList(raw = ''): Set<string> {
+  return new Set(
+    raw
+      .split(',')
+      .map((p) => normalizePackageName(p.trim()))
+      .filter(Boolean),
+  );
+}
+
+/** Everything a build checks besides the built-in list. */
+export interface BlocklistSources {
+  /** BLOCKED_PACKAGES from the server's .env, comma-separated. */
+  blocked?: string;
+  /** ALLOWED_PACKAGES from the server's .env, comma-separated. */
+  allowed?: string;
+  /** The admin Packages page entries. */
+  rules?: readonly Pick<PackageRule, 'name' | 'action'>[];
+}
+
+/**
+ * The names a build refuses, normalized:
+ * ((built-in − admin ALLOW) ∪ admin BLOCK ∪ env BLOCKED_PACKAGES) − env ALLOWED_PACKAGES.
+ * Whoever runs the server keeps the final say over the admin page.
+ */
+export function effectiveBlocklist({ blocked = '', allowed = '', rules = [] }: BlocklistSources = {}): Set<string> {
+  const ruled = (action: PackageRule['action']): string[] =>
+    rules.filter((r) => r.action === action).map((r) => normalizePackageName(r.name));
+  const adminAllowed = new Set(ruled('ALLOW'));
+  const list = new Set([...NORMALIZED_BUILT_IN_PACKAGES].filter((n) => !adminAllowed.has(n)));
+  for (const n of [...ruled('BLOCK'), ...parsePackageList(blocked)]) list.add(n);
+  for (const n of parsePackageList(allowed)) list.delete(n);
+  return list;
+}

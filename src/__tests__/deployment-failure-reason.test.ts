@@ -17,8 +17,8 @@ Object.assign(process.env, {
 jest.mock('@/lib/redis', () => ({ getRedisConnection: () => ({ publish: async () => 1 }) }));
 jest.mock('@/services/git-provider', () => ({ gitProviderService: { getTokenForDeployment: async () => null } }));
 jest.mock('@/lib/type-detector', () => ({ detectFromFiles: async () => null }));
-const mockScan = jest.fn(async () => ({ blocked: [] as string[] }));
-jest.mock('@/services/deployment/package-scanner', () => ({ scanPackages: () => mockScan() }));
+const mockScan = jest.fn<Promise<{ blocked: string[] }>, unknown[]>(async () => ({ blocked: [] }));
+jest.mock('@/services/deployment/package-scanner', () => ({ scanPackages: (...args: unknown[]) => mockScan(...args) }));
 const mockPrisma = {
   $transaction: jest.fn(async (ops: unknown[]) => Promise.all(ops)),
   deployment: {
@@ -160,8 +160,9 @@ function setup(over: { project?: Record<string, unknown>; rollbackOfId?: string 
   };
   const git = { getWorkDir: jest.fn(() => WORK_DIR), ensureRepo: jest.fn(async () => ({ workDir: WORK_DIR, commitHash: 'abc1234' })) };
   const envVar = { resolveForDeployment: jest.fn(async () => ({ API_KEY: 'sk-live-123456' })) };
-  const service = new DeploymentService(deploymentRepo as never, { findStopState: async () => null } as never, {} as never, docker as never, git as never, envVar as never);
-  return { service, row, docker, git, deploymentRepo };
+  const packageRules = { findAll: jest.fn(async (): Promise<unknown[]> => []) };
+  const service = new DeploymentService(deploymentRepo as never, { findStopState: async () => null } as never, {} as never, docker as never, git as never, envVar as never, undefined, packageRules);
+  return { service, row, docker, git, deploymentRepo, packageRules };
 }
 
 describe('each way a deployment fails records where and why', () => {
@@ -198,6 +199,34 @@ describe('each way a deployment fails records where and why', () => {
     const { service, row } = setup();
     await expect(service.buildAndDeploy('dep-1')).rejects.toThrow();
     expect(row).toMatchObject({ buildStep: 'SCANNING', failureReason: 'Blocked package(s) detected: event-stream' });
+  });
+
+  it('package scan: reads the admin Packages entries once and passes them with the env lists', async () => {
+    const { service, packageRules } = setup();
+    const rules = [{ name: 'my-evil-lib', action: 'BLOCK' }];
+    packageRules.findAll.mockResolvedValueOnce(rules);
+    await service.buildAndDeploy('dep-1').catch(() => undefined);
+    expect(packageRules.findAll).toHaveBeenCalledTimes(1);
+    expect(mockScan).toHaveBeenCalledWith(WORK_DIR, { blocked: undefined, allowed: undefined, rules });
+  });
+
+  it('package scan: a failed read of the admin entries fails the build instead of scanning without them', async () => {
+    const { service, row, packageRules } = setup();
+    mockScan.mockClear();
+    packageRules.findAll.mockRejectedValueOnce(Object.assign(new Error("Can't reach database server"), { code: 'P1001' }));
+    await expect(service.buildAndDeploy('dep-1')).rejects.toThrow();
+    expect(row).toMatchObject({ status: 'FAILED', buildStep: 'SCANNING' });
+    expect(mockScan).not.toHaveBeenCalled();
+  });
+
+  it('package scan: a package_rules table not created yet (before db:push) scans with the built-in and env lists only', async () => {
+    const { service, row, packageRules, docker } = setup();
+    mockScan.mockClear();
+    packageRules.findAll.mockRejectedValueOnce(Object.assign(new Error('The table `public.package_rules` does not exist'), { code: 'P2021' }));
+    await service.buildAndDeploy('dep-1').catch(() => undefined);
+    expect(mockScan).toHaveBeenCalledWith(WORK_DIR, { blocked: undefined, allowed: undefined, rules: [] });
+    expect(row.buildStep).not.toBe('SCANNING');
+    expect(docker.buildImage).toHaveBeenCalled();
   });
 
   it('clone: a repository over the size limit, whose clone is then deleted', async () => {

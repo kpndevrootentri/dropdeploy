@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { deploymentRepository, type IDeploymentRepository, type DeploymentSummary } from '@/repositories/deployment.repository';
 import { projectRepository, type IProjectRepository } from '@/repositories/project.repository';
+import { packageRuleRepository, type IPackageRuleRepository } from '@/repositories/package-rule.repository';
 import { deploymentQueueAdapter, type IDeploymentQueue } from '@/lib/queue';
 import { dockerService, type DockerService } from '@/services/docker';
 import { liveContainerName, candidateContainerName } from '@/services/docker/docker.service';
@@ -41,6 +42,7 @@ export class DeploymentService {
     private readonly git: IGitService,
     private readonly envVar: EnvironmentVariableService,
     private readonly notifications: Pick<NotificationService, 'deploymentFinished' | 'siteRecovered'> = notificationService,
+    private readonly packageRules: Pick<IPackageRuleRepository, 'findAll'> = packageRuleRepository,
   ) { }
 
   /**
@@ -506,7 +508,14 @@ export class DeploymentService {
         await this.deploymentRepo.update(deploymentId, { buildStep: 'SCANNING' });
         addMarker('Scanning packages...');
         const { BLOCKED_PACKAGES, ALLOWED_PACKAGES } = getConfig();
-        const { blocked } = await scanPackages(workDir, BLOCKED_PACKAGES, ALLOWED_PACKAGES);
+        // The admin Packages page's entries. Any DB error fails the build, except a missing
+        // table (code live before db:push): that must not stop every tenant's build.
+        const rules = await this.packageRules.findAll().catch((err: { code?: string }) => {
+          if (err?.code !== 'P2021') throw err;
+          log.warn('package_rules table missing (run db:push); scanning without admin package entries');
+          return [];
+        });
+        const { blocked } = await scanPackages(workDir, { blocked: BLOCKED_PACKAGES, allowed: ALLOWED_PACKAGES, rules });
         if (blocked.length > 0) {
           onLog(`✗ Blocked package(s) detected: ${blocked.join(', ')}\n`);
           onLog(`  Deployment rejected. Remove the offending package(s) and redeploy.\n`);

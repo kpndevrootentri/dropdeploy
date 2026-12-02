@@ -1,0 +1,72 @@
+/**
+ * @jest-environment jsdom
+ */
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { toast } from 'sonner';
+import AdminPackagesPage from '@/app/(dashboard)/dashboard/admin/packages/page';
+
+jest.mock('sonner', () => ({ toast: { error: jest.fn(), success: jest.fn() } }));
+
+const rule = (name: string, action: 'BLOCK' | 'ALLOW') => ({
+  id: `r-${name}`, name, action, reason: null, actorEmail: 'admin@entri.me', createdAt: '2026-12-01T00:00:00.000Z',
+});
+
+const lists = {
+  builtIn: { 'npm: compromised': ['colors', 'event-stream'] },
+  // old-built-in was allowed while it was built in; a later release dropped it from the list.
+  rules: [rule('evil', 'BLOCK'), rule('old-built-in', 'ALLOW')],
+  env: { blocked: [], allowed: [] },
+  blocked: ['colors', 'event-stream', 'evil'],
+};
+
+let calls: { url: string; method: string; body?: unknown }[];
+let failGet: boolean;
+
+beforeEach(() => {
+  calls = [];
+  failGet = false;
+  jest.clearAllMocks();
+  global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
+    const method = init?.method ?? 'GET';
+    calls.push({ url, method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    if (method === 'GET' && failGet) return { ok: false, status: 500, json: async () => ({ success: false, error: { message: 'Database is down' } }) };
+    return { ok: true, json: async () => ({ success: true, data: method === 'GET' ? lists : {} }) };
+  }) as unknown as typeof fetch;
+});
+
+describe('admin Packages page', () => {
+  it('shows an allow left over from a dropped built-in name, with a Remove button', async () => {
+    render(<AdminPackagesPage />);
+    expect(await screen.findByText('Old allow, no longer on the built-in list.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove old-built-in' }));
+    await waitFor(() => expect(calls).toContainEqual({ url: '/api/admin/packages?name=old-built-in', method: 'DELETE', body: undefined }));
+  });
+
+  it('asks for an optional, capped reason in a dialog before allowing a built-in name', async () => {
+    render(<AdminPackagesPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Allow colors' }));
+    const reason = await screen.findByLabelText('Reason (optional)', { selector: 'textarea' });
+    expect(reason.getAttribute('maxLength')).toBe('200');
+    fireEvent.change(reason, { target: { value: 'Needed by an old CLI' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Allow' }));
+    await waitFor(() => expect(calls).toContainEqual({
+      url: '/api/admin/packages', method: 'POST', body: { name: 'colors', action: 'ALLOW', reason: 'Needed by an old CLI' },
+    }));
+  });
+
+  it('keeps the lists on screen and toasts when a reload after a change fails', async () => {
+    render(<AdminPackagesPage />);
+    await screen.findByRole('button', { name: 'Remove evil' });
+    failGet = true;
+    fireEvent.click(screen.getByRole('button', { name: 'Remove evil' }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Database is down'));
+    expect(screen.getByRole('button', { name: 'Remove evil' })).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('shows the error in place of the page when the first load fails', async () => {
+    failGet = true;
+    render(<AdminPackagesPage />);
+    expect((await screen.findByRole('alert')).textContent).toBe('Database is down');
+  });
+});

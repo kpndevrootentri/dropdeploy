@@ -231,7 +231,7 @@ CONTRIBUTOR_EMAIL="admin@yourdomain.com"
 CONTRIBUTOR_PASSWORD="<strong-password>"
 
 # Security — comma-separated list of additional blocked packages (npm/pip)
-# These are merged with the built-in blocklist at deploy time
+# Merged with the built-in blocklist and the admin Packages page; this wins
 # BLOCKED_PACKAGES="my-bad-pkg,another-evil-lib"
 
 # Logging level: error | warn | info | http | verbose | debug | silly
@@ -523,15 +523,18 @@ No additional configuration is needed on the server — templates are built into
 
 ## Step 13c — Package Security Scanning
 
-Before each build, DropDeploy scans `package.json`, `requirements.txt`, and `pyproject.toml` against a built-in blocklist of known-malicious packages (typosquats, cryptominers, credential stealers, etc.), plus torrent clients and crypto miners that the Acceptable Use Policy forbids. Any match aborts the deployment with a `FAILED` status.
+Before each build, DropDeploy scans `package.json`, `package-lock.json`, `requirements.txt`, and `pyproject.toml` against a built-in blocklist of known-malicious packages (typosquats, cryptominers, credential stealers, etc.), plus torrent clients and crypto miners that the Acceptable Use Policy forbids. Any match aborts the deployment with a `FAILED` status.
 
-**To add your own blocked packages**, set `BLOCKED_PACKAGES` in `.env`:
+**Admins edit the list on the admin Packages page** (`/dashboard/admin/packages`): block any npm or PyPI name, or allow a built-in one that is listed only because an old version was compromised (such as `colors`). Each change is recorded in the Audit log. Changes apply from the next build; running sites are not affected.
+
+**Whoever runs the server can also set** `BLOCKED_PACKAGES` and `ALLOWED_PACKAGES` in `.env` (comma-separated). The page shows them read-only, and they win over it:
 
 ```env
 BLOCKED_PACKAGES="internal-secret-pkg,legacy-bad-lib"
+ALLOWED_PACKAGES="colors"
 ```
 
-Entries are merged with the built-in list at deploy time. Normalize names with hyphens (PEP 503 rules apply for pip packages).
+The effective list is `((built-in − admin allows) ∪ admin blocks ∪ BLOCKED_PACKAGES) − ALLOWED_PACKAGES`. Names are compared lower-cased with runs of `-`, `_` and `.` treated as one `-` (PEP 503 rules).
 
 ---
 

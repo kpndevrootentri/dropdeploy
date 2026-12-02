@@ -119,13 +119,13 @@ describe('scanPackages — requirements.txt', () => {
   it('normalizes underscore vs dash — an underscore blocklist entry catches the dash form', async () => {
     // Operator blocklist uses the underscore form; requirements.txt the dash form.
     await writeFile(dir, 'requirements.txt', 'evil-lib>=4.0\n');
-    const { blocked } = await scanPackages(dir, 'evil_lib');
+    const { blocked } = await scanPackages(dir, { blocked: 'evil_lib' });
     expect(blocked).toContain('evil-lib');
   });
 
   it('normalizes underscore vs dash — both forms are caught', async () => {
     await writeFile(dir, 'requirements.txt', 'evil_lib>=4.0\n');
-    const { blocked } = await scanPackages(dir, 'evil-lib');
+    const { blocked } = await scanPackages(dir, { blocked: 'evil-lib' });
     expect(blocked).toContain('evil_lib');
   });
 
@@ -230,7 +230,7 @@ requests = "^2.28"
 [project]
 dependencies = ["evil-lib>=4.0"]
 `);
-    const { blocked } = await scanPackages(dir, 'evil_lib');
+    const { blocked } = await scanPackages(dir, { blocked: 'evil_lib' });
     expect(blocked).toContain('evil-lib');
   });
 
@@ -269,10 +269,10 @@ describe('scanPackages — torrent clients and crypto miners', () => {
 });
 
 // ---------------------------------------------------------------------------
-// extraBlocklist (BLOCKED_PACKAGES env var)
+// blocked (BLOCKED_PACKAGES env var)
 // ---------------------------------------------------------------------------
 
-describe('scanPackages — extraBlocklist', () => {
+describe('scanPackages — blocked (env list)', () => {
   let dir: string;
   beforeEach(async () => { dir = await makeTmpDir(); });
   afterEach(async () => { await cleanup(dir); });
@@ -281,13 +281,13 @@ describe('scanPackages — extraBlocklist', () => {
     await writeFile(dir, 'package.json', JSON.stringify({
       dependencies: { 'my-internal-banned-pkg': '^1.0.0' },
     }));
-    const { blocked } = await scanPackages(dir, 'my-internal-banned-pkg');
+    const { blocked } = await scanPackages(dir, { blocked: 'my-internal-banned-pkg' });
     expect(blocked).toContain('my-internal-banned-pkg');
   });
 
   it('blocks a package from the extra list (pip)', async () => {
     await writeFile(dir, 'requirements.txt', 'internal-evil-lib==2.0\n');
-    const { blocked } = await scanPackages(dir, 'internal-evil-lib');
+    const { blocked } = await scanPackages(dir, { blocked: 'internal-evil-lib' });
     expect(blocked).toContain('internal-evil-lib');
   });
 
@@ -295,7 +295,7 @@ describe('scanPackages — extraBlocklist', () => {
     await writeFile(dir, 'package.json', JSON.stringify({
       dependencies: { 'pkg-a': '^1.0', 'pkg-b': '^2.0', 'pkg-c': '^3.0' },
     }));
-    const { blocked } = await scanPackages(dir, ' pkg-a , pkg-b ');
+    const { blocked } = await scanPackages(dir, { blocked: ' pkg-a , pkg-b ' });
     expect(blocked).toContain('pkg-a');
     expect(blocked).toContain('pkg-b');
     expect(blocked).not.toContain('pkg-c');
@@ -303,7 +303,7 @@ describe('scanPackages — extraBlocklist', () => {
 
   it('normalizes extra blocklist names (underscore == dash)', async () => {
     await writeFile(dir, 'requirements.txt', 'custom-bad-lib==1.0\n');
-    const { blocked } = await scanPackages(dir, 'custom_bad_lib');
+    const { blocked } = await scanPackages(dir, { blocked: 'custom_bad_lib' });
     expect(blocked).toContain('custom-bad-lib');
   });
 
@@ -311,7 +311,7 @@ describe('scanPackages — extraBlocklist', () => {
     await writeFile(dir, 'package.json', JSON.stringify({
       dependencies: { 'react': '^18.0.0' },
     }));
-    const { blocked } = await scanPackages(dir, '');
+    const { blocked } = await scanPackages(dir, { blocked: '' });
     expect(blocked).toHaveLength(0);
   });
 });
@@ -359,7 +359,7 @@ describe('scanPackages — npm aliases and package-lock.json', () => {
     await writeFile(dir, 'package.json', JSON.stringify({
       dependencies: { 'harmless-name': 'npm:evil-lib@1.0.0', '@scope/ok': 'npm:@scope/evil@2.0.0' },
     }));
-    const { blocked } = await scanPackages(dir, 'evil-lib,@scope/evil');
+    const { blocked } = await scanPackages(dir, { blocked: 'evil-lib,@scope/evil' });
     expect(blocked).toEqual(expect.arrayContaining(['evil-lib', '@scope/evil']));
   });
 
@@ -373,7 +373,7 @@ describe('scanPackages — npm aliases and package-lock.json', () => {
         'node_modules/express/node_modules/evil-lib': {},
       },
     }));
-    const { blocked } = await scanPackages(dir, 'evil-lib');
+    const { blocked } = await scanPackages(dir, { blocked: 'evil-lib' });
     expect(blocked).toContain('evil-lib');
     expect(blocked).not.toContain('express');
   });
@@ -383,7 +383,7 @@ describe('scanPackages — npm aliases and package-lock.json', () => {
       lockfileVersion: 1,
       dependencies: { a: { dependencies: { 'evil-lib': {} } } },
     }));
-    const { blocked } = await scanPackages(dir, 'evil-lib');
+    const { blocked } = await scanPackages(dir, { blocked: 'evil-lib' });
     expect(blocked).toContain('evil-lib');
   });
 
@@ -400,7 +400,39 @@ describe('scanPackages — npm aliases and package-lock.json', () => {
 
   it('lets the operator allowlist exempt a built-in entry', async () => {
     await writeFile(dir, 'package.json', JSON.stringify({ dependencies: { colors: '^1.4.0', faker: '^5.5.3' } }));
-    const { blocked } = await scanPackages(dir, '', 'colors');
+    const { blocked } = await scanPackages(dir, { allowed: 'colors' });
     expect(blocked).toEqual(['faker']);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Admin Packages page entries
+// ---------------------------------------------------------------------------
+
+describe('scanPackages — admin entries', () => {
+  let dir: string;
+  beforeEach(async () => { dir = await makeTmpDir(); });
+  afterEach(async () => { await cleanup(dir); });
+
+  it('blocks an admin-added name in the manifest and in package-lock.json', async () => {
+    await writeFile(dir, 'package.json', JSON.stringify({ dependencies: { '@acme/evil': '^1.0.0' } }));
+    await writeFile(dir, 'package-lock.json', JSON.stringify({
+      lockfileVersion: 3,
+      packages: { 'node_modules/@acme/evil': {}, 'node_modules/@acme/evil/node_modules/deep_evil': {} },
+    }));
+    const { blocked } = await scanPackages(dir, { rules: [{ name: '@acme/evil', action: 'BLOCK' }, { name: 'deep-evil', action: 'BLOCK' }] });
+    expect(blocked.sort()).toEqual(['@acme/evil', 'deep_evil']);
+  });
+
+  it('lets an admin allow a built-in name, while the env lists keep the final say', async () => {
+    await writeFile(dir, 'package.json', JSON.stringify({ dependencies: { colors: '^1.4.0', 'my-lib': '^1.0.0' } }));
+    expect((await scanPackages(dir, { rules: [{ name: 'colors', action: 'ALLOW' }] })).blocked).toEqual([]);
+    expect((await scanPackages(dir, { blocked: 'colors', rules: [{ name: 'colors', action: 'ALLOW' }] })).blocked).toEqual(['colors']);
+    expect((await scanPackages(dir, { allowed: 'my-lib', rules: [{ name: 'my-lib', action: 'BLOCK' }] })).blocked).toEqual(['colors']);
+  });
+
+  it('still skips the version-specific built-in names in a lockfile', async () => {
+    await writeFile(dir, 'package-lock.json', JSON.stringify({ lockfileVersion: 3, packages: { 'node_modules/rc': {} } }));
+    expect((await scanPackages(dir, { rules: [{ name: 'evil', action: 'BLOCK' }] })).blocked).toEqual([]);
   });
 });

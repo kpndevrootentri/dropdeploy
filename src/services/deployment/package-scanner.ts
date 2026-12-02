@@ -1,5 +1,5 @@
 import * as path from 'path';
-import { BUILT_IN_BLOCKED_PACKAGES, VERSION_SPECIFIC_COMPROMISES } from '@/lib/blocked-packages';
+import { effectiveBlocklist, normalizePackageName as normalizeName, VERSION_SPECIFIC_COMPROMISES, type BlocklistSources } from '@/lib/blocked-packages';
 import { createLogger } from '@/lib/logger';
 import { readRepoFile } from '@/lib/repo-fs';
 
@@ -7,24 +7,6 @@ const log = createLogger('package-scanner');
 
 export interface PackageScanResult {
   blocked: string[];
-}
-
-/**
- * PEP 503 normalization: lowercase and collapse runs of [-_.] to a single dash.
- * Applies to both npm and pip names so comparisons are always canonical.
- * e.g. "typing_extensions" == "typing-extensions" == "Typing.Extensions"
- */
-function normalizeName(name: string): string {
-  return name.toLowerCase().replace(/[-_.]+/g, '-');
-}
-
-function parseBlocklist(raw: string): Set<string> {
-  return new Set(
-    raw
-      .split(',')
-      .map((p) => normalizeName(p.trim()))
-      .filter(Boolean),
-  );
 }
 
 /**
@@ -159,8 +141,10 @@ function extractPyprojectPackages(content: string): string[] {
 }
 
 /**
- * Scans package manifests in workDir against the built-in blocklist plus any
- * operator-supplied packages (comma-separated string from BLOCKED_PACKAGES env var).
+ * Scans package manifests in workDir against the effective blocklist: the
+ * built-in list, the admin Packages page rules (read by the caller, so this
+ * stays free of database access) and the BLOCKED_PACKAGES / ALLOWED_PACKAGES
+ * env strings, combined by effectiveBlocklist().
  * Checks package.json (all dep fields and npm alias targets), package-lock.json
  * (transitive dependencies), requirements.txt with its `-r` includes, and
  * pyproject.toml. Returns the list of blocked package names found.
@@ -170,23 +154,9 @@ function extractPyprojectPackages(content: string): string[] {
  * list has never seen. Build isolation (resource limits, no metadata-service
  * access, unprivileged containers) is what contains a malicious install.
  */
-export async function scanPackages(
-  workDir: string,
-  extraBlocklist = '',
-  allowlist = '',
-): Promise<PackageScanResult> {
+export async function scanPackages(workDir: string, sources: BlocklistSources = {}): Promise<PackageScanResult> {
   log.debug('Scanning packages', { workDir })
-  // Merge built-in list with operator additions — normalize all entries
-  const blocklistSet = new Set(
-    Array.from(BUILT_IN_BLOCKED_PACKAGES).map(normalizeName),
-  );
-  for (const pkg of parseBlocklist(extraBlocklist)) {
-    blocklistSet.add(pkg);
-  }
-  // The operator's allowlist wins over both lists.
-  for (const pkg of parseBlocklist(allowlist)) {
-    blocklistSet.delete(pkg);
-  }
+  const blocklistSet = effectiveBlocklist(sources);
   const blocked = new Set<string>();
 
   // --- package.json, plus package-lock.json for transitive dependencies ---

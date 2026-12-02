@@ -46,6 +46,7 @@ model User {
   projects          Project[]
   auditLogs         AuditLog[]
   adminActions      AdminAction[]
+  packageRules      PackageRule[]
   gitProviders      GitProvider[]
   projectAccess     ProjectAccess[]
   inviteTokens      InviteToken[]
@@ -480,7 +481,7 @@ model AdminAction {
   actorEmail String  @map("actor_email")
 
   action      String // USER_CREATED, USER_DELETED, PROJECT_STOPPED, ...
-  targetType  String  @map("target_type") // USER | PROJECT | COHORT
+  targetType  String  @map("target_type") // USER | PROJECT | COHORT | PACKAGE
   /// Null for actions on many targets at once, such as a bulk import.
   targetId    String? @map("target_id")
   targetLabel String  @map("target_label")
@@ -491,6 +492,29 @@ model AdminAction {
 
   @@index([createdAt])
   @@map("admin_actions")
+}
+
+enum PackageRuleAction {
+  BLOCK // adds a name to the built-in blocklist
+  ALLOW // exempts a built-in name
+}
+
+/// Admin edits to the package blocklist in src/lib/blocked-packages.ts, read
+/// once per build. The BLOCKED_PACKAGES / ALLOWED_PACKAGES env vars still win.
+model PackageRule {
+  id     String            @id @default(cuid())
+  /// Normalized with normalizePackageName, so one row per package.
+  name   String            @unique
+  action PackageRuleAction
+  reason String?
+
+  actorId    String? @map("actor_id")
+  actor      User?   @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  actorEmail String  @map("actor_email")
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("package_rules")
 }
 
 enum DeploymentStatus {
