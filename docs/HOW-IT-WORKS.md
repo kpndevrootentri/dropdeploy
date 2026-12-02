@@ -645,7 +645,7 @@ flowchart LR
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `GET` | `/api/admin/users` | List all users |
+| `GET` | `/api/admin/users` | List all users; with `?page=`, `?pageSize=` or `?q=` (email or name) one page of them |
 | `POST` | `/api/admin/users` | Invite a user; returns a one-time invite link path (7 days, single use; any password change revokes unused links) |
 | `POST` | `/api/admin/users/bulk` | Invite many users, each with their own one-time link |
 | `GET` | `/api/admin/users/:userId` | Get user details |

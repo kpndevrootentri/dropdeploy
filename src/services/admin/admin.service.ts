@@ -25,6 +25,7 @@ import {
   type PasswordLinkKind,
 } from '@/services/invite';
 import { getConfig } from '@/lib/config';
+import type { PageQuery } from '@/lib/pagination';
 import { planRedeployAll, unbuildableReason, type RedeployCandidate, type RedeployFilters } from './redeploy-plan';
 
 import { SALT_ROUNDS } from '@/services/auth/auth.service';
@@ -55,6 +56,39 @@ export interface AdminUserRow {
   /** Batches they are in now (membership not ended), newest joined first. */
   cohortMemberships: { role: CohortRole; cohort: { name: string } }[];
   _count: { projects: number; customDomains: number };
+}
+
+const currentMembership = { endedAt: null };
+
+// Explicit so passwordHash never reaches the admin page (Security Assessment finding #23); never swap for `include`.
+const adminUserSelect = {
+  id: true,
+  email: true,
+  name: true,
+  role: true,
+  projectQuota: true,
+  domainQuota: true,
+  mustResetPassword: true,
+  suspendedAt: true,
+  createdAt: true,
+  updatedAt: true,
+  cohortMemberships: { where: currentMembership, orderBy: { joinedAt: 'desc' }, select: { role: true, cohort: { select: { name: true } } } },
+  _count: { select: { projects: true } },
+} satisfies Prisma.UserSelect;
+
+/** Adds each user's custom-domain count, tallied from their domains' projects. */
+function withDomainCounts(
+  users: Prisma.UserGetPayload<{ select: typeof adminUserSelect }>[],
+  domains: { project: { userId: string } }[],
+): AdminUserRow[] {
+  const domainsPerUser = new Map<string, number>();
+  for (const { project } of domains) {
+    domainsPerUser.set(project.userId, (domainsPerUser.get(project.userId) ?? 0) + 1);
+  }
+  return users.map((user) => ({
+    ...user,
+    _count: { projects: user._count.projects, customDomains: domainsPerUser.get(user.id) ?? 0 },
+  }));
 }
 
 /** A user as the admin API returns it: never the password hash or token version. */
@@ -160,39 +194,37 @@ export class AdminService {
    */
   async listAllUsers({ cohortId }: { cohortId?: string } = {}): Promise<AdminUserRow[]> {
     const { prisma } = await import('@/lib/prisma');
-    const current = { endedAt: null };
 
     const [users, domains] = await Promise.all([
       prisma.user.findMany({
-        where: cohortId ? { cohortMemberships: { some: { cohortId, ...current } } } : undefined,
+        where: cohortId ? { cohortMemberships: { some: { cohortId, ...currentMembership } } } : undefined,
         orderBy: { createdAt: 'asc' },
-        select: {
-          id: true,
-          email: true,
-          name: true,
-          role: true,
-          projectQuota: true,
-          domainQuota: true,
-          mustResetPassword: true,
-          suspendedAt: true,
-          createdAt: true,
-          updatedAt: true,
-          cohortMemberships: { where: current, orderBy: { joinedAt: 'desc' }, select: { role: true, cohort: { select: { name: true } } } },
-          _count: { select: { projects: true } },
-        },
+        select: adminUserSelect,
       }),
       prisma.customDomain.findMany({ select: { project: { select: { userId: true } } } }),
     ]);
 
-    const domainsPerUser = new Map<string, number>();
-    for (const { project } of domains) {
-      domainsPerUser.set(project.userId, (domainsPerUser.get(project.userId) ?? 0) + 1);
-    }
+    return withDomainCounts(users, domains);
+  }
 
-    return users.map((user) => ({
-      ...user,
-      _count: { projects: user._count.projects, customDomains: domainsPerUser.get(user.id) ?? 0 },
-    }));
+  /** One page of the admin user table, searched by email or name. Same rows as listAllUsers. */
+  async listUsersPage({ skip, take, q }: Pick<PageQuery, 'skip' | 'take' | 'q'>): Promise<{ rows: AdminUserRow[]; total: number }> {
+    const { prisma } = await import('@/lib/prisma');
+    const where: Prisma.UserWhereInput = q
+      ? { OR: [{ email: { contains: q, mode: 'insensitive' } }, { name: { contains: q, mode: 'insensitive' } }] }
+      : {};
+
+    const [users, total] = await Promise.all([
+      // id breaks createdAt ties, so a row never shows on two pages or none.
+      prisma.user.findMany({ where, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], skip, take, select: adminUserSelect }),
+      prisma.user.count({ where }),
+    ]);
+    const domains = await prisma.customDomain.findMany({
+      where: { project: { userId: { in: users.map((u) => u.id) } } },
+      select: { project: { select: { userId: true } } },
+    });
+
+    return { rows: withDomainCounts(users, domains), total };
   }
 
   async changeUserRole(userId: string, role: UserRole, actorId: string): Promise<PublicUser> {
