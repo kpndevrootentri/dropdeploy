@@ -5,18 +5,26 @@ import { adminService } from '@/services/admin';
 import { handleApiError } from '@/lib/api-error';
 import { z } from 'zod';
 import { invitePath, inviteService } from '@/services/invite';
+import { parsePageQuery, toPage, wantsPage } from '@/lib/pagination';
 
 const inviteUserSchema = z.object({
   email: z.string().email(),
 });
 
 /**
- * GET /api/admin/users – list all users (contributor only).
+ * GET /api/admin/users – list all users (contributor only). With ?page=, ?pageSize= or ?q= it
+ * answers one Page of them instead; the owner pickers still call it bare for the full list.
  */
 export async function GET(req: NextRequest): Promise<NextResponse<unknown>> {
   try {
     const session = await getSession(req);
     requireContributor(session);
+    const params = req.nextUrl.searchParams;
+    if (wantsPage(params)) {
+      const query = parsePageQuery(params);
+      const { rows, total } = await adminService.listUsersPage(query);
+      return NextResponse.json({ success: true, data: toPage(rows, total, query) });
+    }
     const users = await adminService.listAllUsers();
     return NextResponse.json({ success: true, data: users });
   } catch (error) {

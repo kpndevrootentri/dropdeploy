@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { Suspense, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Pagination } from '@/components/ui/pagination';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import {
@@ -16,8 +17,9 @@ import {
 import { Eye, EyeOff, KeyRound, Gauge, ShieldCheck, ShieldOff, Trash2, Loader2, UserX, UserCheck, LogOut, Mail, MailPlus } from 'lucide-react';
 import { UserBulkQuotaBar, SelectAllCheckbox, RowCheckbox } from '@/components/admin/bulk-actions';
 import { CopyValue } from '@/components/ui/copy-value';
+import { usePaginatedList } from '@/hooks/use-paginated-list';
 import { adminRequest } from '@/components/admin/admin-request';
-import { extractEmails } from '@/lib/utils';
+import { cn, extractEmails } from '@/lib/utils';
 import type { PasswordLinkKind } from '@/services/invite';
 
 interface BulkResult {
@@ -46,6 +48,7 @@ function inviteUrl(path: string): string {
 interface AdminUser {
   id: string;
   email: string;
+  name: string | null;
   role: string;
   projectQuota: number;
   domainQuota: number;
@@ -56,12 +59,29 @@ interface AdminUser {
   _count: { projects: number; customDomains: number };
 }
 
+const LOADING = <p className="text-sm text-muted-foreground">Loading…</p>;
+
 export default function AdminUsersPage(): React.ReactElement {
-  const [users, setUsers] = useState<AdminUser[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  // usePaginatedList reads the URL with useSearchParams, which Next requires inside Suspense.
+  return (
+    <Suspense fallback={LOADING}>
+      <AdminUsers />
+    </Suspense>
+  );
+}
+
+function AdminUsers(): React.ReactElement {
+  const list = usePaginatedList<AdminUser>('/api/admin/users', { pageSize: 25 });
+  const { items: users, loading, error, reload } = list;
   const [acting, setActing] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+
+  // Another page or search shows other rows: drop ticks on rows the admin can no longer see.
+  const [selectionView, setSelectionView] = useState(list.viewKey);
+  if (list.viewKey !== selectionView) {
+    setSelectionView(list.viewKey);
+    setSelected(new Set());
+  }
 
   // Create user modal
   const [open, setOpen] = useState(false);
@@ -95,20 +115,6 @@ export default function AdminUsersPage(): React.ReactElement {
   const [domainQuotaValue, setDomainQuotaValue] = useState('');
   const [quotaError, setQuotaError] = useState<string | null>(null);
   const [quotaSaving, setQuotaSaving] = useState(false);
-
-  const load = useCallback(() => {
-    setLoading(true);
-    fetch('/api/admin/users')
-      .then((r) => r.json())
-      .then((res) => {
-        if (res.success) { setUsers(res.data ?? []); setError(null); }
-        else setError(res.error?.message ?? 'Failed to load users');
-      })
-      .catch(() => setError('Failed to load users'))
-      .finally(() => setLoading(false));
-  }, []);
-
-  useEffect(() => { load(); }, [load]);
 
   const openModal = (): void => {
     setInviteEmail('');
@@ -205,7 +211,7 @@ export default function AdminUsersPage(): React.ReactElement {
         toast.error(body?.error?.message ?? body?.error ?? 'Failed to change role');
         return;
       }
-      load();
+      void reload();
     } catch {
       toast.error('Network error');
     } finally {
@@ -223,7 +229,7 @@ export default function AdminUsersPage(): React.ReactElement {
         toast.error(body?.error?.message ?? body?.error ?? 'Failed to delete user');
         return;
       }
-      load();
+      void reload();
     } catch {
       toast.error('Network error');
     } finally {
@@ -247,7 +253,7 @@ export default function AdminUsersPage(): React.ReactElement {
         alert(body?.error?.message ?? body?.error ?? 'Action failed');
         return;
       }
-      load();
+      void reload();
     } catch {
       alert('Network error');
     } finally {
@@ -347,7 +353,7 @@ export default function AdminUsersPage(): React.ReactElement {
         return;
       }
       setQuotaOpen(false);
-      load();
+      void reload();
     } catch {
       setQuotaError('Network error');
     } finally {
@@ -384,7 +390,7 @@ export default function AdminUsersPage(): React.ReactElement {
         return;
       }
       setImportResult(body.data);
-      load();
+      void reload();
     } catch {
       setImportError('Network error');
     } finally {
@@ -409,7 +415,7 @@ export default function AdminUsersPage(): React.ReactElement {
       }
       setInviteLink(inviteUrl(body.data.invitePath));
       setInviteEmailed(!!body.data.emailed);
-      load();
+      void reload();
     } catch {
       setInviteError('Network error');
     } finally {
@@ -434,15 +440,25 @@ export default function AdminUsersPage(): React.ReactElement {
         selected={users.filter((u) => selected.has(u.id)).map((u) => u.id)}
         emails={new Map(users.map((u) => [u.id, u.email]))}
         onChange={setSelected}
-        onDone={load}
+        onDone={() => void reload()}
       />
 
-      {loading ? (
-        <p className="text-sm text-muted-foreground">Loading…</p>
+      <Input
+        type="search"
+        aria-label="Search users"
+        placeholder="Search by email or name"
+        value={list.query}
+        onChange={(e) => list.setQuery(e.target.value)}
+        className="max-w-sm"
+      />
+
+      {/* Rows stay up while the next page loads, so Previous / Next do not jump. */}
+      {loading && users.length === 0 ? (
+        LOADING
       ) : (
         <div className="overflow-x-auto">
           {error && <p className="mb-4 text-sm text-destructive" role="alert">{error}</p>}
-          <table className="w-full text-sm border-collapse">
+          <table aria-busy={loading} className={cn('w-full text-sm border-collapse', loading && 'opacity-60')}>
             <thead>
               <tr className="border-b text-left text-muted-foreground">
                 <th className="pb-2 pr-2 w-6">
@@ -467,7 +483,10 @@ export default function AdminUsersPage(): React.ReactElement {
                     <td className="py-3 pr-2">
                       <RowCheckbox id={u.id} label={u.email} selected={selected} onChange={setSelected} />
                     </td>
-                    <td className="py-3 pr-4 font-medium">{u.email}</td>
+                    <td className="py-3 pr-4">
+                      <div className="font-medium">{u.email}</div>
+                      {u.name && <div className="text-xs text-muted-foreground">{u.name}</div>}
+                    </td>
                     <td className="py-3 pr-4">
                       <span className={`inline-block px-2 py-0.5 rounded text-xs font-medium ${
                         isContributor
@@ -608,7 +627,7 @@ export default function AdminUsersPage(): React.ReactElement {
               {users.length === 0 && !error && (
                 <tr>
                   <td colSpan={7} className="py-8 text-center text-muted-foreground">
-                    No users found.
+                    {list.query.trim() ? 'No users match your search.' : 'No users found.'}
                   </td>
                 </tr>
               )}
@@ -616,6 +635,7 @@ export default function AdminUsersPage(): React.ReactElement {
           </table>
         </div>
       )}
+      {users.length > 0 && <Pagination {...list} onPageChange={list.setPage} />}
 
       {/* Reset Password Dialog */}
       <Dialog open={resetOpen} onOpenChange={setResetOpen}>
