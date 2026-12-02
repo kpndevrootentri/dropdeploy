@@ -32,6 +32,8 @@ export interface IProjectRepository {
   setStoppedAt(id: string, stoppedAt: Date | null): Promise<void>;
   /** Health sweep writes. `updatedAt` is the project's current one, so "Last Updated" does not move. */
   setHealth(id: string, data: Partial<Pick<Project, 'unhealthySince' | 'healthReason' | 'healthAlertedAt'>> & { updatedAt: Date }): Promise<void>;
+  /** Clears Down only if it is still the incident that began at `since`; returns whether it was. */
+  clearHealth(id: string, since: Date, updatedAt: Date): Promise<boolean>;
   /** Whether an admin stopped the project and whether its owner is suspended; null if there is no such project. */
   findStopState(id: string): Promise<{ stoppedAt: Date | null; user: { suspendedAt: Date | null } } | null>;
   /** Enable auto-deploy and persist the GitHub hook id (null for GitLab) + encrypted webhook secret. */
@@ -137,6 +139,14 @@ export class ProjectRepository implements IProjectRepository {
   async setHealth(id: string, data: Partial<Pick<Project, 'unhealthySince' | 'healthReason' | 'healthAlertedAt'>> & { updatedAt: Date }): Promise<void> {
     // updateMany: a project deleted since the sweep read it is no error.
     await prisma.project.updateMany({ where: { id }, data });
+  }
+
+  async clearHealth(id: string, since: Date, updatedAt: Date): Promise<boolean> {
+    const { count } = await prisma.project.updateMany({
+      where: { id, unhealthySince: since },
+      data: { unhealthySince: null, healthReason: null, updatedAt },
+    });
+    return count > 0;
   }
 
   async findStopState(id: string): Promise<{ stoppedAt: Date | null; user: { suspendedAt: Date | null } } | null> {

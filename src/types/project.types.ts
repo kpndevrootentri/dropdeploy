@@ -4,6 +4,13 @@
 
 export type SourceType = 'GITHUB' | 'GITLAB' | 'UPLOAD';
 
+/** A site's open Down incident, as the health check records it on the project. */
+export interface DownIncident {
+  unhealthySince: Date;
+  /** When the down alert went out; at or after unhealthySince only if it went out for this incident. */
+  healthAlertedAt: Date | null;
+}
+
 /** Mirrors the Prisma enum; the one list the forms, filters and validators share. */
 export const PROJECT_TYPES = ['STATIC', 'NODEJS', 'NEXTJS', 'DJANGO', 'REACT', 'FASTAPI', 'FLASK', 'VUE', 'SVELTE', 'GO', 'RUST', 'JAVA', 'WORDPRESS'] as const;
 

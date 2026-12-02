@@ -23,6 +23,7 @@ import { NotFoundError, ValidationError } from '@/lib/errors';
 import { ProjectRepository } from '@/repositories/project.repository';
 import { NotificationHookRepository } from '@/repositories/notification-hook.repository';
 import type { NotificationJob } from '@/lib/queue';
+import { createNotificationHookSchema } from '@/validators/notification.validator';
 
 type HookRow = { id: string; projectId: string; host: string; configEnc: string; configIv: string; configTag: string; events: string[]; lastStatus: string | null; lastAttemptAt: Date | null; createdAt: Date };
 
@@ -57,7 +58,7 @@ function setup(deployment: Record<string, unknown> = {}) {
   const service = new NotificationService(hooks as never, deployments as never, projects as never, encryption, queue);
   const job = (hookId: string, event = 'deployment.failed'): Job<NotificationJob> =>
     ({ id: 'delivery-1', data: { hookId, event, payload: { event, project: { id: 'p1', name: project.name, slug: 'shop', url: 'https://shop.app.test' }, deployment: { failureReason: 'npm error <@everyone>' } } } }) as never;
-  return { service, rows, hooks, deployments, queue, job };
+  return { service, rows, hooks, deployments, projects, queue, job };
 }
 
 async function addHook(s: ReturnType<typeof setup>, url: string, events = ['deployment.succeeded', 'deployment.failed']) {
@@ -152,6 +153,59 @@ describe('deploymentFinished', () => {
   });
 });
 
+describe('siteHealthChanged', () => {
+  const since = new Date('2026-11-27T10:00:00Z');
+  const reason = 'The app keeps crashing and Docker is restarting it.';
+
+  it.each([
+    ['site.down', { downSince: since, reason }],
+    ['site.recovered', { downSince: since, downForSeconds: 300 }],
+  ] as const)('queues %s only to the hooks that chose it', async (event, site) => {
+    const s = setup();
+    const wants = await addHook(s, 'https://example.com/site', [event]);
+    await addHook(s, 'https://example.com/deploys');
+    s.queue.add.mockClear();
+
+    await s.service.siteHealthChanged(project, event, site);
+    expect(s.queue.add).toHaveBeenCalledTimes(1);
+    expect(s.queue.add.mock.calls[0][0]).toMatchObject({
+      hookId: wants.id,
+      event,
+      payload: { event, project: { id: 'p1', slug: 'shop', url: 'https://shop.app.test' }, site: { ...site, dashboardUrl: 'https://dash.test/projects/p1' } },
+    });
+  });
+
+  it('queues site.recovered with the downtime only for an incident whose down alert went out', async () => {
+    const s = setup();
+    await addHook(s, 'https://example.com/site', ['site.recovered']);
+    s.queue.add.mockClear();
+    const now = new Date(since.getTime() + 7 * 60_000);
+
+    await s.service.siteRecovered(project, { unhealthySince: since, healthAlertedAt: null }, now);
+    await s.service.siteRecovered(project, { unhealthySince: since, healthAlertedAt: new Date(since.getTime() - 1) }, now);
+    expect(s.queue.add).not.toHaveBeenCalled();
+
+    await s.service.siteRecovered(project, { unhealthySince: since, healthAlertedAt: new Date(since.getTime() + 2 * 60_000) }, now);
+    expect(s.queue.add).toHaveBeenCalledTimes(1);
+    expect(s.queue.add.mock.calls[0][0]).toMatchObject({ event: 'site.recovered', payload: { site: { downSince: since, downForSeconds: 420 } } });
+  });
+
+  it('never rejects, so it cannot stop the health sweep', async () => {
+    const s = setup();
+    s.hooks.listByProject.mockRejectedValueOnce(new Error('database is down'));
+    await expect(s.service.siteHealthChanged(project, 'site.down', { downSince: since, reason })).resolves.toBeUndefined();
+  });
+});
+
+describe('createNotificationHookSchema', () => {
+  it('accepts the site events, and leaves them out when no events are given', () => {
+    const url = 'https://example.com/hook';
+    expect(createNotificationHookSchema.parse({ url, events: ['site.down', 'site.recovered'] }).events).toEqual(['site.down', 'site.recovered']);
+    expect(createNotificationHookSchema.parse({ url }).events).toEqual(['deployment.succeeded', 'deployment.failed']);
+    expect(createNotificationHookSchema.safeParse({ url, events: ['site.up'] }).success).toBe(false);
+  });
+});
+
 describe('deliver', () => {
   it('formats by host and signs `<timestamp>.<body>` with the secret', async () => {
     const s = setup();
@@ -181,6 +235,25 @@ describe('deliver', () => {
   });
 
   it.each([
+    ['site.down', { reason: 'The app keeps crashing and Docker is restarting it.', dashboardUrl: 'https://dash.test/projects/p1' },
+      'Shop <!channel> & co is down: https://shop.app.test\nThe app keeps crashing and Docker is restarting it.\nhttps://dash.test/projects/p1'],
+    ['site.recovered', { downForSeconds: 3900, dashboardUrl: 'https://dash.test/projects/p1' }, 'Shop <!channel> & co is back up: https://shop.app.test (down for 1 h 5 min)'],
+    ['site.recovered', { downForSeconds: 7200, dashboardUrl: null }, 'Shop <!channel> & co is back up: https://shop.app.test (down for 2 h)'],
+  ])('tells Slack and Discord about %s in one message', async (event, site, text) => {
+    const s = setup();
+    s.projects.findById.mockResolvedValue({ ...project, unhealthySince: new Date('2026-11-27T10:00:00Z') } as never); // still down
+    const slack = await addHook(s, 'https://hooks.slack.com/services/T/B/x', [event]);
+    const discord = await addHook(s, 'https://discord.com/api/webhooks/1/x', [event]);
+    mockPost.mockResolvedValue(200);
+    const payload = { event, project: { id: 'p1', name: project.name, slug: 'shop', url: 'https://shop.app.test' }, site: { downSince: '2026-11-27T10:00:00.000Z', ...site } };
+
+    await s.service.deliver({ id: 'delivery-2', data: { hookId: slack.id, event, payload } } as never);
+    expect(JSON.parse(mockPost.mock.calls[0][1])).toEqual({ text: text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') });
+    await s.service.deliver({ id: 'delivery-3', data: { hookId: discord.id, event, payload } } as never);
+    expect(JSON.parse(mockPost.mock.calls[1][1])).toEqual({ content: text, allowed_mentions: { parse: [] } });
+  });
+
+  it.each([
     [500, '500', false],
     [429, '429', false],
     [new DOMException('The operation was aborted', 'AbortError'), 'timeout', false],
@@ -199,6 +272,27 @@ describe('deliver', () => {
     expect(err instanceof UnrecoverableError).toBe(givesUp);
     expect(String(err)).not.toContain('/hook');
     expect(s.rows[0].lastStatus).toBe(status);
+  });
+
+  it('drops a site.down, quietly, once its incident has ended, so a retry cannot land after the site is back', async () => {
+    const s = setup();
+    const { id } = await addHook(s, 'https://example.com/hook', ['site.down']);
+    const downSince = '2026-11-27T10:00:00.000Z';
+    const payload = { event: 'site.down', project: { id: 'p1', name: project.name, slug: 'shop', url: 'https://shop.app.test' }, site: { downSince } };
+    const job = { id: 'delivery-4', data: { hookId: id, event: 'site.down', payload } } as never;
+
+    for (const unhealthySince of [null, new Date('2026-11-28T10:00:00Z')]) {
+      s.projects.findById.mockResolvedValueOnce({ ...project, unhealthySince } as never);
+      await expect(s.service.deliver(job)).resolves.toBeUndefined();
+    }
+    expect(mockPost).not.toHaveBeenCalled();
+    expect(s.hooks.setLastStatus).not.toHaveBeenCalled();
+
+    s.projects.findById.mockResolvedValueOnce({ ...project, unhealthySince: new Date(downSince) } as never);
+    mockPost.mockResolvedValueOnce(200);
+    await s.service.deliver(job);
+    expect(mockPost).toHaveBeenCalledTimes(1);
+    expect(s.rows[0].lastStatus).toBe('200');
   });
 
   it('checks the stored URL again before sending, so an IP literal is never posted to', async () => {

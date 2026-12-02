@@ -9,6 +9,7 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { CopyValue } from '@/components/ui/copy-value';
 import { Bell, Loader2, Plus, Trash2 } from 'lucide-react';
+import { DEFAULT_NOTIFICATION_EVENTS, type NotificationEvent } from '@/lib/notification-events';
 
 interface Hook {
   id: string;
@@ -22,7 +23,9 @@ interface Hook {
 const EVENTS = [
   { value: 'deployment.succeeded', label: 'Deploy succeeded' },
   { value: 'deployment.failed', label: 'Deploy failed' },
-] as const;
+  { value: 'site.down', label: 'Site down' },
+  { value: 'site.recovered', label: 'Site back up' },
+] as const satisfies readonly { value: NotificationEvent; label: string }[];
 
 const KIND_LABEL: Record<Hook['kind'], string> = { slack: 'Slack', discord: 'Discord', generic: 'Webhook' };
 
@@ -42,7 +45,7 @@ async function errorMessage(res: Response, fallback: string): Promise<string> {
 export function NotificationsPanel({ projectId }: { projectId: string }): React.ReactElement {
   const [hooks, setHooks] = useState<Hook[] | null>(null);
   const [url, setUrl] = useState('');
-  const [events, setEvents] = useState<string[]>(EVENTS.map((e) => e.value));
+  const [events, setEvents] = useState<string[]>(DEFAULT_NOTIFICATION_EVENTS);
   const [saving, setSaving] = useState(false);
   const [secret, setSecret] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -99,7 +102,8 @@ export function NotificationsPanel({ projectId }: { projectId: string }): React.
       <CardHeader>
         <CardTitle className="text-base">Notifications</CardTitle>
         <CardDescription>
-          Post to Slack, Discord or any HTTPS URL when a deployment succeeds or fails. Up to 3 per project.{' '}
+          Post to Slack, Discord or any HTTPS URL when a deployment succeeds or fails, or when the site goes down or
+          comes back up. Up to 3 per project.{' '}
           <Link href="/docs/notifications" className="underline underline-offset-4">How it works</Link>
         </CardDescription>
       </CardHeader>
@@ -178,6 +182,10 @@ export function NotificationsPanel({ projectId }: { projectId: string }): React.
                 </label>
               ))}
             </div>
+            <p className="text-xs text-muted-foreground">
+              Site down and Site back up apply to sites that run in a container. Uploaded sites and sites with Static
+              hosting on are not checked.
+            </p>
             <Button type="submit" size="sm" variant="outline" className="gap-1.5" disabled={saving || !url.trim() || events.length === 0}>
               {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
               Add notification

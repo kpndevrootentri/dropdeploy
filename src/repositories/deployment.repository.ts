@@ -1,5 +1,6 @@
 import type { Deployment, Project, Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
+import type { DownIncident } from '@/types/project.types';
 
 export type DeploymentWithProject = Deployment & { project: Project };
 /** A deployment without `buildLog`, an unbounded TEXT column that lists never show. */
@@ -9,7 +10,7 @@ const LIVE_CONTAINER_SELECT = {
   containerPort: true,
   project: {
     select: {
-      id: true, slug: true, stoppedAt: true, unhealthySince: true, healthReason: true, healthAlertedAt: true, updatedAt: true,
+      id: true, name: true, slug: true, stoppedAt: true, unhealthySince: true, healthReason: true, healthAlertedAt: true, updatedAt: true,
       user: { select: { email: true, suspendedAt: true } },
     },
   },
@@ -52,6 +53,7 @@ export interface IDeploymentRepository {
    * live deployment per request, so doing this atomically means no request
    * ever sees the project with no live deployment. Clears an admin stop older
    * than `deploymentCreatedAt` (an admin's redeploy lifts it), unless the owner is suspended.
+   * Also clears Down, returning the incident it ended, if any.
    */
   activate(args: {
     deploymentId: string;
@@ -59,7 +61,7 @@ export interface IDeploymentRepository {
     subdomain: string;
     data: Partial<Pick<Deployment, 'containerPort' | 'servingMethod' | 'buildLog' | 'completedAt'>>;
     deploymentCreatedAt: Date;
-  }): Promise<Deployment>;
+  }): Promise<{ deployment: Deployment; endedIncident: DownIncident | null }>;
   /** DEPLOYED deployments of a project that still hold a retained image, newest first. */
   findWithRetainedImages(projectId: string): Promise<Deployment[]>;
   /** Clear subdomain on other deployments of this project so the given deployment can claim it (avoids unique constraint). */
@@ -146,8 +148,8 @@ export class DeploymentRepository implements IDeploymentRepository {
     subdomain: string;
     data: Partial<Pick<Deployment, 'containerPort' | 'servingMethod' | 'buildLog' | 'completedAt'>>;
     deploymentCreatedAt: Date;
-  }): Promise<Deployment> {
-    const [, , activated] = await prisma.$transaction([
+  }): Promise<{ deployment: Deployment; endedIncident: DownIncident | null }> {
+    const [, , deployment, , health, cleared] = await prisma.$transaction([
       prisma.deployment.updateMany({
         where: { projectId, subdomain, id: { not: deploymentId } },
         data: { subdomain: null },
@@ -167,10 +169,14 @@ export class DeploymentRepository implements IDeploymentRepository {
         where: { id: projectId, stoppedAt: { lt: deploymentCreatedAt }, user: { suspendedAt: null } },
         data: { stoppedAt: null },
       }),
+      // The Down incident about to be cleared, so the deploy can report the site back up.
+      prisma.project.findUnique({ where: { id: projectId }, select: { unhealthySince: true, healthAlertedAt: true } }),
       // It has just passed the readiness gate, so a redeploy clears "Down" at once.
       prisma.project.updateMany({ where: { id: projectId, unhealthySince: { not: null } }, data: { unhealthySince: null, healthReason: null } }),
     ]);
-    return activated;
+    // Only when this clear matched: a health sweep that ended the incident first reports it itself.
+    const since = cleared.count > 0 ? health?.unhealthySince : null;
+    return { deployment, endedIncident: since ? { unhealthySince: since, healthAlertedAt: health?.healthAlertedAt ?? null } : null };
   }
 
   async findWithRetainedImages(projectId: string): Promise<Deployment[]> {

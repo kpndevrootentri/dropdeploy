@@ -12,6 +12,7 @@ import { getConfig } from '@/lib/config';
 import { NotFoundError, ValidationError } from '@/lib/errors';
 import { createLogger } from '@/lib/logger';
 import type { CreateNotificationHookDto, NotificationEvent } from '@/validators/notification.validator';
+import type { DownIncident } from '@/types/project.types';
 
 const log = createLogger('notifications');
 
@@ -43,6 +44,15 @@ export type HookPayload = {
     commitHash: string | null;
     failureReason: string | null;
     completedAt: Date | string | null;
+    dashboardUrl: string | null;
+  };
+  /** site.down and site.recovered. */
+  site?: {
+    downSince: Date | string;
+    /** site.down: why it is not serving, in the platform's words. */
+    reason?: string | null;
+    /** site.recovered: how long it was down. */
+    downForSeconds?: number;
     dashboardUrl: string | null;
   };
 };
@@ -114,7 +124,6 @@ export class NotificationService {
       const event: NotificationEvent | null =
         deployment?.status === 'DEPLOYED' ? 'deployment.succeeded' : deployment?.status === 'FAILED' ? 'deployment.failed' : null;
       if (!deployment || !event) return;
-      const { APP_URL } = getConfig();
       await this.emit(deployment.project, event, {
         deployment: {
           id: deployment.id,
@@ -122,7 +131,7 @@ export class NotificationService {
           commitHash: deployment.commitHash,
           failureReason: deployment.failureReason,
           completedAt: deployment.completedAt,
-          dashboardUrl: APP_URL ? `${APP_URL}/projects/${deployment.project.id}` : null,
+          dashboardUrl: dashboardUrl(deployment.project.id),
         },
       });
     } catch (err) {
@@ -131,9 +140,40 @@ export class NotificationService {
   }
 
   /**
-   * Queues `event` to every hook of the project subscribed to it. New events
-   * (a later site.down / site.recovered) add their name to NOTIFICATION_EVENTS and call this.
+   * Queues site.down or site.recovered to the project's hooks. Never rejects, so
+   * a notification problem cannot stop the health sweep or a deploy.
    */
+  async siteHealthChanged(
+    project: PayloadProject,
+    event: Extract<NotificationEvent, 'site.down' | 'site.recovered'>,
+    site: Omit<NonNullable<HookPayload['site']>, 'dashboardUrl'>,
+  ): Promise<void> {
+    try {
+      await this.emit(project, event, { site: { ...site, dashboardUrl: dashboardUrl(project.id) } });
+    } catch (err) {
+      log.warn('Could not queue site health notifications', { projectId: project.id, event, error: String(err) });
+    }
+  }
+
+  /**
+   * Queues site.recovered for a Down incident that just ended, by the health sweep or by
+   * a deployment going live. Only for an incident whose down alert went out: that alert
+   * stamps healthAlertedAt at or after the incident's start. Never rejects.
+   */
+  async siteRecovered(
+    project: PayloadProject,
+    incident: DownIncident,
+    now: Date = new Date(),
+  ): Promise<void> {
+    const since = incident.unhealthySince;
+    if (!incident.healthAlertedAt || incident.healthAlertedAt < since) return;
+    await this.siteHealthChanged(project, 'site.recovered', {
+      downSince: since,
+      downForSeconds: Math.round((now.getTime() - since.getTime()) / 1000),
+    });
+  }
+
+  /** Queues `event` to every hook of the project subscribed to it. */
   async emit(project: PayloadProject, event: NotificationEvent, extra: Partial<HookPayload> = {}): Promise<void> {
     const hooks = (await this.hooks.listByProject(project.id)).filter((h) => h.events.includes(event));
     if (hooks.length === 0) return;
@@ -145,6 +185,10 @@ export class NotificationService {
   async deliver(job: Job<NotificationJob>): Promise<void> {
     const hook = await this.hooks.findById(job.data.hookId);
     if (!hook) return; // deleted after it was queued
+    if (job.data.event === 'site.down' && !(await this.stillDown(hook.projectId, job.data.payload as HookPayload))) {
+      log.info('Notification skipped: the site is back up', { hookId: hook.id, event: job.data.event });
+      return;
+    }
     const config = JSON.parse(
       this.encryption.decrypt({ encryptedValue: hook.configEnc, iv: hook.configIv, authTag: hook.configTag }),
     ) as { url: string; secret: string };
@@ -174,6 +218,12 @@ export class NotificationService {
     });
   }
 
+  /** A retried site.down must not land after the site is back: it goes out only while its incident is open. */
+  private async stillDown(projectId: string, payload: HookPayload): Promise<boolean> {
+    const since = (await this.projects.findById(projectId))?.unhealthySince;
+    return !!since && !!payload.site && since.getTime() === new Date(payload.site.downSince).getTime();
+  }
+
   private async assertOwner(projectId: string, userId: string): Promise<Project> {
     const project = await this.projects.findById(projectId);
     // 404, not 403: does not say whether the project exists.
@@ -196,6 +246,11 @@ function payloadFor(event: string, project: PayloadProject): HookPayload {
   };
 }
 
+function dashboardUrl(projectId: string): string | null {
+  const { APP_URL } = getConfig();
+  return APP_URL ? `${APP_URL}/projects/${projectId}` : null;
+}
+
 function outcomeOf(err: unknown): Outcome {
   if (err instanceof BlockedAddressError || err instanceof ValidationError) return 'blocked';
   const name = (err as Error)?.name;
@@ -205,13 +260,27 @@ function outcomeOf(err: unknown): Outcome {
 function summary(p: HookPayload): string {
   const { name, url } = p.project;
   const d = p.deployment;
+  const site = p.site;
   if (p.event === 'deployment.succeeded') {
     return `${name} is live: ${url}${d?.commitHash ? ` (commit ${d.commitHash.slice(0, 7)})` : ''}`;
   }
   if (p.event === 'deployment.failed') {
     return `Deployment of ${name} failed: ${d?.failureReason ?? 'no reason recorded'}${d?.dashboardUrl ? `\n${d.dashboardUrl}` : ''}`;
   }
-  return `Entrify will post deployment updates for ${name} here.`;
+  if (p.event === 'site.down') {
+    return `${name} is down: ${url}${site?.reason ? `\n${site.reason}` : ''}${site?.dashboardUrl ? `\n${site.dashboardUrl}` : ''}`;
+  }
+  if (p.event === 'site.recovered') {
+    return `${name} is back up: ${url}${site?.downForSeconds !== undefined ? ` (down for ${downtime(site.downForSeconds)})` : ''}`;
+  }
+  return `Entrify will post updates for ${name} here.`;
+}
+
+/** "12 min", "2 h" or "2 h 5 min". */
+function downtime(seconds: number): string {
+  const min = Math.max(1, Math.round(seconds / 60));
+  if (min < 60) return `${min} min`;
+  return min % 60 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${min / 60} h`;
 }
 
 /** Slack and Discord get a chat message; the name and reason come from the user and the build, so neither may ping anyone. */
