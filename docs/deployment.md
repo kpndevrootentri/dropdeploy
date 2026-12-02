@@ -177,6 +177,7 @@ DATABASE_URL="postgresql://dropdeploy:your_strong_password_here@localhost:5432/d
 # Redis
 REDIS_HOST="127.0.0.1"
 REDIS_PORT="6379"
+REDIS_PASSWORD="<the requirepass value from Step 5>"
 
 # Auth — generate with: node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 JWT_SECRET="<64-char-hex-string>"
@@ -458,71 +459,16 @@ PM2 keeps the Next.js app and the background workers running, restarts them on c
 npm install -g pm2
 ```
 
-Create `/home/ubuntu/dropdeploy/ecosystem.config.js`:
+The repo's `ecosystem.config.js` defines the three processes: `dropdeploy-app` (`next start -H 127.0.0.1`, so the app listens on loopback only), `dropdeploy-worker` and `dropdeploy-domains` (both run with `tsx`). Each reads `.env` from the app directory itself, so the file holds no secrets. Logs go to `~/logs/<name>.log` and `~/logs/<name>-error.log` (`app`, `worker`, `domains`). Start them from that file rather than by hand, so a restart or reboot always brings the app back on 127.0.0.1.
 
-```js
-module.exports = {
-  apps: [
-    {
-      name: 'dropdeploy-app',
-      script: 'node_modules/.bin/next',
-      // Loopback only: the edge proxies to 127.0.0.1:3000. On *:3000 the app
-      // is reachable from tenant containers at the Docker gateway IP, which
-      // skips the edge's /api/internal block. Tenant sites work under -H,
-      // also behind the https edge: skipProxyUrlNormalize in next.config.js
-      // keeps the tenant rewrite in src/proxy.ts internal.
-      args: 'start -H 127.0.0.1',
-      cwd: '/home/ubuntu/dropdeploy',
-      instances: 1,
-      exec_mode: 'fork',
-      env_file: '/home/ubuntu/dropdeploy/.env',
-      restart_delay: 3000,
-      max_restarts: 10,
-      log_file: '/home/ubuntu/logs/app.log',
-      error_file: '/home/ubuntu/logs/app-error.log',
-    },
-    {
-      name: 'dropdeploy-worker',
-      script: 'node_modules/.bin/tsx',
-      args: 'src/workers/deployment.worker.ts',
-      cwd: '/home/ubuntu/dropdeploy',
-      instances: 1,
-      exec_mode: 'fork',
-      env_file: '/home/ubuntu/dropdeploy/.env',
-      restart_delay: 5000,
-      max_restarts: 10,
-      log_file: '/home/ubuntu/logs/worker.log',
-      error_file: '/home/ubuntu/logs/worker-error.log',
-    },
-    {
-      // Custom domains only. Re-checks tenant DNS on an interval: promotes
-      // domains whose records have appeared, and tears down ones whose
-      // ownership record has gone. Without it a user who publishes their DNS
-      // and never returns to press "Verify" is stuck on PENDING_DNS forever.
-      // Harmless to run with CUSTOM_DOMAINS_ENABLED=false — it idles.
-      name: 'dropdeploy-domains',
-      script: 'node_modules/.bin/tsx',
-      args: 'src/workers/domain.worker.ts',
-      cwd: '/home/ubuntu/dropdeploy',
-      instances: 1,
-      // Must stay at 1. The sweep is a repeatable BullMQ job with a fixed job
-      // id; a second instance would duplicate the DNS fan-out for no benefit.
-      exec_mode: 'fork',
-      env_file: '/home/ubuntu/dropdeploy/.env',
-      restart_delay: 5000,
-      max_restarts: 10,
-      log_file: '/home/ubuntu/logs/domains.log',
-      error_file: '/home/ubuntu/logs/domains-error.log',
-    },
-  ],
-};
-```
+Upgrading from an older version of this guide: a hand-made `ecosystem.config.js` in the checkout makes `git pull` refuse. Move it aside first (`mv ecosystem.config.js ~/ecosystem.config.js.old`), pull, `pm2 delete` the three processes, then start them from the repo's file as below.
 
 ```bash
-mkdir -p /home/ubuntu/logs
+cd /home/ubuntu/dropdeploy
+mkdir -p ~/logs
 
 # Start every process in the file
-pm2 start /home/ubuntu/dropdeploy/ecosystem.config.js
+pm2 start ecosystem.config.js
 
 # Save process list for reboot persistence
 pm2 save
@@ -549,7 +495,7 @@ sudo scripts/split-web-user.sh install
 
 The script creates `dropdeploy-web`, gives it read-only access to the checkout (so it can never change code the worker runs), read/write on `static-sites/`, `uploads/` and `.next/cache`, installs `dropdeploy-web.service` with the Docker socket made inaccessible, removes `dropdeploy-app` from PM2, and verifies all of it. The worker and domain worker stay in PM2.
 
-Rollback: `sudo systemctl disable --now dropdeploy-web`, then `pm2 start ecosystem.config.js --only dropdeploy-app && pm2 save`.
+Rollback: `sudo systemctl disable --now dropdeploy-web`, then `pm2 start ecosystem.config.js --only dropdeploy-app && pm2 save`. While the split is in place, start only the workers from the file (`--only dropdeploy-worker,dropdeploy-domains`): its `dropdeploy-app` would compete with the systemd unit for port 3000.
 
 ---
 

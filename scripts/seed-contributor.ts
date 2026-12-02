@@ -4,14 +4,8 @@
  * Usage:
  *   CONTRIBUTOR_EMAIL=admin@example.com CONTRIBUTOR_PASSWORD=secret123 npx tsx scripts/seed-contributor.ts
  */
+import '@/lib/load-env';
 import bcrypt from 'bcryptjs';
-
-// Like dotenv: read .env if present, never overriding variables already set.
-try {
-  process.loadEnvFile();
-} catch {
-  // No .env; rely on the environment.
-}
 
 const email = process.env.CONTRIBUTOR_EMAIL;
 const password = process.env.CONTRIBUTOR_PASSWORD;

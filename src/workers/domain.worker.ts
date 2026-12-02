@@ -14,6 +14,7 @@
  * the queue size independent of how many domains the platform hosts.
  */
 
+import '@/lib/load-env';
 import { Worker, Queue, type Job } from 'bullmq';
 import { getRedisConnection } from '@/lib/redis';
 import { getConfig } from '@/lib/config';

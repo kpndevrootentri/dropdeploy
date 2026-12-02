@@ -16,6 +16,7 @@
  *   npx tsx scripts/redeploy-all.ts --only site-a,site-b --yes
  */
 
+import '@/lib/load-env';
 import { parseArgs } from 'node:util';
 
 const usage = 'Usage: npx tsx scripts/redeploy-all.ts [--only <slug,slug,...>] [--yes]';
@@ -26,13 +27,6 @@ try {
 } catch (err) {
   console.error(`${(err as Error).message}\n${usage}`);
   process.exit(1);
-}
-
-// Like dotenv: read .env if present, never overriding variables already set.
-try {
-  process.loadEnvFile();
-} catch {
-  // No .env; rely on the environment.
 }
 
 async function main(): Promise<void> {

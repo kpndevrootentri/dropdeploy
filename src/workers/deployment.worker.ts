@@ -4,6 +4,7 @@
  * Requires REDIS_* and DATABASE_URL. Docker build/deploy logic is stubbed.
  */
 
+import '@/lib/load-env';
 import { Worker, type Job } from 'bullmq';
 import type { Redis } from 'ioredis';
 import { getRedisConnection } from '@/lib/redis';
