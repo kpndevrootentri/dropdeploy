@@ -46,6 +46,8 @@ export interface IDeploymentRepository {
    * failed after going live). Returns whether it was marked; also false for a deleted row.
    */
   markFailed(id: string, data: Partial<Pick<Deployment, 'failureReason' | 'buildLog' | 'completedAt' | 'imageTag'>>): Promise<boolean>;
+  /** Cancels the deployment only while it is still QUEUED (a worker may have just claimed it). Returns whether it was cancelled. */
+  cancelIfQueued(id: string): Promise<boolean>;
   /**
    * Makes `deploymentId` the project's live deployment in one transaction:
    * releases the subdomain and port held by its other deployments and marks
@@ -209,6 +211,11 @@ export class DeploymentRepository implements IDeploymentRepository {
 
   async markFailed(id: string, data: Partial<Pick<Deployment, 'failureReason' | 'buildLog' | 'completedAt' | 'imageTag'>>): Promise<boolean> {
     const { count } = await prisma.deployment.updateMany({ where: { id, status: { not: 'DEPLOYED' } }, data: { ...data, status: 'FAILED' } });
+    return count > 0;
+  }
+
+  async cancelIfQueued(id: string): Promise<boolean> {
+    const { count } = await prisma.deployment.updateMany({ where: { id, status: 'QUEUED' }, data: { status: 'CANCELLED', completedAt: new Date() } });
     return count > 0;
   }
 

@@ -30,37 +30,30 @@ export function getDeploymentQueue(): Queue<DeploymentJob> {
 }
 
 export interface IDeploymentQueue {
-  add(job: DeploymentJob): Promise<string>;
-  /** Remove a waiting job by deploymentId. Resolves silently if the job is not found. */
-  remove(deploymentId: string): Promise<void>;
   /**
-   * Re-queue a failed job. If the job still exists in BullMQ's failed set,
-   * it is moved back to waiting via job.retry(). If it has been cleaned up,
-   * a fresh job is added with the same jobId.
+   * Queue a deployment's job, with the deploymentId as its jobId. Does nothing while a job of
+   * that deployment is waiting or running. A finished one (a retried deployment's earlier
+   * attempt) is removed first, since BullMQ ignores an add whose jobId it still holds.
    */
-  retryFailed(deploymentId: string, fallbackJob: DeploymentJob): Promise<void>;
+  add(job: DeploymentJob): Promise<string>;
+  /**
+   * Remove a waiting job by deploymentId. Resolves silently if the job is not found, or if a
+   * worker already holds it: the row's claim (claimForBuild) then decides whether it builds.
+   */
+  remove(deploymentId: string): Promise<void>;
 }
 
 export const deploymentQueueAdapter: IDeploymentQueue = {
   async add(job: DeploymentJob): Promise<string> {
-    const result = await getDeploymentQueue().add('deploy', job, {
-      jobId: job.deploymentId,
-    });
+    const queue = getDeploymentQueue();
+    const state = await queue.getJobState(job.deploymentId);
+    if (state === 'completed' || state === 'failed') await queue.remove(job.deploymentId);
+    const result = await queue.add('deploy', job, { jobId: job.deploymentId });
     return result.id ?? '';
   },
   async remove(deploymentId: string): Promise<void> {
-    const job = await getDeploymentQueue().getJob(deploymentId);
-    if (job) {
-      await job.remove();
-    }
-  },
-  async retryFailed(deploymentId: string, fallbackJob: DeploymentJob): Promise<void> {
-    const job = await getDeploymentQueue().getJob(deploymentId);
-    if (job) {
-      await job.retry('failed');
-    } else {
-      await getDeploymentQueue().add('deploy', fallbackJob, { jobId: deploymentId });
-    }
+    // Queue.remove returns 0 for a job a worker has locked, where job.remove() would throw.
+    await getDeploymentQueue().remove(deploymentId);
   },
 };
 

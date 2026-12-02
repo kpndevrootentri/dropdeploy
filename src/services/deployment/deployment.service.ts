@@ -107,9 +107,9 @@ export class DeploymentService {
     try {
       // Cancel any existing QUEUED deployment (supersede pattern)
       const existingQueued = await this.deploymentRepo.findQueuedDeploymentForProject(projectId);
-      if (existingQueued) {
-        await this.queue.remove(existingQueued.id); // no-op if not in BullMQ
-        await this.deploymentRepo.update(existingQueued.id, { status: 'CANCELLED', completedAt: new Date() });
+      // A worker that claimed it meanwhile has made it BUILDING; it is left alone, and the new one waits behind it below.
+      if (existingQueued && (await this.deploymentRepo.cancelIfQueued(existingQueued.id))) {
+        await this.removeCancelledJob(existingQueued.id);
       }
 
       // Check if a build is currently running
@@ -195,7 +195,7 @@ export class DeploymentService {
   }
 
   /**
-   * Cancels a QUEUED deployment: removes it from the queue and marks it CANCELLED.
+   * Cancels a QUEUED deployment: marks it CANCELLED, then removes its job from the queue.
    * Throws if the deployment is not in QUEUED state (already building or terminal).
    */
   async cancelDeployment(deploymentId: string, userId: string): Promise<Deployment> {
@@ -206,16 +206,26 @@ export class DeploymentService {
     if (deployment.project.userId !== userId) {
       throw new NotFoundError('Deployment');
     }
-    if (deployment.status !== 'QUEUED') {
+    // Conditional: a worker may have claimed it since the read above.
+    const cancelled = await this.deploymentRepo.cancelIfQueued(deploymentId);
+    if (cancelled) await this.removeCancelledJob(deploymentId);
+    const current = await this.deploymentRepo.findById(deploymentId);
+    if (!current) {
+      throw new NotFoundError('Deployment');
+    }
+    if (!cancelled) {
       throw new ValidationError(
-        `Only QUEUED deployments can be cancelled (current status: ${deployment.status})`
+        `Only QUEUED deployments can be cancelled (current status: ${current.status})`
       );
     }
-    await this.queue.remove(deploymentId);
-    return this.deploymentRepo.update(deploymentId, {
-      status: 'CANCELLED',
-      completedAt: new Date(),
-    });
+    return current;
+  }
+
+  /** Cleanup only: a job left behind cannot build the CANCELLED row, since claimForBuild takes only QUEUED or FAILED ones. */
+  private async removeCancelledJob(deploymentId: string): Promise<void> {
+    await this.queue.remove(deploymentId).catch((err) =>
+      log.warn('Could not remove a cancelled deployment\'s job', { deploymentId, error: String(err) })
+    );
   }
 
   /**
@@ -245,10 +255,7 @@ export class DeploymentService {
     // Only enqueue immediately if no build is running; otherwise it will be picked up by the worker
     const building = await this.deploymentRepo.findBuildingDeployment(deployment.projectId);
     if (!building) {
-      await this.queue.retryFailed(deploymentId, {
-        deploymentId,
-        projectId: deployment.projectId,
-      });
+      await this.queue.add({ deploymentId, projectId: deployment.projectId });
     }
     return updated;
   }
