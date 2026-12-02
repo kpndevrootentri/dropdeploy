@@ -245,6 +245,30 @@ dependencies = ["fastapi>=0.100", "pydantic>=2.0"]
 });
 
 // ---------------------------------------------------------------------------
+// Torrent clients and crypto miners (Acceptable Use Policy)
+// ---------------------------------------------------------------------------
+
+describe('scanPackages — torrent clients and crypto miners', () => {
+  let dir: string;
+  beforeEach(async () => { dir = await makeTmpDir(); });
+  afterEach(async () => { await cleanup(dir); });
+
+  it('refuses npm miners and torrent clients, and PyPI torrent clients', async () => {
+    await writeFile(dir, 'package.json', JSON.stringify({ dependencies: { webtorrent: '^2.0.0', minero: '^1.0.0' } }));
+    await writeFile(dir, 'requirements.txt', 'libtorrent==2.0.9\n');
+    const { blocked } = await scanPackages(dir);
+    expect(blocked).toEqual(expect.arrayContaining(['webtorrent', 'minero', 'libtorrent']));
+  });
+
+  it('passes lookalikes that only read torrent metadata', async () => {
+    await writeFile(dir, 'package.json', JSON.stringify({ dependencies: { 'parse-torrent': '^11.0.0' } }));
+    await writeFile(dir, 'requirements.txt', 'torrentool==1.2.0\n');
+    const { blocked } = await scanPackages(dir);
+    expect(blocked).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // extraBlocklist (BLOCKED_PACKAGES env var)
 // ---------------------------------------------------------------------------
 

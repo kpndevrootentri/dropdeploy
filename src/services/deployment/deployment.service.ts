@@ -503,6 +503,8 @@ export class DeploymentService {
         if (blocked.length > 0) {
           onLog(`✗ Blocked package(s) detected: ${blocked.join(', ')}\n`);
           onLog(`  Deployment rejected. Remove the offending package(s) and redeploy.\n`);
+          onLog(`  The list holds known-malicious packages, plus torrent clients and crypto miners,\n`);
+          onLog(`  which the Acceptable Use Policy does not allow.\n`);
           onLog(`  Packages are matched by name. If this is a legitimate package (some are listed\n`);
           onLog(`  because an old version was compromised), ask a platform admin to allow it.\n`);
           throw new Error(`Blocked package(s) detected: ${blocked.join(', ')}`);
