@@ -1,0 +1,138 @@
+import type { DeploymentJob } from '@/types/deployment.types';
+
+Object.assign(process.env, {
+  DATABASE_URL: 'postgresql://x@localhost/x',
+  JWT_SECRET: 'x'.repeat(32),
+  ENV_ENCRYPTION_KEY: '0'.repeat(64),
+  BASE_DOMAIN: 'app.test',
+  NEXT_PUBLIC_BASE_DOMAIN: 'app.test',
+});
+
+/** BullMQ's deployment queue: the job's state, and the calls the adapter makes. */
+const mockBullQueue = {
+  getJobState: jest.fn<Promise<string>, [string]>(async () => 'unknown'),
+  remove: jest.fn(async () => 1),
+  add: jest.fn(async (_name: string, _data: unknown, opts: { jobId: string }) => ({ id: opts.jobId })),
+};
+jest.mock('bullmq', () => ({ Queue: class { constructor() { return mockBullQueue; } } }));
+jest.mock('@/lib/redis', () => ({ getRedisConnection: () => ({ set: async () => 'OK', del: async () => 1 }) }));
+jest.mock('@/services/notification', () => ({ notificationService: { deploymentFinished: async () => undefined } }));
+const mockUpdateMany = jest.fn<Promise<{ count: number }>, [unknown]>(async () => ({ count: 0 }));
+jest.mock('@/lib/prisma', () => ({ prisma: { deployment: { updateMany: (args: unknown) => mockUpdateMany(args) } } }));
+
+// Required, not imported: the env above must be set before the services read their config.
+/* eslint-disable @typescript-eslint/no-require-imports */
+const { DeploymentService } = require('@/services/deployment/deployment.service');
+const { DeploymentRepository } = require('@/repositories/deployment.repository');
+const { deploymentQueueAdapter } = require('@/lib/queue');
+/* eslint-enable @typescript-eslint/no-require-imports */
+
+beforeEach(() => jest.clearAllMocks());
+
+describe('superseding or cancelling a queued deployment', () => {
+  /** Deployment dep-1, QUEUED when the service reads it; `claimed`: a worker claims it right after that read. */
+  function setup({ claimed = false } = {}) {
+    const older = { id: 'dep-1', projectId: 'p1', status: 'QUEUED' };
+    const read = async () => {
+      const snapshot = { ...older };
+      if (claimed) older.status = 'BUILDING';
+      return snapshot;
+    };
+    const deploymentRepo = {
+      findQueuedDeploymentForProject: jest.fn(read),
+      findByIdWithProject: jest.fn(async () => ({ ...(await read()), project: { userId: 'u1' } })),
+      findById: jest.fn(async () => ({ ...older })),
+      cancelIfQueued: jest.fn(async () => {
+        if (older.status !== 'QUEUED') return false; // as the real one's where clause
+        older.status = 'CANCELLED';
+        return true;
+      }),
+      update: jest.fn(),
+      findBuildingDeployment: jest.fn(async () => (older.status === 'BUILDING' ? older : null)),
+      create: jest.fn(async (data: Record<string, unknown>) => ({ id: 'dep-2', ...data })),
+    };
+    const service = new DeploymentService(deploymentRepo, { findStopState: async () => null }, deploymentQueueAdapter, {}, {}, {});
+    return { service, older, deploymentRepo };
+  }
+  /** The row is marked CANCELLED before its job is removed: a job left behind cannot build a CANCELLED row. */
+  const rowThenJob = (deploymentRepo: ReturnType<typeof setup>['deploymentRepo']) =>
+    expect(deploymentRepo.cancelIfQueued.mock.invocationCallOrder[0]).toBeLessThan(mockBullQueue.remove.mock.invocationCallOrder[0]);
+
+  it('a new deploy cancels the queued one, then removes its job, and queues itself', async () => {
+    const { service, older, deploymentRepo } = setup();
+    await expect(service.createAdminDeployment('p1')).resolves.toMatchObject({ queued: false });
+    expect(older.status).toBe('CANCELLED');
+    expect(mockBullQueue.remove).toHaveBeenCalledWith('dep-1');
+    rowThenJob(deploymentRepo);
+    expect(mockBullQueue.add).toHaveBeenCalledWith('deploy', { deploymentId: 'dep-2', projectId: 'p1' }, { jobId: 'dep-2' });
+  });
+
+  it('a new deploy leaves one a worker has claimed building, with its job, and waits behind it', async () => {
+    const { service, older, deploymentRepo } = setup({ claimed: true });
+    await expect(service.createAdminDeployment('p1')).resolves.toMatchObject({ queued: true });
+    expect(older.status).toBe('BUILDING');
+    expect(mockBullQueue.remove).not.toHaveBeenCalled();
+    expect(deploymentRepo.update).not.toHaveBeenCalled();
+    expect(mockBullQueue.add).not.toHaveBeenCalled();
+  });
+
+  it('cancelling a queued deployment marks it cancelled, then removes its job', async () => {
+    const { service, deploymentRepo } = setup();
+    await expect(service.cancelDeployment('dep-1', 'u1')).resolves.toMatchObject({ id: 'dep-1', status: 'CANCELLED' });
+    expect(mockBullQueue.remove).toHaveBeenCalledWith('dep-1');
+    rowThenJob(deploymentRepo);
+  });
+
+  it('cancelling one a worker claimed after the read is refused, as for any deployment past QUEUED, and keeps its job', async () => {
+    const { service, older, deploymentRepo } = setup({ claimed: true });
+    await expect(service.cancelDeployment('dep-1', 'u1')).rejects.toMatchObject({
+      code: 'VALIDATION_ERROR',
+      statusCode: 400,
+      message: 'Only QUEUED deployments can be cancelled (current status: BUILDING)',
+    });
+    expect(older.status).toBe('BUILDING');
+    expect(mockBullQueue.remove).not.toHaveBeenCalled();
+    expect(deploymentRepo.update).not.toHaveBeenCalled();
+  });
+
+  it('a job removal that fails (Redis down) does not fail the cancel or the new deploy: the row is already cancelled', async () => {
+    const cancel = setup();
+    mockBullQueue.remove.mockRejectedValueOnce(new Error('connect ECONNREFUSED'));
+    await expect(cancel.service.cancelDeployment('dep-1', 'u1')).resolves.toMatchObject({ status: 'CANCELLED' });
+
+    const supersede = setup();
+    mockBullQueue.remove.mockRejectedValueOnce(new Error('connect ECONNREFUSED'));
+    await expect(supersede.service.createAdminDeployment('p1')).resolves.toMatchObject({ queued: false });
+    expect(supersede.older.status).toBe('CANCELLED');
+  });
+
+  it('the cancel only changes a row that is still QUEUED', async () => {
+    await expect(new DeploymentRepository().cancelIfQueued('dep-1')).resolves.toBe(false);
+    expect(mockUpdateMany).toHaveBeenCalledWith({ where: { id: 'dep-1', status: 'QUEUED' }, data: { status: 'CANCELLED', completedAt: expect.any(Date) } });
+  });
+});
+
+describe('queueing a deployment job', () => {
+  const job: DeploymentJob = { deploymentId: 'dep-1', projectId: 'p1' };
+
+  it.each(['completed', 'failed'])("first removes a %s job of an earlier attempt, whose id BullMQ would otherwise ignore the add for", async (state) => {
+    mockBullQueue.getJobState.mockResolvedValueOnce(state);
+    await deploymentQueueAdapter.add(job);
+    expect(mockBullQueue.remove).toHaveBeenCalledWith('dep-1');
+    expect(mockBullQueue.add).toHaveBeenCalledWith('deploy', job, { jobId: 'dep-1' });
+    expect(mockBullQueue.remove.mock.invocationCallOrder[0]).toBeLessThan(mockBullQueue.add.mock.invocationCallOrder[0]);
+  });
+
+  it.each(['waiting', 'active', 'unknown'])('leaves a %s job alone, so a second add for the same deployment stays a no-op', async (state) => {
+    mockBullQueue.getJobState.mockResolvedValueOnce(state);
+    await deploymentQueueAdapter.add(job);
+    expect(mockBullQueue.remove).not.toHaveBeenCalled();
+    expect(mockBullQueue.add).toHaveBeenCalledWith('deploy', job, { jobId: 'dep-1' });
+  });
+
+  it("removing a job a worker holds resolves: BullMQ's Queue.remove returns 0 for a locked job", async () => {
+    mockBullQueue.remove.mockResolvedValueOnce(0);
+    await expect(deploymentQueueAdapter.remove('dep-1')).resolves.toBeUndefined();
+    expect(mockBullQueue.remove).toHaveBeenCalledWith('dep-1');
+  });
+});

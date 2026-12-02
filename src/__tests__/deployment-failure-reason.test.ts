@@ -415,16 +415,18 @@ describe('each way a deployment fails records where and why', () => {
     expect(row.buildLog).toBe(row.failureReason);
   });
 
-  it('retrying clears the old reason', async () => {
+  it('retrying clears the old reason and queues the deployment again', async () => {
     const row = { id: 'dep-1', projectId: 'p1', status: 'FAILED', buildStep: 'BUILDING_IMAGE', failureReason: 'boom', project: { userId: 'u1' } };
     const repo = {
       findByIdWithProject: async () => row,
       update: jest.fn(async (_id: string, data: Record<string, unknown>) => Object.assign(row, data)),
       findBuildingDeployment: async () => null,
     };
-    const service = new DeploymentService(repo as never, { findStopState: async () => null } as never, { retryFailed: jest.fn() } as never, {} as never, {} as never, {} as never);
+    const queue = { add: jest.fn() };
+    const service = new DeploymentService(repo as never, { findStopState: async () => null } as never, queue as never, {} as never, {} as never, {} as never);
     await service.retryFailedDeployment('dep-1', 'u1');
     expect(row).toMatchObject({ status: 'QUEUED', buildStep: null, failureReason: null });
+    expect(queue.add).toHaveBeenCalledWith({ deploymentId: 'dep-1', projectId: 'p1' });
   });
 
   it.each(['DEPLOYED', 'BUILDING', 'CANCELLED'])('a run on a %s deployment does nothing: it is live, another run has it, or it was cancelled', async (status) => {

@@ -40,7 +40,7 @@ function makeService(rows: Row[]) {
       return row;
     }),
   };
-  const queue = { add: jest.fn(async () => 'job'), remove: jest.fn(), retryFailed: jest.fn() };
+  const queue = { add: jest.fn(async () => 'job'), remove: jest.fn() };
   const docker = {
     extractStaticFiles: jest.fn(async (_image: string, dest: string) => {
       await fs.promises.mkdir(dest, { recursive: true });
