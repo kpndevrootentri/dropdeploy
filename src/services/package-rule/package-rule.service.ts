@@ -5,6 +5,7 @@ import {
   normalizePackageName,
   NORMALIZED_BUILT_IN_PACKAGES as BUILT_IN,
   parsePackageList,
+  type PackageEcosystem,
 } from '@/lib/blocked-packages';
 import { getConfig } from '@/lib/config';
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/errors';
@@ -53,8 +54,10 @@ export class PackageRuleService {
     const rules = await this.repo.findAll();
     const existing = rules.find((r) => r.name === name);
     const { BLOCKED_PACKAGES, ALLOWED_PACKAGES } = this.cfg();
-    const blockedWith = (extra: Pick<PackageRule, 'name' | 'action'>[]): boolean =>
-      effectiveBlocklist({ blocked: BLOCKED_PACKAGES, allowed: ALLOWED_PACKAGES, rules: [...rules, ...extra] }).has(name);
+    const blockedWith = (extra: Pick<PackageRule, 'name' | 'action'>[], ecosystem?: PackageEcosystem): boolean =>
+      effectiveBlocklist({ blocked: BLOCKED_PACKAGES, allowed: ALLOWED_PACKAGES, rules: [...rules, ...extra] }, ecosystem).has(name);
+    // A built-in npm-only name (such as faker) can still be blocked for Python, and the other way round.
+    const blockedInBoth = blockedWith([], 'npm') && blockedWith([], 'pypi');
 
     // Left behind when a release dropped the name from the built-in list; it would exempt the name if it came back.
     if (existing?.action === 'ALLOW' && !BUILT_IN.has(name)) {
@@ -63,7 +66,7 @@ export class PackageRuleService {
     if (dto.action === 'BLOCK') {
       if (existing?.action === 'ALLOW') throw new ConflictError(`${name} is built in and an admin allowed it. Undo the allow instead.`);
       if (existing) throw new ConflictError(`${name} is already blocked.`);
-      if (blockedWith([])) throw new ConflictError(`${name} is already blocked ${BUILT_IN.has(name) ? 'by the built-in list' : 'on the server'}.`);
+      if (blockedInBoth) throw new ConflictError(`${name} is already blocked ${BUILT_IN.has(name) ? 'by the built-in list' : 'on the server'}.`);
       if (!blockedWith([{ name, action: 'BLOCK' }])) throw new ConflictError(`The server allows ${name} (ALLOWED_PACKAGES), which wins over this page.`);
     } else {
       if (existing?.action === 'BLOCK') throw new ConflictError(`${name} was added by an admin. Remove it instead.`);
