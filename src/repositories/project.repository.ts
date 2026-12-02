@@ -10,6 +10,12 @@ export type ProjectWithOwner = Project & {
   deployments: { id: string; status: string; createdAt: Date; containerPort: number | null; buildStep: string | null; failureReason: string | null }[];
 };
 
+const withOwner = {
+  user: { select: { id: true, email: true, role: true, suspendedAt: true } },
+  cohort: { select: { name: true } },
+  deployments: { orderBy: { createdAt: 'desc' }, take: 1, select: { id: true, status: true, createdAt: true, containerPort: true, buildStep: true, failureReason: true } },
+} satisfies Prisma.ProjectInclude;
+
 export interface IProjectRepository {
   findById(id: string): Promise<Project | null>;
   findByIdWithDeployments(id: string): Promise<Project | null>;
@@ -19,6 +25,10 @@ export interface IProjectRepository {
   findExistingSlugs(slugs: string[]): Promise<string[]>;
   /** Newest first; only the projects in `cohortId` when it is given. */
   findAll(opts?: { cohortId?: string }): Promise<ProjectWithOwner[]>;
+  /** One page of findAll's rows, newest first. q matches name, slug or owner email; ids, when given, keeps only those projects. */
+  findPage(opts: { skip: number; take: number; q: string; ids?: string[] }): Promise<{ rows: ProjectWithOwner[]; total: number }>;
+  /** Ids of the projects whose latest deployment failed, platform-wide; an older failure since redeployed does not count. */
+  findFailedIds(): Promise<string[]>;
   /**
    * Creates the project unless its owner already has `quota` projects; returns
    * null when the quota is full. The count and the insert are atomic per user.
@@ -79,13 +89,40 @@ export class ProjectRepository implements IProjectRepository {
   async findAll({ cohortId }: { cohortId?: string } = {}): Promise<ProjectWithOwner[]> {
     return prisma.project.findMany({
       where: cohortId ? { cohortId } : undefined,
-      include: {
-        user: { select: { id: true, email: true, role: true, suspendedAt: true } },
-        cohort: { select: { name: true } },
-        deployments: { orderBy: { createdAt: 'desc' }, take: 1, select: { id: true, status: true, createdAt: true, containerPort: true, buildStep: true, failureReason: true } },
-      },
+      include: withOwner,
       orderBy: { createdAt: 'desc' },
     });
+  }
+
+  async findPage({ skip, take, q, ids }: { skip: number; take: number; q: string; ids?: string[] }): Promise<{ rows: ProjectWithOwner[]; total: number }> {
+    const where: Prisma.ProjectWhereInput = {
+      ...(q && {
+        OR: [
+          { name: { contains: q, mode: 'insensitive' } },
+          { slug: { contains: q, mode: 'insensitive' } },
+          { user: { email: { contains: q, mode: 'insensitive' } } },
+        ],
+      }),
+      // ponytail: an IN-list of ids, fine for thousands of projects; switch to a SQL subquery if it reaches tens of thousands.
+      ...(ids && { id: { in: ids } }),
+    };
+    const [rows, total] = await Promise.all([
+      // id breaks createdAt ties, so a row never shows on two pages or none.
+      prisma.project.findMany({ where, include: withOwner, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip, take }),
+      prisma.project.count({ where }),
+    ]);
+    return { rows, total };
+  }
+
+  async findFailedIds(): Promise<string[]> {
+    // One (project_id, created_at) index probe per project, rather than reading every deployment.
+    const rows = await prisma.$queryRaw<{ id: string }[]>`
+      SELECT p.id FROM projects p
+      CROSS JOIN LATERAL (
+        SELECT d.status FROM deployments d WHERE d.project_id = p.id ORDER BY d.created_at DESC LIMIT 1
+      ) latest
+      WHERE latest.status = 'FAILED'`;
+    return rows.map((r) => r.id);
   }
 
   async create(userId: string, data: CreateProjectDto & { cohortId?: string | null }, quota: number): Promise<Project | null> {

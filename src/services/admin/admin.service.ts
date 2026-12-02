@@ -432,6 +432,17 @@ export class AdminService {
     return this.projectRepo.findAll(opts);
   }
 
+  /** One page of projects, and the platform-wide failed count for the Failed filter's label. */
+  async listProjectsPage(
+    query: Pick<PageQuery, 'skip' | 'take' | 'q'> & { failedOnly: boolean },
+  ): Promise<{ rows: ProjectWithOwner[]; total: number; failedCount: number }> {
+    const { failedOnly, ...page } = query;
+    // One read of the failed ids feeds both the filter and the count, so they always agree.
+    const failedIds = await this.projectRepo.findFailedIds();
+    const { rows, total } = await this.projectRepo.findPage({ ...page, ids: failedOnly ? failedIds : undefined });
+    return { rows, total, failedCount: failedIds.length };
+  }
+
   async transferOwnership(projectId: string, newOwnerId: string, actorId: string): Promise<Project> {
     const project = await this.projectRepo.findById(projectId);
     if (!project) throw new NotFoundError('Project');

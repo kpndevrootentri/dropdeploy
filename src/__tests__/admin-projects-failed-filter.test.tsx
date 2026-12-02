@@ -17,6 +17,7 @@ jest.mock('next/navigation', () => {
   return {
     useSearchParams: () => new URLSearchParams(useSyncExternalStore(subscribe, () => mockQuery)),
     useRouter: () => ({ replace: mockNavigate }),
+    usePathname: () => '/dashboard/admin/projects',
   };
 });
 jest.mock('sonner', () => ({ toast: { error: jest.fn(), success: jest.fn() } }));
@@ -32,30 +33,51 @@ const project = (id: string, name: string, status: string) => ({
   }],
 });
 
+let rows: ReturnType<typeof project>[];
+// The total the fake endpoint reports, so a test can pretend more pages exist.
+let total: number | undefined;
 let bulkBody: unknown;
+const fetchMock = jest.fn();
+const listUrls = (): string[] => fetchMock.mock.calls.map(([url]) => url as string).filter((u) => u.startsWith('/api/admin/projects?'));
 
 beforeEach(() => {
   // Opened from the System tab's "Review failed deploys" link.
   mockQuery = 'status=failed';
+  rows = [project('p-failed', 'broken-site', 'FAILED'), project('p-live', 'ok-site', 'DEPLOYED')];
+  total = undefined;
   bulkBody = undefined;
   jest.spyOn(window, 'confirm').mockReturnValue(true);
-  global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
+  fetchMock.mockReset();
+  // A fake server: it filters and searches, and counts failed projects across the whole platform.
+  fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
     if (url === '/api/admin/projects/bulk/redeploy') {
       bulkBody = JSON.parse(String(init?.body));
       return { ok: true, json: async () => ({ success: true, data: [{ id: 'p-failed', ok: true }] }) };
     }
+    const sp = new URL(url, 'http://localhost').searchParams;
+    const items = rows.filter((p) =>
+      (sp.get('status') !== 'failed' || p.deployments[0].status === 'FAILED') && p.name.includes(sp.get('q') ?? ''));
+    const page = Number(sp.get('page'));
+    const pageSize = Number(sp.get('pageSize'));
+    const count = total ?? items.length;
     return {
       ok: true,
-      json: async () => ({ success: true, data: [project('p-failed', 'broken-site', 'FAILED'), project('p-live', 'ok-site', 'DEPLOYED')] }),
+      json: async () => ({
+        success: true,
+        data: { items, total: count, page, pageSize, pageCount: Math.max(1, Math.ceil(count / pageSize)), meta: { failedCount: 1 } },
+      }),
     };
-  }) as unknown as typeof fetch;
+  });
+  global.fetch = fetchMock as unknown as typeof fetch;
 });
+afterEach(() => jest.useRealTimers());
 
-it('opens filtered to projects whose latest deploy failed', async () => {
+it('opens filtered to projects whose latest deploy failed, filtered on the server', async () => {
   render(<AdminProjectsPage />);
   expect(await screen.findByText('broken-site')).toBeTruthy();
   expect(screen.queryByText('ok-site')).toBeNull();
   expect(screen.getByRole('button', { name: 'Failed (1)' }).getAttribute('aria-pressed')).toBe('true');
+  expect(listUrls()).toEqual(['/api/admin/projects?page=1&pageSize=25&q=&status=failed']);
 });
 
 it('keeps the filter and the URL in step', async () => {
@@ -64,26 +86,72 @@ it('keeps the filter and the URL in step', async () => {
 
   // The admin "Projects" tab links to the bare URL: the filter turns off.
   act(() => mockNavigate('/dashboard/admin/projects'));
-  expect(screen.getByText('ok-site')).toBeTruthy();
+  expect(await screen.findByText('ok-site')).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Failed (1)' }).getAttribute('aria-pressed')).toBe('false');
 
-  // The toggle writes the URL, so a reload or a copied link shows the same view.
+  // The toggle writes the URL, so a reload or a copied link shows the same view; it goes back to page 1.
+  act(() => mockNavigate('/dashboard/admin/projects?page=2&q=site'));
   fireEvent.click(screen.getByRole('button', { name: 'Failed (1)' }));
-  expect(mockQuery).toBe('status=failed');
-  expect(screen.queryByText('ok-site')).toBeNull();
+  expect(mockQuery).toBe('q=site&status=failed');
+  await waitFor(() => expect(screen.queryByText('ok-site')).toBeNull());
 });
 
-it('never sends a bulk action to a ticked row the filter hides', async () => {
+it('clears the ticks when the filter changes, so a bulk action never reaches a row no longer shown', async () => {
+  mockQuery = '';
   render(<AdminProjectsPage />);
-  await screen.findByText('broken-site');
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'Select ok-site' }));
+  expect(screen.getByText('1 selected')).toBeTruthy();
 
-  // Tick the live project with the filter off, then filter it out of view.
   fireEvent.click(screen.getByRole('button', { name: 'Failed (1)' }));
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Select ok-site' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Failed (1)' }));
+  await waitFor(() => expect(screen.queryByText('ok-site')).toBeNull());
+  expect(screen.queryByText('1 selected')).toBeNull();
   fireEvent.click(screen.getByRole('checkbox', { name: 'Select broken-site' }));
 
   const bar = screen.getByText('1 selected').parentElement!;
   fireEvent.click(within(bar).getByRole('button', { name: 'Redeploy' }));
   await waitFor(() => expect(bulkBody).toEqual({ projectIds: ['p-failed'] }));
+});
+
+it('searches and pages on the server, and select-all covers only the page shown', async () => {
+  mockQuery = '';
+  total = 30;
+  render(<AdminProjectsPage />);
+  await screen.findByText('ok-site');
+  expect(screen.getByText('Showing 1-25 of 30')).toBeTruthy();
+
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Select all' }));
+  expect(screen.getByText('2 selected')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+  expect(mockQuery).toBe('page=2');
+  await waitFor(() => expect(listUrls().at(-1)).toBe('/api/admin/projects?page=2&pageSize=25&q='));
+  expect(screen.queryByText('2 selected')).toBeNull();
+
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Search projects' }), { target: { value: 'nothing-here' } });
+  await waitFor(() => expect(listUrls().at(-1)).toBe('/api/admin/projects?page=1&pageSize=25&q=nothing-here'));
+  total = undefined;
+  expect(await screen.findByText('No projects match your search.')).toBeTruthy();
+});
+
+it('polls only the current page while one of its projects is building', async () => {
+  jest.useFakeTimers();
+  mockQuery = 'page=2';
+  total = 30;
+  rows = [project('p-build', 'busy-site', 'BUILDING')];
+  render(<AdminProjectsPage />);
+  await screen.findByText('busy-site');
+  const before = listUrls().length;
+
+  await act(async () => { jest.advanceTimersByTime(3000); });
+  expect(listUrls().length).toBe(before + 1);
+  expect(listUrls().at(-1)).toBe('/api/admin/projects?page=2&pageSize=25&q=');
+});
+
+it('says why the list is empty: the Failed filter, or no projects at all', async () => {
+  rows = [project('p-live', 'ok-site', 'DEPLOYED')];
+  render(<AdminProjectsPage />);
+  expect(await screen.findByText('No project has a failed latest deploy.')).toBeTruthy();
+
+  rows = [];
+  act(() => mockNavigate('/dashboard/admin/projects'));
+  expect(await screen.findByText('No projects found.')).toBeTruthy();
 });
