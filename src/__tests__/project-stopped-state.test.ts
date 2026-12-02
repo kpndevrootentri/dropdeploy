@@ -7,7 +7,10 @@ jest.mock('@/lib/prisma', () => ({
       updateMany: jest.fn((args: unknown) => ({ deploymentUpdateMany: args })),
       update: jest.fn((args: unknown) => ({ deploymentUpdate: args })),
     },
-    project: { updateMany: jest.fn((args: unknown) => ({ projectUpdateMany: args })) },
+    project: {
+      updateMany: jest.fn((args: unknown) => ({ projectUpdateMany: args })),
+      findUnique: jest.fn((args: unknown) => ({ projectFindUnique: args })),
+    },
   },
 }));
 
@@ -117,9 +120,12 @@ describe('Project.stoppedAt', () => {
     expect(ops).toContainEqual({
       projectUpdateMany: { where: { id: 'p1', stoppedAt: { lt: createdAt }, user: { suspendedAt: null } }, data: { stoppedAt: null } },
     });
-    expect(ops).toContainEqual({
+    const clearDown = ops.findIndex((op) => JSON.stringify(op) === JSON.stringify({
       projectUpdateMany: { where: { id: 'p1', unhealthySince: { not: null } }, data: { unhealthySince: null, healthReason: null } },
-    });
+    }));
+    expect(clearDown).toBeGreaterThan(-1);
+    // The incident is read just before it is cleared, so the deploy can report the site back up.
+    expect(ops[clearDown - 1]).toEqual({ projectFindUnique: { where: { id: 'p1' }, select: { unhealthySince: true, healthAlertedAt: true } } });
   });
 });
 

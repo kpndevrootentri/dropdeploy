@@ -8,7 +8,7 @@ const TITLE = 'How do I get Slack, Discord or webhook notifications for deployme
 export const metadata: Metadata = {
   title: 'Deployment notifications — Entrify Docs',
   description:
-    'Add a Slack or Discord webhook, or any HTTPS URL, in a project\'s Settings to hear when a deployment succeeds or fails. Requests are signed with HMAC-SHA256.',
+    'Add a Slack or Discord webhook, or any HTTPS URL, in a project\'s Settings to hear when a deployment succeeds or fails, or when the site goes down and comes back up. Requests are signed with HMAC-SHA256.',
   alternates: { canonical: PATH },
 };
 
@@ -19,7 +19,7 @@ const STEPS: DocStep[] = [
   },
   {
     name: 'Add it to the project',
-    text: 'Open the project, then Settings > Notifications. Paste the URL, choose Deploy succeeded, Deploy failed or both, and click Add notification.',
+    text: 'Open the project, then Settings > Notifications. Paste the URL, choose the events (Deploy succeeded and Deploy failed are ticked; tick Site down and Site back up to hear about outages), and click Add notification.',
   },
   {
     name: 'Copy the signing secret',
@@ -45,6 +45,17 @@ const PAYLOAD = `{
   }
 }`;
 
+const SITE_PAYLOAD = `{
+  "event": "site.down",
+  "createdAt": "2026-11-27T10:03:00.000Z",
+  "project": { "id": "clx…", "name": "My App", "slug": "my-app", "url": "https://my-app.entrify.site" },
+  "site": {
+    "downSince": "2026-11-27T10:00:00.000Z",
+    "reason": "The app keeps crashing and Docker is restarting it.",
+    "dashboardUrl": "https://entrify.site/projects/clx…"
+  }
+}`;
+
 const VERIFY = `import { createHmac, timingSafeEqual } from 'node:crypto';
 
 // rawBody: the request body exactly as received, before JSON.parse.
@@ -64,7 +75,8 @@ export default function NotificationsPage(): React.ReactElement {
       <DocsHeader eyebrow="Getting Started" title={TITLE}>
         <p>
           Open your project, go to <em>Settings &gt; Notifications</em> and paste a Slack or Discord webhook URL, or any
-          HTTPS URL. Entrify posts to it when a deployment succeeds or fails. A project can have up to 3.
+          HTTPS URL. Entrify posts to it when a deployment succeeds or fails, and, if you choose, when the site goes
+          down or comes back up. A project can have up to 3.
         </p>
       </DocsHeader>
 
@@ -72,11 +84,29 @@ export default function NotificationsPage(): React.ReactElement {
 
       <QA question="What does Entrify send?">
         <p>
-          Slack and Discord get a one-line message. Any other URL gets a JSON <Code>POST</Code>. The event is{' '}
-          <Code>deployment.succeeded</Code>, <Code>deployment.failed</Code> or <Code>ping</Code> (sent once, when you add
-          the URL). A ping has no <Code>deployment</Code>. Build logs are never sent.
+          Slack and Discord get a short message. Any other URL gets a JSON <Code>POST</Code>. The event is{' '}
+          <Code>deployment.succeeded</Code>, <Code>deployment.failed</Code>, <Code>site.down</Code>,{' '}
+          <Code>site.recovered</Code> or <Code>ping</Code> (sent once, when you add the URL). A ping has no{' '}
+          <Code>deployment</Code>. Build logs are never sent.
         </p>
         <Pre>{PAYLOAD}</Pre>
+        <p>
+          The site events carry a <Code>site</Code> object instead of <Code>deployment</Code>. In{' '}
+          <Code>site.recovered</Code> it has <Code>downSince</Code>, <Code>downForSeconds</Code> and{' '}
+          <Code>dashboardUrl</Code>.
+        </p>
+        <Pre>{SITE_PAYLOAD}</Pre>
+      </QA>
+
+      <QA question="When does Entrify send site.down and site.recovered?">
+        <p>
+          Entrify checks every site that runs in a container once a minute. Uploaded sites and sites with Static
+          hosting on are served straight from files and are not checked, so they never send these events.{' '}
+          <Code>site.down</Code> is sent when the site has not answered for about 3 minutes, at most once a day per
+          site; the owner also gets an email. <Code>site.recovered</Code> is sent when it answers again, or when a redeploy or rollback brings it back (alongside{' '}
+          <Code>deployment.succeeded</Code>), and only after a <Code>site.down</Code>. Neither is sent when many sites
+          go down at once, since that points to a problem with Entrify rather than your app.
+        </p>
       </QA>
 
       <QA question="Which headers come with each request?">

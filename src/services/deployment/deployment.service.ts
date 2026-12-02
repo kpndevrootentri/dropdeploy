@@ -23,7 +23,7 @@ import { NotFoundError, ConflictError, ValidationError } from '@/lib/errors';
 import { parseSafeRepoUrl } from '@/lib/git-url';
 import { BUILD_LOGS_KEPT, buildLogCutoff } from '@/lib/build-log-retention';
 import { repoOverLimit } from './repo-size';
-import type { Deployment } from '@prisma/client';
+import type { Deployment, Project } from '@prisma/client';
 
 const log = createLogger('deployment-service');
 
@@ -40,7 +40,7 @@ export class DeploymentService {
     private readonly docker: DockerService,
     private readonly git: IGitService,
     private readonly envVar: EnvironmentVariableService,
-    private readonly notifications: Pick<NotificationService, 'deploymentFinished'> = notificationService,
+    private readonly notifications: Pick<NotificationService, 'deploymentFinished' | 'siteRecovered'> = notificationService,
   ) { }
 
   /**
@@ -547,7 +547,7 @@ export class DeploymentService {
         addMarker('Extracting static files...');
         await this.publishStaticFiles(imageName, project.slug, deploymentId);
 
-        await this.deploymentRepo.activate({
+        await this.goLive(project, {
           deploymentId,
           projectId: project.id,
           subdomain: project.slug,
@@ -601,7 +601,7 @@ export class DeploymentService {
 
         // Traffic moves here, atomically: the proxy reads the live port from
         // this row on every request.
-        await this.deploymentRepo.activate({
+        await this.goLive(project, {
           deploymentId,
           projectId: project.id,
           subdomain: project.slug,
@@ -687,6 +687,13 @@ export class DeploymentService {
   /** Clears build logs older than BUILD_LOG_RETENTION_DAYS (see the repository for what is always kept). */
   async clearOldBuildLogs(): Promise<number> {
     return this.deploymentRepo.clearOldBuildLogs(buildLogCutoff(), BUILD_LOGS_KEPT);
+  }
+
+  /** Every deployment goes live here: activate() clears Down, so a site back up after a redeploy is reported here too. */
+  private async goLive(project: Project, args: Parameters<IDeploymentRepository['activate']>[0]): Promise<void> {
+    const { endedIncident } = await this.deploymentRepo.activate(args);
+    // Not awaited, and it never rejects: the hooks cannot slow or fail the deploy.
+    if (endedIncident) void this.notifications.siteRecovered(project, endedIncident);
   }
 
   /**

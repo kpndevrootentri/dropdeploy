@@ -26,12 +26,15 @@ const mockPrisma = {
     findMany: jest.fn(async () => []),
     update: jest.fn(async (args: { data: Record<string, unknown> }) => args.data),
   },
-  project: { findMany: jest.fn(async () => []), updateMany: jest.fn(async () => ({ count: 0 })) },
+  project: { findMany: jest.fn(async () => []), updateMany: jest.fn(async () => ({ count: 0 })), findUnique: jest.fn(async (): Promise<object | null> => null) },
 };
 jest.mock('@/lib/prisma', () => ({ prisma: mockPrisma }));
 // Deployment notifications are covered by notification-service.test.ts.
 const mockFinished = jest.fn<Promise<void>, [string]>(async () => undefined);
-jest.mock('@/services/notification', () => ({ notificationService: { deploymentFinished: (id: string) => mockFinished(id) } }));
+const mockRecovered = jest.fn<Promise<void>, [object, object]>(async () => undefined);
+jest.mock('@/services/notification', () => ({
+  notificationService: { deploymentFinished: (id: string) => mockFinished(id), siteRecovered: (p: object, i: object) => mockRecovered(p, i) },
+}));
 
 // Required, not imported: the env above must be set before the services read their config.
 /* eslint-disable @typescript-eslint/no-require-imports */
@@ -395,6 +398,48 @@ describe('each way a deployment fails records where and why', () => {
     await expect(service.buildAndDeploy('dep-1')).resolves.toMatchObject({ servingMethod: 'STATIC_FILES' });
     expect(mockFinished).toHaveBeenCalledWith('dep-1');
     expect(mockFinished.mock.invocationCallOrder[0]).toBeGreaterThan(deploymentRepo.activate.mock.invocationCallOrder[0]);
+  });
+
+  it('a deployment going live that ends a Down incident tells the hooks, from both the container and the static path', async () => {
+    const incident = { unhealthySince: new Date('2026-11-30T09:00:00Z'), healthAlertedAt: new Date('2026-11-30T09:02:00Z') };
+    const container = setup();
+    container.deploymentRepo.activate.mockResolvedValueOnce({ deployment: container.row, endedIncident: incident } as never);
+    mockRecovered.mockReset().mockReturnValueOnce(new Promise(() => {})); // a queue that never answers cannot hold up the deploy
+    await expect(container.service.buildAndDeploy('dep-1')).resolves.toMatchObject({ servingMethod: 'CONTAINER' });
+    expect(mockRecovered.mock.calls).toEqual([[expect.objectContaining({ id: 'p1', slug: 'shop' }), incident]]);
+
+    const staticSite = setup({ project: { type: 'REACT', useStaticHosting: true } });
+    staticSite.docker.extractStaticFiles.mockImplementationOnce((async (_image: string, dir: string) => { fs.mkdirSync(dir); }) as never);
+    staticSite.deploymentRepo.activate.mockResolvedValueOnce({ deployment: staticSite.row, endedIncident: incident } as never);
+    mockRecovered.mockClear();
+    await expect(staticSite.service.buildAndDeploy('dep-1')).resolves.toMatchObject({ servingMethod: 'STATIC_FILES' });
+    expect(mockRecovered).toHaveBeenCalledTimes(1);
+
+    const healthy = setup();
+    healthy.deploymentRepo.activate.mockResolvedValueOnce({ deployment: healthy.row, endedIncident: null } as never);
+    mockRecovered.mockClear();
+    await healthy.service.buildAndDeploy('dep-1');
+    expect(mockRecovered).not.toHaveBeenCalled();
+  });
+
+  it('activate() returns the Down incident it cleared, read in its own transaction', async () => {
+    const incident = { unhealthySince: new Date('2026-11-30T09:00:00Z'), healthAlertedAt: null };
+    const args = { deploymentId: 'dep-1', projectId: 'p1', subdomain: 'shop', data: {}, deploymentCreatedAt: new Date() };
+    // The two project.updateMany calls are the stop clear, then the Down clear.
+    const downClear = (count: number) => mockPrisma.project.updateMany.mockResolvedValueOnce({ count: 0 }).mockResolvedValueOnce({ count });
+
+    mockPrisma.project.findUnique.mockResolvedValueOnce(incident);
+    downClear(1);
+    await expect(new DeploymentRepository().activate(args)).resolves.toMatchObject({ endedIncident: incident });
+    expect(mockPrisma.project.findUnique).toHaveBeenCalledWith({ where: { id: 'p1' }, select: { unhealthySince: true, healthAlertedAt: true } });
+
+    // A health sweep cleared it between the read and the clear: the sweep reports it, not the deploy.
+    mockPrisma.project.findUnique.mockResolvedValueOnce(incident);
+    downClear(0);
+    await expect(new DeploymentRepository().activate(args)).resolves.toMatchObject({ endedIncident: null });
+
+    mockPrisma.project.findUnique.mockResolvedValueOnce({ unhealthySince: null, healthAlertedAt: incident.unhealthySince });
+    await expect(new DeploymentRepository().activate(args)).resolves.toMatchObject({ endedIncident: null });
   });
 
   it('an upload that cannot be extracted', async () => {

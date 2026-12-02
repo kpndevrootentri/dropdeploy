@@ -13,6 +13,7 @@ import {
 import { projectRepository, type IProjectRepository } from '@/repositories/project.repository';
 import { answersHttp, dockerService, liveContainerName, type DockerService } from '@/services/docker/docker.service';
 import { emailService, type EmailService } from '@/services/email';
+import { notificationService, type NotificationService } from '@/services/notification';
 import { getConfig } from '@/lib/config';
 import { SES_SEND_GAP_MS, appUrl } from '@/lib/email';
 import { createLogger } from '@/lib/logger';
@@ -41,11 +42,12 @@ export class ContainerHealthService {
 
   constructor(
     private readonly deployments: Pick<IDeploymentRepository, 'findLiveContainers'>,
-    private readonly projects: Pick<IProjectRepository, 'setHealth'>,
+    private readonly projects: Pick<IProjectRepository, 'setHealth' | 'clearHealth'>,
     private readonly docker: Pick<DockerService, 'getContainerInfo'>,
     private readonly probe: (port: number, timeoutMs: number) => Promise<boolean> = answersHttp,
     private readonly email: Pick<EmailService, 'send'> = emailService,
     private readonly now: () => Date = () => new Date(),
+    private readonly notifications: Pick<NotificationService, 'siteHealthChanged' | 'siteRecovered'> = notificationService,
   ) {}
 
   /** One pass over every live container. A call while one is running returns at once. */
@@ -75,14 +77,18 @@ export class ContainerHealthService {
     const now = this.now();
 
     for (const { project } of live) {
-      if (project.stoppedAt && project.unhealthySince) await this.clear(project);
+      if (project.stoppedAt && project.unhealthySince) await this.clear(project, project.unhealthySince);
     }
 
     const failures = new Map<string, { count: number; since: Date }>();
-    const newlyDown: WatchedProject[] = [];
+    const newlyDown: (WatchedProject & { unhealthySince: Date })[] = [];
     for (const { project, port, reason } of checked) {
       if (reason === null) {
-        if (project.unhealthySince) await this.clear(project);
+        const since = project.unhealthySince;
+        // Not when a deploy that went live during this sweep already ended the incident, and reported it.
+        if (since && (await this.clear(project, since))) {
+          void this.notifications.siteRecovered(project, { unhealthySince: since, healthAlertedAt: project.healthAlertedAt }, now);
+        }
         continue;
       }
       const key = `${project.id}:${port}`;
@@ -113,7 +119,13 @@ export class ContainerHealthService {
         updatedAt: project.updatedAt,
       });
       log.warn('Site is down', { slug: project.slug, reason: project.healthReason });
-      if (alert) toAlert.push(project);
+      if (!alert) continue;
+      toAlert.push(project);
+      // Not awaited: a slow queue must not hold up the sweep or the emails.
+      void this.notifications.siteHealthChanged(project, 'site.down', {
+        downSince: project.unhealthySince,
+        reason: project.healthReason,
+      });
     }
     for (const [i, project] of toAlert.entries()) {
       if (i > 0) await sleep(SES_SEND_GAP_MS);
@@ -134,13 +146,14 @@ export class ContainerHealthService {
       : `The app is running but did not answer within ${PROBE_TIMEOUT_MS / 1000} s.`;
   }
 
-  // Outbound webhooks will emit site.recovered here.
-  private async clear(project: WatchedProject): Promise<void> {
-    await this.projects.setHealth(project.id, { unhealthySince: null, healthReason: null, updatedAt: project.updatedAt });
-    log.info('Site is answering again', { slug: project.slug });
+  /** Ends the incident that began at `since`, unless something else ended it first; returns whether this did. */
+  private async clear(project: WatchedProject, since: Date): Promise<boolean> {
+    const cleared = await this.projects.clearHealth(project.id, since, project.updatedAt);
+    if (cleared) log.info('Site is answering again', { slug: project.slug });
+    return cleared;
   }
 
-  /** Tells the owner, once per incident. Outbound webhooks will emit site.down here. */
+  /** Tells the owner, once per incident. */
   private async notifyDown(project: WatchedProject): Promise<void> {
     const host = `${project.slug}.${getConfig().BASE_DOMAIN}`;
     const dashboard = appUrl(`/projects/${project.id}`);

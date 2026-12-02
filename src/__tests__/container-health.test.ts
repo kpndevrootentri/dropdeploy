@@ -1,4 +1,6 @@
-jest.mock('@/lib/prisma', () => ({ prisma: { deployment: { findMany: jest.fn(async () => []) } } }));
+jest.mock('@/lib/prisma', () => ({
+  prisma: { deployment: { findMany: jest.fn(async () => []) }, project: { updateMany: jest.fn(async () => ({ count: 0 })) } },
+}));
 const mockLogError = jest.fn();
 jest.mock('@/lib/logger', () => ({
   createLogger: () => ({ info: jest.fn(), warn: jest.fn(), debug: jest.fn(), error: (...args: unknown[]) => mockLogError(...args) }),
@@ -8,13 +10,16 @@ process.env.NEXT_PUBLIC_APP_URL = 'https://dash.test/';
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { ContainerHealthService } = require('@/services/health/container-health.service');
+const { NotificationService } = require('@/services/notification');
 const { DeploymentRepository } = require('@/repositories/deployment.repository');
+const { ProjectRepository } = require('@/repositories/project.repository');
 const { answersHttp } = require('@/services/docker/docker.service');
 const { prisma } = require('@/lib/prisma');
 /* eslint-enable @typescript-eslint/no-require-imports */
 import * as http from 'http';
 import type { AddressInfo } from 'net';
 import type { OutgoingEmail } from '@/services/email';
+import type { NotificationJob } from '@/lib/queue';
 
 const T0 = new Date('2026-11-27T10:00:00Z');
 const UPDATED = new Date('2026-11-01T00:00:00Z');
@@ -28,7 +33,7 @@ function row(id = 'p1', over: Record<string, unknown> = {}): HealthRow {
   return {
     containerPort: 4001,
     project: {
-      id, slug: `site-${id}`, stoppedAt: null, unhealthySince: null, healthReason: null, healthAlertedAt: null,
+      id, name: `Site ${id}`, slug: `site-${id}`, stoppedAt: null, unhealthySince: null, healthReason: null, healthAlertedAt: null,
       updatedAt: UPDATED, user: { email: `${id}@entri.me`, suspendedAt: null }, ...over,
     },
   };
@@ -39,20 +44,34 @@ function setup(rows: HealthRow[], { info = RUNNING as object | null, answers = t
   let clock = T0;
   const projects = {
     setHealth: jest.fn(async (id: string, data: object) => { Object.assign(rows.find((r) => r.project.id === id)!.project, data); }),
+    // As the real one: clears only the incident that began at `since`.
+    clearHealth: jest.fn(async (id: string, since: Date) => {
+      const project = rows.find((r) => r.project.id === id)!.project;
+      if ((project.unhealthySince as Date | null)?.getTime() !== since.getTime()) return false;
+      Object.assign(project, { unhealthySince: null, healthReason: null });
+      return true;
+    }),
   };
-  const deployments = { findLiveContainers: jest.fn(async () => rows) };
+  // A copy, as from the database: a write made during a sweep does not show in what it already read.
+  const deployments = { findLiveContainers: jest.fn(async () => structuredClone(rows)) };
   const docker = { getContainerInfo: jest.fn<Promise<object | null>, [string]>(async () => info) };
   const probe = jest.fn(async () => answers);
   const email = { send: jest.fn<Promise<boolean>, [OutgoingEmail]>(async () => true) };
-  const service = new ContainerHealthService(deployments, projects, docker, probe, email, () => clock);
+  // The real notification rules, with one hook that wants both site events and a fake queue.
+  const queue = { add: jest.fn<Promise<void>, [NotificationJob]>(async () => undefined) };
+  const hooks = { listByProject: jest.fn(async () => [{ id: 'h1', events: ['site.down', 'site.recovered'] }]) };
+  const notifications = new NotificationService(hooks, {}, {}, {}, queue);
+  const service = new ContainerHealthService(deployments, projects, docker, probe, email, () => clock, notifications);
   const sweeps = async (n: number) => {
     for (let i = 0; i < n; i++) {
       await service.sweep();
+      await new Promise((resolve) => setImmediate(resolve)); // the hook sends are not awaited by the sweep
       clock = new Date(clock.getTime() + MIN);
     }
   };
   const advance = (ms: number) => { clock = new Date(clock.getTime() + ms); };
-  return { service, projects, deployments, docker, probe, email, sweeps, advance };
+  const sent = () => queue.add.mock.calls.map(([job]) => job.event);
+  return { service, projects, deployments, docker, probe, email, queue, sent, sweeps, advance };
 }
 
 beforeEach(() => mockLogError.mockClear());
@@ -90,7 +109,7 @@ describe('ContainerHealthService.sweep', () => {
     probe.mockResolvedValue(true);
     await sweeps(1);
     expect(rows[0].project).toMatchObject({ unhealthySince: null, healthReason: null });
-    expect(projects.setHealth).toHaveBeenLastCalledWith('p1', { unhealthySince: null, healthReason: null, updatedAt: UPDATED });
+    expect(projects.clearHealth).toHaveBeenLastCalledWith('p1', T0, UPDATED);
 
     probe.mockResolvedValue(false);
     await sweeps(3);
@@ -105,14 +124,68 @@ describe('ContainerHealthService.sweep', () => {
     expect(email.send).toHaveBeenCalledTimes(2);
   });
 
-  it('never checks a site an admin stopped, and clears its old Down', async () => {
-    const rows = [row('p1', { stoppedAt: T0, unhealthySince: T0, healthReason: NO_ANSWER })];
-    const { projects, docker, probe, email, sweeps } = setup(rows, { answers: false });
+  it('sends site.down to hooks once per incident and site.recovered when it answers, only for an alerted incident', async () => {
+    const rows = [row()];
+    const { email, queue, sent, probe, sweeps } = setup(rows, { answers: false });
+    // A queue that never answers must hold up neither the sweep nor the email.
+    queue.add.mockReturnValue(new Promise(() => {}));
+    await sweeps(5);
+    expect(email.send).toHaveBeenCalledTimes(1);
+    expect(sent()).toEqual(['site.down']);
+    expect(queue.add.mock.calls[0][0].payload).toMatchObject({
+      project: { id: 'p1', name: 'Site p1', slug: 'site-p1' }, site: { downSince: T0, reason: NO_ANSWER },
+    });
+
+    probe.mockResolvedValue(true);
+    await sweeps(2);
+    expect(sent()).toEqual(['site.down', 'site.recovered']);
+    expect(queue.add.mock.calls[1][0].payload).toMatchObject({ site: { downSince: T0, downForSeconds: 5 * 60 } });
+
+    // A second incident inside the email's 24 h cooldown is not alerted, so neither event goes out.
+    probe.mockResolvedValue(false);
+    await sweeps(3);
+    probe.mockResolvedValue(true);
+    await sweeps(1);
+    expect(rows[0].project.unhealthySince).toBeNull();
+    expect(sent()).toEqual(['site.down', 'site.recovered']);
+  });
+
+  it('sends no site.recovered of its own after a redeploy has ended the incident', async () => {
+    const rows = [row()];
+    const { probe, sent, sweeps } = setup(rows, { answers: false });
+    await sweeps(3);
+    expect(sent()).toEqual(['site.down']);
+    // activate() cleared Down, and the deploy sent site.recovered itself.
+    Object.assign(rows[0].project, { unhealthySince: null, healthReason: null });
+    probe.mockResolvedValue(true);
+    await sweeps(2);
+    expect(sent()).toEqual(['site.down']);
+  });
+
+  it('sends no second site.recovered when a deploy went live during the sweep and already ended the incident', async () => {
+    const rows = [row()];
+    const { projects, probe, sent, sweeps } = setup(rows, { answers: false });
+    await sweeps(3);
+    // The sweep has read the site as down; activate() clears Down (and reports it) before the probe answers.
+    probe.mockImplementationOnce(async () => {
+      Object.assign(rows[0].project, { unhealthySince: null, healthReason: null });
+      return true;
+    });
+    await sweeps(1);
+    expect(projects.clearHealth).toHaveBeenCalledWith('p1', T0, UPDATED);
+    expect(sent()).toEqual(['site.down']);
+  });
+
+  it('never checks a site an admin stopped, and clears its old Down without calling it recovered', async () => {
+    const rows = [row('p1', { stoppedAt: T0, unhealthySince: T0, healthReason: NO_ANSWER, healthAlertedAt: T0 })];
+    const { projects, docker, probe, email, sent, sweeps } = setup(rows, { answers: false });
     await sweeps(4);
     expect(docker.getContainerInfo).not.toHaveBeenCalled();
     expect(probe).not.toHaveBeenCalled();
     expect(email.send).not.toHaveBeenCalled();
-    expect(projects.setHealth).toHaveBeenCalledTimes(1);
+    expect(sent()).toEqual([]);
+    expect(projects.setHealth).not.toHaveBeenCalled();
+    expect(projects.clearHealth).toHaveBeenCalledTimes(1);
     expect(rows[0].project.unhealthySince).toBeNull();
   });
 
@@ -138,25 +211,31 @@ describe('ContainerHealthService.sweep', () => {
     });
     await expect(service.sweep()).rejects.toThrow('ENOENT');
     expect(projects.setHealth).not.toHaveBeenCalled();
+    expect(projects.clearHealth).not.toHaveBeenCalled();
     expect(email.send).not.toHaveBeenCalled();
   });
 
-  it('marks but does not email when 5 sites go down at once', async () => {
+  it('marks but does not email or tell hooks when 5 sites go down at once, nor when they come back', async () => {
     const rows = ['a', 'b', 'c', 'd', 'e'].map((id) => row(id));
-    const { email, sweeps } = setup(rows, { answers: false });
+    const { email, sent, probe, sweeps } = setup(rows, { answers: false });
     await sweeps(3);
     expect(rows.every((r) => r.project.unhealthySince !== null)).toBe(true);
     expect(email.send).not.toHaveBeenCalled();
     expect(mockLogError).toHaveBeenCalledWith('Possible platform outage', { slugs: ['site-a', 'site-b', 'site-c', 'site-d', 'site-e'] });
+    probe.mockResolvedValue(true);
+    await sweeps(1);
+    expect(rows.every((r) => r.project.unhealthySince === null)).toBe(true);
+    expect(sent()).toEqual([]);
   });
 
   it("marks a suspended owner's site but does not email them", async () => {
     const rows = [row('p1', { user: { email: 'p1@entri.me', suspendedAt: T0 } })];
-    const { email, sweeps } = setup(rows, { answers: false });
+    const { email, sent, sweeps } = setup(rows, { answers: false });
     await sweeps(3);
     expect(rows[0].project.unhealthySince).toEqual(T0);
     expect(rows[0].project.healthAlertedAt).toBeNull();
     expect(email.send).not.toHaveBeenCalled();
+    expect(sent()).toEqual([]);
   });
 
   it('starts a fresh streak when a redeploy moves the site to a new port', async () => {
@@ -199,6 +278,17 @@ describe('answersHttp', () => {
       server.closeAllConnections();
       server.close();
     }
+  });
+});
+
+describe('ProjectRepository.clearHealth', () => {
+  it('clears only the incident the sweep saw', async () => {
+    (prisma.project.updateMany as jest.Mock).mockResolvedValueOnce({ count: 1 });
+    await expect(new ProjectRepository().clearHealth('p1', T0, UPDATED)).resolves.toBe(true);
+    expect(prisma.project.updateMany).toHaveBeenCalledWith({
+      where: { id: 'p1', unhealthySince: T0 }, data: { unhealthySince: null, healthReason: null, updatedAt: UPDATED },
+    });
+    await expect(new ProjectRepository().clearHealth('p1', T0, UPDATED)).resolves.toBe(false);
   });
 });
 
