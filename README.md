@@ -206,6 +206,7 @@ For a detailed breakdown, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 | `JWT_EXPIRES_IN` | No | Token expiry (default: `7d`) |
 | `REDIS_HOST` | No | Redis host (default: `localhost`) |
 | `REDIS_PORT` | No | Redis port (default: `6379`) |
+| `REDIS_PASSWORD` | No | Redis `requirepass` value, sent by the app and both workers on every connection |
 | `NEXT_PUBLIC_APP_URL` | No | Public app URL for links |
 | `BASE_DOMAIN` | No | Base domain for deployment subdomain URLs |
 | `DOCKER_SOCKET` | No | Docker socket path |

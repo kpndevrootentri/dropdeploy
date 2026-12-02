@@ -10,14 +10,7 @@
  *   npx tsx scripts/repoint-showcase-urls.ts app.en3.wtf
  */
 
-export {}; // A module, so its main() does not clash with other scripts' in the type-check.
-
-// Like dotenv: read .env if present, never overriding variables already set.
-try {
-  process.loadEnvFile();
-} catch {
-  // No .env; rely on the environment.
-}
+import '@/lib/load-env';
 
 async function main(): Promise<void> {
   const oldDomain = process.argv[2]?.toLowerCase();
