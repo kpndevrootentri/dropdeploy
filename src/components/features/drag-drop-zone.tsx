@@ -254,7 +254,7 @@ export function DragDropZone({
 
   const handleDeploy = useCallback(async (): Promise<void> => {
     if (!droppedFile && uploadState !== 'error') return;
-    if (!targetId && (!projectName.trim() || !canCreateRef.current)) return;
+    if (!targetId && (projectName.trim().length < 3 || !canCreateRef.current)) return;
 
     setErrorMessage(null);
     setUploadProgress(0);
@@ -370,6 +370,7 @@ export function DragDropZone({
   const target = uploadProjects.find((p) => p.id === targetId) ?? null;
   const targetHost = target ? getProjectUrl(target.slug).replace(/^https?:\/\//, '') : null;
   const isBusy = uploadState === 'uploading' || uploadState === 'zipping';
+  const nameTooShort = projectName.trim().length < 3;
 
   // Idle only: the naming dialog (dropState 'modal') must never sit under the click-catcher.
   const isSpotlit = highlighted && !disabled && dropState === 'idle';
@@ -581,16 +582,21 @@ export function DragDropZone({
                   value={projectName}
                   onChange={(e) => setProjectName(e.target.value)}
                   placeholder="e.g. my-portfolio"
+                  minLength={3}
                   maxLength={50}
+                  aria-invalid={nameTooShort}
                   autoFocus
                   disabled={uploadState === 'uploading' || uploadState === 'zipping'}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter' && projectName.trim() && droppedFile) {
+                    if (e.key === 'Enter' && !nameTooShort && droppedFile) {
                       void handleDeploy();
                     }
                   }}
                 />
                 <p className="text-xs text-muted-foreground">Letters, numbers, spaces, hyphens, underscores</p>
+                {nameTooShort && (
+                  <p className="text-xs text-red-600 dark:text-red-400" role="alert">Name must be at least 3 characters</p>
+                )}
               </div>
             )}
 
@@ -673,7 +679,7 @@ export function DragDropZone({
                   disabled={
                     isBusy ||
                     !droppedFile ||
-                    (!target && (!projectName.trim() || !canCreate))
+                    (!target && (nameTooShort || !canCreate))
                   }
                   className="min-w-24 max-w-full"
                 >

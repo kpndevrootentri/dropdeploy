@@ -129,6 +129,11 @@ export function CreateProjectForm({ onSuccess, className, embedded = false, guid
     const top = window.screenY + (window.outerHeight - POPUP_HEIGHT) / 2;
     const url = `/api/auth/${provider.toLowerCase()}/connect?popup=1`;
     const popup = window.open(url, `connect_${provider}`, `width=${POPUP_WIDTH},height=${POPUP_HEIGHT},left=${left},top=${top}`);
+    if (!popup) {
+      setConnectingProvider(null);
+      setConnectError('Your browser blocked the sign-in window. Allow pop-ups for this site and try again.');
+      return;
+    }
     popupRef.current = popup;
     if (pollRef.current) clearInterval(pollRef.current);
     pollRef.current = setInterval(() => {

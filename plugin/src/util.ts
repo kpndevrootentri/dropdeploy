@@ -113,7 +113,8 @@ export function normaliseRepoUrl(url: string): string {
 
 /**
  * The message from an API error body: `{ error: { message } }`, `{ error }` or `{ message }`.
- * A validation error's first detail is appended: `Validation failed: <what is wrong>`.
+ * A validation error's first detail is appended (`Validation failed: <what is wrong>`)
+ * unless the message already says it, as newer servers put the detail in the message.
  */
 export function apiErrorMessage(body: unknown, fallback: string): string {
   if (typeof body !== 'object' || body === null) return fallback;
@@ -121,7 +122,9 @@ export function apiErrorMessage(body: unknown, fallback: string): string {
   if (typeof error === 'object' && error !== null) {
     const { message: nested, details } = error as { message?: unknown; details?: unknown };
     const detail = Array.isArray(details) ? (details[0] as { message?: unknown } | null)?.message : undefined;
-    if (typeof nested === 'string' && nested) return typeof detail === 'string' && detail ? `${nested}: ${detail}` : nested;
+    if (typeof nested === 'string' && nested) {
+      return typeof detail === 'string' && detail && !nested.includes(detail) ? `${nested}: ${detail}` : nested;
+    }
   }
   if (typeof error === 'string' && error) return error;
   if (typeof message === 'string' && message) return message;

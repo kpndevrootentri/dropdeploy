@@ -1840,6 +1840,7 @@ function DeploymentsPanel({
   onDeploy,
   deploying,
   deployMessage,
+  deployError,
 }: {
   project: ProjectDetail;
   isInProgress: boolean;
@@ -1847,6 +1848,7 @@ function DeploymentsPanel({
   onDeploy: () => void;
   deploying: boolean;
   deployMessage: string | null;
+  deployError: string | null;
 }): React.ReactElement {
   const DEPLOYMENTS_PAGE_SIZE = 5;
   const [extraDeployments, setExtraDeployments] = useState<Deployment[]>([]);
@@ -1917,7 +1919,7 @@ function DeploymentsPanel({
                 <Button
                   size="sm"
                   onClick={onDeploy}
-                  disabled={deploying}
+                  disabled={deploying || !!project.stoppedAt}
                   title={isInProgress ? 'A build is running — clicking will queue a new deployment' : undefined}
                 >
                   {deploying ? (
@@ -1927,6 +1929,12 @@ function DeploymentsPanel({
                   )}
                   {deploying ? 'Deploying…' : allDeployments.length === 0 ? 'Deploy' : 'Redeploy'}
                 </Button>
+                {project.stoppedAt && (
+                  <p className="max-w-xs text-right text-xs text-muted-foreground">An admin stopped this site. Ask an admin to restart it.</p>
+                )}
+                {deployError && (
+                  <p className="max-w-xs text-right text-xs text-destructive" role="alert">{deployError}</p>
+                )}
                 {deployMessage && (
                   <p className="text-xs text-muted-foreground">{deployMessage}</p>
                 )}
@@ -2394,6 +2402,7 @@ export default function ProjectDetailPage(): React.ReactElement {
               onDeploy={handleDeploy}
               deploying={deploying}
               deployMessage={deployMessage}
+              deployError={deployError}
             />
           )}
           {activeTab === 'analytics' && (

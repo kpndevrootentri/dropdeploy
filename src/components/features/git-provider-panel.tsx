@@ -93,6 +93,11 @@ export function GitProviderPanel(): React.ReactElement {
       `connect_${provider}`,
       `width=${POPUP_WIDTH},height=${POPUP_HEIGHT},left=${left},top=${top}`,
     );
+    if (!popup) {
+      setConnecting(null);
+      setError('Your browser blocked the sign-in window. Allow pop-ups for this site and try again.');
+      return;
+    }
     popupRef.current = popup;
     if (pollRef.current) clearInterval(pollRef.current);
     pollRef.current = setInterval(() => {

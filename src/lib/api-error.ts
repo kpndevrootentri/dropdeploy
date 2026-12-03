@@ -28,7 +28,7 @@ export function handleApiError(error: unknown): NextResponse<unknown> {
         success: false,
         error: {
           code: 'VALIDATION_ERROR',
-          message: 'Validation failed',
+          message: error.issues[0]?.message ?? 'Validation failed',
           details: error.issues,
         },
       },

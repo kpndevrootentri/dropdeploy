@@ -1,6 +1,7 @@
+import { ZodError } from 'zod';
 import { handleApiError } from '@/lib/api-error';
 import { loginSchema } from '@/validators/auth.validator';
-import { createProjectSchema } from '@/validators/project.validator';
+import { createProjectSchema, uploadProjectSchema } from '@/validators/project.validator';
 
 type Detail = { code: unknown; path: unknown; message: unknown };
 type Body = { success: boolean; error: { code: string; message: string; details: Detail[] } };
@@ -24,7 +25,13 @@ describe('handleApiError for a validation error', () => {
     expect(body.success).toBe(false);
     expect(Object.keys(body.error).sort()).toEqual(['code', 'details', 'message']);
     expect(body.error.code).toBe('VALIDATION_ERROR');
-    expect(body.error.message).toBe('Validation failed');
+    expect(body.error.message).toBe(body.error.details[0].message);
+  });
+
+  it("answers with the first problem's own message, or 'Validation failed' when there is none", async () => {
+    const { body } = await validationResponse(() => uploadProjectSchema.parse({ name: 'a' }));
+    expect(body.error.message).toBe('Name must be at least 3 characters');
+    expect((await handleApiError(new ZodError([])).json()).error.message).toBe('Validation failed');
   });
 
   it('lists one detail per problem, each with a code, a path and a message (the CLI prints the first message)', async () => {
