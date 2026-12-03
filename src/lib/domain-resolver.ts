@@ -36,6 +36,8 @@ const L1_MAX_ENTRIES = 5_000;
 
 const L2_TTL_S = 300;
 const L2_PREFIX = 'domain-route:';
+/** The proxy waits on L2, so give up quickly while Redis is down and fall through to Postgres. */
+const L2_TIMEOUT_MS = 500;
 
 interface L1Entry {
   route: DomainRoute | null;
@@ -72,8 +74,8 @@ function l1Set(host: string, route: DomainRoute | null): void {
 /** Redis is best-effort: a cache outage must degrade to Postgres, not to 500s. */
 async function l2Get(host: string): Promise<{ route: DomainRoute | null } | null> {
   try {
-    const { getRedisConnection } = await import('@/lib/redis');
-    const raw = await getRedisConnection().get(L2_PREFIX + host);
+    const { getRedisConnection, withRedisTimeout } = await import('@/lib/redis');
+    const raw = await withRedisTimeout(getRedisConnection().get(L2_PREFIX + host), L2_TIMEOUT_MS);
     if (raw === null) return null;
     return { route: JSON.parse(raw) as DomainRoute | null };
   } catch {
@@ -83,8 +85,8 @@ async function l2Get(host: string): Promise<{ route: DomainRoute | null } | null
 
 async function l2Set(host: string, route: DomainRoute | null): Promise<void> {
   try {
-    const { getRedisConnection } = await import('@/lib/redis');
-    await getRedisConnection().set(L2_PREFIX + host, JSON.stringify(route), 'EX', L2_TTL_S);
+    const { getRedisConnection, withRedisTimeout } = await import('@/lib/redis');
+    await withRedisTimeout(getRedisConnection().set(L2_PREFIX + host, JSON.stringify(route), 'EX', L2_TTL_S), L2_TIMEOUT_MS);
   } catch {
     // Cache write failure is not a request failure.
   }
@@ -111,7 +113,8 @@ export async function resolveHostRoute(hostname: string): Promise<DomainRoute | 
   const route = await domainRepository.findRoute(host);
 
   l1Set(host, route);
-  await l2Set(host, route);
+  // Fire-and-forget: the request already has its answer, and l2Set swallows its own errors.
+  void l2Set(host, route);
   return route;
 }
 
@@ -126,8 +129,8 @@ export async function invalidateHost(...hostnames: string[]): Promise<void> {
   for (const host of hosts) l1.delete(host);
 
   try {
-    const { getRedisConnection } = await import('@/lib/redis');
-    await getRedisConnection().del(...hosts.map((h) => L2_PREFIX + h));
+    const { getRedisConnection, withRedisTimeout } = await import('@/lib/redis');
+    await withRedisTimeout(getRedisConnection().del(...hosts.map((h) => L2_PREFIX + h)), L2_TIMEOUT_MS);
   } catch {
     // L2 miss just falls through to Postgres on the next request.
   }

@@ -15,7 +15,8 @@ const mockBullQueue = {
   add: jest.fn(async (_name: string, _data: unknown, opts: { jobId: string }) => ({ id: opts.jobId })),
 };
 jest.mock('bullmq', () => ({ Queue: class { constructor() { return mockBullQueue; } } }));
-jest.mock('@/lib/redis', () => ({ getRedisConnection: () => ({ set: async () => 'OK', del: async () => 1 }) }));
+const mockRedis = { set: jest.fn(async () => 'OK'), del: jest.fn(async () => 1) };
+jest.mock('@/lib/redis', () => ({ withRedisTimeout: jest.requireActual('@/lib/redis').withRedisTimeout, getRedisConnection: () => mockRedis }));
 jest.mock('@/services/notification', () => ({ notificationService: { deploymentFinished: async () => undefined } }));
 const mockUpdateMany = jest.fn<Promise<{ count: number }>, [unknown]>(async () => ({ count: 0 }));
 jest.mock('@/lib/prisma', () => ({ prisma: { deployment: { updateMany: (args: unknown) => mockUpdateMany(args) } } }));
@@ -104,6 +105,25 @@ describe('superseding or cancelling a queued deployment', () => {
     mockBullQueue.remove.mockRejectedValueOnce(new Error('connect ECONNREFUSED'));
     await expect(supersede.service.createAdminDeployment('p1')).resolves.toMatchObject({ queued: false });
     expect(supersede.older.status).toBe('CANCELLED');
+  });
+
+  it('a Redis that never answers (down, commands queued) does not hold up a new deploy: the row is created and waits unqueued', async () => {
+    jest.useFakeTimers();
+    try {
+      const hang = () => new Promise<never>(() => {});
+      mockRedis.set.mockImplementationOnce(hang);
+      mockRedis.del.mockImplementationOnce(hang);
+      mockBullQueue.remove.mockImplementationOnce(hang);
+      mockBullQueue.getJobState.mockImplementationOnce(hang);
+      const { service, older } = setup();
+      const result = service.createAdminDeployment('p1');
+      await jest.advanceTimersByTimeAsync(8_000); // lock, job removal, queueing and unlock each give up after 2s
+      await expect(result).resolves.toMatchObject({ deployment: { id: 'dep-2', status: 'QUEUED' }, queued: false });
+      expect(older.status).toBe('CANCELLED');
+      expect(mockBullQueue.add).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('the cancel only changes a row that is still QUEUED', async () => {

@@ -28,6 +28,7 @@ jest.mock('@/services/webhook', () => ({
 }));
 const mockSeen = new Set<string>();
 jest.mock('@/lib/redis', () => ({
+  withRedisTimeout: jest.requireActual('@/lib/redis').withRedisTimeout,
   getRedisConnection: () => ({
     set: async (key: string) => (mockSeen.has(key) ? null : (mockSeen.add(key), 'OK')),
     del: async (key: string) => Number(mockSeen.delete(key)),

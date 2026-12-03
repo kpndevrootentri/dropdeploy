@@ -10,6 +10,7 @@ jest.mock('@/repositories/domain.repository', () => ({
 }));
 
 jest.mock('@/lib/redis', () => ({
+  withRedisTimeout: jest.requireActual('@/lib/redis').withRedisTimeout,
   getRedisConnection: () => ({
     get: (k: string) => redisGet(k),
     set: (...args: unknown[]) => redisSet(...args),
@@ -42,6 +43,8 @@ describe('resolveHostRoute', () => {
     findRoute.mockResolvedValue(ROUTE);
 
     await expect(resolveHostRoute('myapp.com')).resolves.toEqual(ROUTE);
+    // The L2 write is not awaited by the request; let it run.
+    await new Promise(setImmediate);
 
     expect(findRoute).toHaveBeenCalledTimes(1);
     expect(redisSet).toHaveBeenCalledWith(
@@ -103,6 +106,35 @@ describe('resolveHostRoute', () => {
     findRoute.mockResolvedValue(ROUTE);
 
     await expect(resolveHostRoute('myapp.com')).resolves.toEqual(ROUTE);
+  });
+
+  it('falls back to Postgres when Redis never answers', async () => {
+    // ioredis queues commands while Redis is down and never rejects them, so only a timeout gets past it.
+    jest.useFakeTimers();
+    try {
+      redisGet.mockReturnValue(new Promise(() => {}));
+      redisSet.mockReturnValue(new Promise(() => {}));
+      findRoute.mockResolvedValue(ROUTE);
+
+      const route = resolveHostRoute('myapp.com');
+      await jest.advanceTimersByTimeAsync(1_000);
+      await expect(route).resolves.toEqual(ROUTE);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('does not wait for the L2 write before answering', async () => {
+    // Fake timers never advance here, so awaiting the stalled write would hang the test.
+    jest.useFakeTimers();
+    try {
+      redisSet.mockReturnValue(new Promise(() => {}));
+      findRoute.mockResolvedValue(ROUTE);
+
+      await expect(resolveHostRoute('myapp.com')).resolves.toEqual(ROUTE);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
 
