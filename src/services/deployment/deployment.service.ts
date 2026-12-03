@@ -19,7 +19,7 @@ import { getConfig } from '@/lib/config';
 import { createLogger } from '@/lib/logger';
 import { scanPackages } from './package-scanner';
 import { failureReason, redact } from './failure-reason';
-import { capBuildLog, MAX_BUILD_LOG_CHARS } from './build-log';
+import { buildLogChannel, capBuildLog, loggedChars, MAX_BUILD_LOG_CHARS, type BuildLogMessage } from './build-log';
 import { assertNotStoppedDuringDeploy, assertOwnerMayDeploy } from './deploy-guard';
 import { detectFromFiles } from '@/lib/type-detector';
 import { NotFoundError, ConflictError, ValidationError } from '@/lib/errors';
@@ -37,6 +37,11 @@ const RETAINED_IMAGES = 3;
 
 /** How often a running build's log is written for readers who open it mid-build. */
 const LOG_FLUSH_INTERVAL_MS = 2_000;
+
+/** Fire-and-forget: the log stream route fills in a lost line from the stored log once a later message's offset shows the gap. */
+function publishBuildLog(deploymentId: string, message: BuildLogMessage): void {
+  getRedisConnection().publish(buildLogChannel(deploymentId), JSON.stringify(message)).catch(() => {});
+}
 
 export class DeploymentService {
   constructor (
@@ -202,6 +207,11 @@ export class DeploymentService {
     return deploymentOnly;
   }
 
+  /** Whether the deployment's job is still waiting or running, e.g. queued again after a worker restart. */
+  async isRunPending(deploymentId: string): Promise<boolean> {
+    return withRedisTimeout(this.queue.isPending(deploymentId));
+  }
+
   /**
    * Cancels a QUEUED deployment: marks it CANCELLED, then removes its job from the queue.
    * Throws if the deployment is not in QUEUED state (already building or terminal).
@@ -289,7 +299,11 @@ export class DeploymentService {
     if (failed.length > 0) {
       log.warn('Marked stuck BUILDING deployment(s) as FAILED on startup', { count: failed.length });
     }
-    for (const id of failed) void this.notifications.deploymentFinished(id);
+    for (const id of failed) {
+      // BullMQ re-runs the job once its lock expires, and that run logs again from 0: open log streams start counting over.
+      publishBuildLog(id, { at: 0, restart: true });
+      void this.notifications.deploymentFinished(id);
+    }
 
     await this.requeueOrphanedDeployments(0);
   }
@@ -388,6 +402,7 @@ export class DeploymentService {
     const { project } = deployment;
     if (!project.githubUrl) {
       await this.deploymentRepo.update(deploymentId, { status: 'FAILED', failureReason: 'The project has no repository to build from.' });
+      publishBuildLog(deploymentId, { at: 0, done: true });
       void this.notifications.deploymentFinished(deploymentId);
       return null;
     }
@@ -396,19 +411,19 @@ export class DeploymentService {
     if (PLATFORM_RESOURCE_SLUGS.includes(project.slug)) {
       const reason = `The slug "${project.slug}" is reserved for the platform's own Docker resources. ` +
         'Ask an admin to rename the project\'s slug, then redeploy.';
+      const failedLog = `✗ ${reason}\n`;
       await this.deploymentRepo.update(deploymentId, {
         status: 'FAILED',
-        buildLog: `✗ ${reason}\n`,
+        buildLog: failedLog,
         failureReason: reason,
         completedAt: new Date(),
       });
-      getRedisConnection().publish(`build:${deploymentId}`, '__DONE__').catch(() => {});
+      publishBuildLog(deploymentId, { at: loggedChars(failedLog), done: true });
       void this.notifications.deploymentFinished(deploymentId);
       log.warn('Refused to deploy a project with a platform slug', { deploymentId, slug: project.slug });
       return null;
     }
 
-    const redisChannel = `build:${deploymentId}`;
     let buildLog = '';
     let logChanged = false;
     let flushTimer: ReturnType<typeof setTimeout> | undefined;
@@ -432,13 +447,14 @@ export class DeploymentService {
     };
 
     const onLog = (line: string): void => {
+      publishBuildLog(deploymentId, { at: loggedChars(buildLog), text: line });
       buildLog += line;
       // Cut well under the cap, so a noisy build is not copied again on every line.
       if (buildLog.length > MAX_BUILD_LOG_CHARS) buildLog = capBuildLog(buildLog, MAX_BUILD_LOG_CHARS * 0.75);
       logChanged = true;
-      // Publish to Redis fire-and-forget (subscriber connections in SSE route)
-      getRedisConnection().publish(redisChannel, line).catch(() => {});
     };
+    /** Tells log streams the build ended, and where its final log ends. */
+    const endLog = (): void => publishBuildLog(deploymentId, { at: loggedChars(buildLog), done: true });
 
     const addMarker = (text: string): void => {
       onLog(`▶ ${text}\n`);
@@ -640,7 +656,7 @@ export class DeploymentService {
         await this.docker.retireLiveContainer(project.slug);
         await this.pruneRetainedImages(project.id);
 
-        getRedisConnection().publish(redisChannel, '__DONE__').catch(() => {});
+        endLog();
         void this.notifications.deploymentFinished(deploymentId);
         log.info('Static deployment live — served from filesystem', { slug: project.slug });
         return { slug: project.slug, servingMethod: 'STATIC_FILES', containerPort: null, commitHash, projectType: project.type };
@@ -708,7 +724,7 @@ export class DeploymentService {
         await this.docker.removeSupersededImages(project.slug);
         await this.pruneRetainedImages(project.id);
 
-        getRedisConnection().publish(redisChannel, '__DONE__').catch(() => {});
+        endLog();
         void this.notifications.deploymentFinished(deploymentId);
         log.info('Deployment live — routed via in-app proxy', { slug: project.slug, containerPort });
         return { slug: project.slug, servingMethod: 'CONTAINER', containerPort, commitHash, projectType: project.type };
@@ -731,8 +747,7 @@ export class DeploymentService {
       // The candidate first: its image cannot go while it still runs.
       if (unswitchedCandidate && !live) await this.docker.stopAndRemoveContainer(unswitchedCandidate);
       if (createdTag && !live) await this.docker.removeImage(createdTag);
-      // Signal SSE subscribers that the build ended (with failure)
-      getRedisConnection().publish(redisChannel, '__DONE__').catch(() => {});
+      endLog();
       void this.notifications.deploymentFinished(deploymentId);
       throw err;
     } finally {

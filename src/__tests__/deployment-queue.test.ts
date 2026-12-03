@@ -163,6 +163,15 @@ describe('queueing a deployment job', () => {
     await expect(deploymentQueueAdapter.remove('dep-1')).resolves.toBeUndefined();
     expect(mockBullQueue.remove).toHaveBeenCalledWith('dep-1');
   });
+
+  it.each([
+    ['waiting', true], ['active', true], ['delayed', true], ['prioritized', true],
+    ['completed', false], ['failed', false], ['unknown', false],
+  ])('reports a %s job as pending: %s', async (state, pending) => {
+    mockBullQueue.getJobState.mockResolvedValueOnce(state);
+    await expect(deploymentQueueAdapter.isPending('dep-1')).resolves.toBe(pending);
+    expect(mockBullQueue.getJobState).toHaveBeenCalledWith('dep-1');
+  });
 });
 
 describe('queueing deployments left QUEUED without a job', () => {

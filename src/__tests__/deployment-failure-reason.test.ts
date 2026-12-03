@@ -14,7 +14,8 @@ Object.assign(process.env, {
   BULLMQ_JOB_TIMEOUT_MS: String(15 * 60_000),
 });
 
-jest.mock('@/lib/redis', () => ({ getRedisConnection: () => ({ publish: async () => 1 }) }));
+const mockPublish = jest.fn<Promise<number>, [string, string]>(async () => 1);
+jest.mock('@/lib/redis', () => ({ getRedisConnection: () => ({ publish: (channel: string, message: string) => mockPublish(channel, message) }) }));
 jest.mock('@/services/git-provider', () => ({ gitProviderService: { getTokenForDeployment: async () => null } }));
 jest.mock('@/lib/type-detector', () => ({ detectFromFiles: async () => null }));
 const mockScan = jest.fn<Promise<{ blocked: string[] }>, unknown[]>(async () => ({ blocked: [] }));
@@ -378,8 +379,10 @@ describe('each way a deployment fails records where and why', () => {
     expect(reserved.row).toMatchObject({ status: 'FAILED', failureReason: expect.stringContaining('reserved for the platform') });
 
     const noRepo = setup({ project: { githubUrl: null } });
+    mockPublish.mockClear();
     await expect(noRepo.service.buildAndDeploy('dep-1')).resolves.toBeNull();
     expect(noRepo.row).toMatchObject({ status: 'FAILED', failureReason: 'The project has no repository to build from.' });
+    expect(mockPublish.mock.calls).toEqual([['build:dep-1', JSON.stringify({ at: 0, done: true })]]);
   });
 
   it('tells the notification hooks once the final status is written', async () => {
@@ -407,7 +410,7 @@ describe('each way a deployment fails records where and why', () => {
     expect(row.failureReason).toBeNull();
   });
 
-  it('a worker restart mid-build, and the hooks hear about each one', async () => {
+  it('a worker restart mid-build, and the hooks and open log streams hear about each one', async () => {
     mockPrisma.deployment.findMany.mockResolvedValueOnce([{ id: 'dep-a' }, { id: 'dep-b' }] as never);
     await expect(new DeploymentRepository().markBuildingAsFailed()).resolves.toEqual(['dep-a', 'dep-b']);
     expect(mockPrisma.deployment.updateMany).toHaveBeenCalledWith({
@@ -418,8 +421,12 @@ describe('each way a deployment fails records where and why', () => {
 
     const repo = { markBuildingAsFailed: async () => ['dep-a', 'dep-b'], findAllOrphanedQueuedDeployments: async () => [] };
     mockFinished.mockReset();
+    mockPublish.mockClear();
     await new DeploymentService(repo as never, {} as never, {} as never, {} as never, {} as never, {} as never).recoverStuckDeployments();
     expect(mockFinished.mock.calls).toEqual([['dep-a'], ['dep-b']]);
+    // Streams count again from 0, where the job's re-run starts its output.
+    const restart = JSON.stringify({ at: 0, restart: true });
+    expect(mockPublish.mock.calls).toEqual([['build:dep-a', restart], ['build:dep-b', restart]]);
   });
 
   it('a static site going live tells the hooks after it is activated', async () => {
@@ -605,6 +612,35 @@ describe('the build log', () => {
     await service.buildImage({ slug: 'shop', type: 'NODEJS' }, contextDir, {}, ['-----BEGIN KEY-----\nabcdef123456\n-----END KEY-----'], (l: string) => lines.push(l));
     expect(lines.join('')).toContain('key: [REDACTED]');
     expect(lines.join('')).not.toMatch(/BEGIN KEY|abcdef123456/);
+  });
+
+  it('goes out to log streams line by line, each with where it starts in the stored log, then the end with where that log ends', async () => {
+    const { service, row, docker, deploymentRepo } = setup();
+    let finalLog = '';
+    deploymentRepo.activate.mockImplementationOnce(async (...args: unknown[]) => {
+      finalLog = (args[0] as { data: { buildLog: string } }).data.buildLog;
+      return row;
+    });
+    docker.buildImage.mockImplementationOnce(async (...args: unknown[]) => {
+      const onLog = args[4] as (line: string) => void;
+      onLog('step 1\n');
+      onLog('step 2\n');
+      return 'dropdeploy/shop:latest';
+    });
+    mockPublish.mockClear();
+
+    await service.buildAndDeploy('dep-1');
+
+    expect(mockPublish.mock.calls.every(([channel]) => channel === 'build:dep-1')).toBe(true);
+    const messages = mockPublish.mock.calls.map(([, message]) => JSON.parse(message) as { at: number; text?: string; done?: true });
+    let at = 0;
+    for (const message of messages.slice(0, -1)) {
+      expect(message.at).toBe(at);
+      at += message.text!.length;
+    }
+    expect(messages.map((message) => message.text ?? '').join('')).toBe(finalLog);
+    expect(finalLog).toContain('step 1\nstep 2\n');
+    expect(messages.at(-1)).toEqual({ at: finalLog.length, done: true });
   });
 
   it('is written about every 2 s while new output arrives, one write at a time, and the final write lands last', async () => {
