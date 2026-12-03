@@ -10,6 +10,10 @@ import { platformSettingsService } from '@/services/platform-settings/platform-s
 /** The only ranges offered; anything else is rejected rather than run as an unbounded scan. */
 const rangeSchema = z.enum(['7', '14', '30', '90']).default('14').transform(Number);
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+interface FunnelRow { signedUp: number; createdProject: number; wentLive: number; gotTraffic: number }
+
 function bucketByDay(
   now: Date,
   dates: Date[],
@@ -31,8 +35,9 @@ function bucketByDay(
 /**
  * GET /api/admin/analytics?days=7|14|30|90
  * Platform-wide analytics for the admin panel. Contributor-only.
- * The per-day series, traffic and event stats cover `days` (default 14), though proxy hits only go back
- * as far as the retention setting; user, project, deploy and showcase totals stay all-time.
+ * The per-day series, traffic, build and activation stats cover `days` (default 14), each with the
+ * count for the range before it, though proxy hits only go back as far as the retention setting;
+ * user, project, deploy and showcase totals stay all-time.
  */
 export async function GET(req: NextRequest): Promise<NextResponse<unknown>> {
   try {
@@ -41,11 +46,13 @@ export async function GET(req: NextRequest): Promise<NextResponse<unknown>> {
 
     const days = rangeSchema.parse(req.nextUrl.searchParams.get('days') ?? undefined);
     const now = new Date();
-    const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-    const since = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
+    const weekAgo = new Date(now.getTime() - 7 * DAY_MS);
+    const since = new Date(now.getTime() - days * DAY_MS);
+    const prevSince = new Date(since.getTime() - days * DAY_MS);
     // Hits are counted from the first bucket's midnight so the totals line up with the buckets.
     const hitDays = bucketByDay(now, [], days);
     const hitsSince = new Date(`${hitDays[0].date}T00:00:00.000Z`);
+    const prevHitsSince = new Date(hitsSince.getTime() - days * DAY_MS);
 
     // A few small groups in turn rather than one Promise.all, so one page load leaves most of the DB pool free.
     const [totalUsers, newUsersThisWeek, recentUsers, totalProjects, newProjectsThisWeek] = await Promise.all([
@@ -89,6 +96,40 @@ export async function GET(req: NextRequest): Promise<NextResponse<unknown>> {
       platformSettingsService.get(),
     ]);
 
+    // The same counts for the range before this one, for the change shown on each stat card.
+    const [prevUsers, prevProjects, prevDeployments] = await Promise.all([
+      prisma.user.count({ where: { createdAt: { gte: prevSince, lt: since } } }),
+      prisma.project.count({ where: { createdAt: { gte: prevSince, lt: since } } }),
+      prisma.deployment.count({ where: { createdAt: { gte: prevSince, lt: since } } }),
+    ]);
+
+    const [prevHits, funnelRows, activeUsers] = await Promise.all([
+      // Hits past the retention window may be pruned already, which would read as fake growth.
+      2 * days <= settings.proxyHitRetentionDays
+        // Ends at `since`, not the first bucket: the range runs to now, part way into today, so the
+        // range before must be just as long or flat traffic would read as a drop.
+        ? prisma.proxyHit.count({ where: { createdAt: { gte: prevHitsSince, lt: since } } })
+        : null,
+      // Of the people who signed up in the range, how far each got. Built from the tables, not
+      // platform events, so it counts every deploy path (dashboard, CLI, uploads).
+      prisma.$queryRaw<FunnelRow[]>`
+        SELECT
+          COUNT(*)::int AS "signedUp",
+          COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM projects p WHERE p.user_id = u.id))::int AS "createdProject",
+          COUNT(*) FILTER (WHERE EXISTS (
+            SELECT 1 FROM projects p JOIN deployments d ON d.project_id = p.id
+            WHERE p.user_id = u.id AND d.status = 'DEPLOYED'))::int AS "wentLive",
+          COUNT(*) FILTER (WHERE EXISTS (
+            SELECT 1 FROM projects p JOIN proxy_hits h ON h.project_id = p.id
+            WHERE p.user_id = u.id AND h.created_at >= ${hitDays[0].date}::timestamp))::int AS "gotTraffic"
+        FROM users u WHERE u.created_at >= ${since}`,
+      // Owners, since a deployment does not record who started it.
+      prisma.$queryRaw<{ count: number }[]>`
+        SELECT COUNT(DISTINCT p.user_id)::int AS count
+        FROM deployments d JOIN projects p ON p.id = d.project_id
+        WHERE d.created_at >= ${since}`,
+    ]);
+
     const [recentFailures, outcomesByType] = await Promise.all([
       prisma.deployment.findMany({
         where: { status: 'FAILED', createdAt: { gte: since } },
@@ -124,7 +165,7 @@ export async function GET(req: NextRequest): Promise<NextResponse<unknown>> {
       }),
     ]);
 
-    const [showcaseAggregate, showcasePublished, topShowcases, eventsByType, eventsThisWeek] = await Promise.all([
+    const [showcaseAggregate, showcasePublished, topShowcases] = await Promise.all([
       prisma.projectShowcase.aggregate({ _count: { _all: true }, _sum: { viewCount: true } }),
       prisma.projectShowcase.count({ where: { isPublished: true } }),
       prisma.projectShowcase.findMany({
@@ -133,13 +174,6 @@ export async function GET(req: NextRequest): Promise<NextResponse<unknown>> {
         take: 5,
         select: { viewCount: true, project: { select: { name: true, slug: true } } },
       }),
-      prisma.platformEvent.groupBy({
-        by: ['event'],
-        where: { createdAt: { gte: since } },
-        _count: { id: true },
-        orderBy: { _count: { id: 'desc' } },
-      }),
-      prisma.platformEvent.count({ where: { createdAt: { gte: weekAgo } } }),
     ]);
 
     const topProjectRows = await prisma.project.findMany({
@@ -187,11 +221,15 @@ export async function GET(req: NextRequest): Promise<NextResponse<unknown>> {
         users: {
           total: totalUsers,
           thisWeek: newUsersThisWeek,
+          inRange: recentUsers.length,
+          previous: prevUsers,
           byDay: bucketByDay(now, recentUsers.map((u) => u.createdAt), days),
         },
         projects: {
           total: totalProjects,
           thisWeek: newProjectsThisWeek,
+          inRange: recentProjects.length,
+          previous: prevProjects,
           byType: projectsByType.map((r) => ({ type: r.type, count: r._count?.id ?? 0 })),
           byDay: bucketByDay(now, recentProjects.map((p) => p.createdAt), days),
         },
@@ -200,6 +238,8 @@ export async function GET(req: NextRequest): Promise<NextResponse<unknown>> {
           succeeded: succeededDeployments,
           failed: failedDeployments,
           thisWeek: deploysThisWeek,
+          inRange: recentDeployments.length,
+          previous: prevDeployments,
           successRate: terminalCount > 0 ? succeededDeployments / terminalCount : null,
           byDay: Array.from(deployDayMap.entries()).map(([date, counts]) => ({ date, ...counts })),
           buildTimes: { p50Seconds: buildTimes.p50, p95Seconds: buildTimes.p95, count: buildTimes.count },
@@ -209,6 +249,8 @@ export async function GET(req: NextRequest): Promise<NextResponse<unknown>> {
         },
         traffic: {
           totalHits: hitsByDay.reduce((sum, d) => sum + d.count, 0),
+          // Null when the range before this one reaches past the hit retention setting.
+          previous: prevHits,
           // The last 7 buckets, so the week never exceeds the range total.
           hitsThisWeek: hitsByDay.slice(-7).reduce((sum, d) => sum + d.count, 0),
           byDay: hitsByDay,
@@ -227,9 +269,9 @@ export async function GET(req: NextRequest): Promise<NextResponse<unknown>> {
             viewCount: s.viewCount,
           })),
         },
-        platformEvents: {
-          byEvent: eventsByType.map((r) => ({ event: r.event, count: r._count?.id ?? 0 })),
-          thisWeek: eventsThisWeek,
+        activation: {
+          funnel: funnelRows[0] ?? { signedUp: 0, createdProject: 0, wentLive: 0, gotTraffic: 0 },
+          activeUsers: activeUsers[0]?.count ?? 0,
         },
       },
     });
