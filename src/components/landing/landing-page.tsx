@@ -1,6 +1,3 @@
-'use client';
-
-import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { ThemeToggle } from '@/components/theme-toggle';
@@ -35,59 +32,12 @@ import {
 } from 'lucide-react';
 import { FAQ, LANDING_FAQ_COUNT } from '@/components/docs/faq-data';
 import { SITE_URL } from '@/lib/json-ld';
+import { AnimatedSection, CopyButton, ParallaxGrid } from '@/components/landing/landing-islands';
 
 // Inlined at build time, so the copy follows whichever domain this build serves.
 const APP_URL = SITE_URL;
 const BASE_DOMAIN = process.env.NEXT_PUBLIC_BASE_DOMAIN ?? 'entrify.site';
 const CLAUDE_PLUGIN_INSTALL = '/plugin install entrify --marketplace kpndevrootentri/entrify-cli';
-
-function useInView(threshold = 0.12) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [inView, setInView] = useState(false);
-
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) {
-          setInView(true);
-          observer.disconnect();
-        }
-      },
-      { threshold }
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [threshold]);
-
-  return { ref, inView };
-}
-
-function AnimatedSection({
-  children,
-  className,
-  delay = 0,
-}: {
-  children: React.ReactNode;
-  className?: string;
-  delay?: number;
-}) {
-  const { ref, inView } = useInView();
-  return (
-    <div
-      ref={ref}
-      className={className}
-      style={{
-        opacity: inView ? 1 : 0,
-        transform: inView ? 'translateY(0)' : 'translateY(28px)',
-        transition: `opacity 0.55s ease ${delay}ms, transform 0.55s ease ${delay}ms`,
-      }}
-    >
-      {children}
-    </div>
-  );
-}
 
 const FEATURES = [
   {
@@ -225,19 +175,6 @@ const HERO_STEPS: { label: string; done: boolean; active: boolean }[] = [
 ];
 
 export function LandingPage() {
-  const heroRef = useRef<HTMLDivElement>(null);
-  const [scrollY, setScrollY] = useState(0);
-  const [installCopied, setInstallCopied] = useState(false);
-  const [claudeCmdCopied, setClaudeCmdCopied] = useState(false);
-
-  useEffect(() => {
-    const handleScroll = () => setScrollY(window.scrollY);
-    window.addEventListener('scroll', handleScroll, { passive: true });
-    return () => window.removeEventListener('scroll', handleScroll);
-  }, []);
-
-  const parallaxOffset = scrollY * 0.2;
-
   return (
     <div className="min-h-screen bg-background text-foreground">
       {/* ── Navbar ── */}
@@ -287,24 +224,10 @@ export function LandingPage() {
 
       {/* ── Hero ── */}
       <section
-        ref={heroRef}
         className="relative min-h-screen flex items-center justify-center overflow-hidden pt-16"
         aria-label="Hero"
       >
-        <div
-          className="absolute inset-0 opacity-[0.035] dark:opacity-[0.07] pointer-events-none"
-          style={{ transform: `translateY(${parallaxOffset}px)` }}
-          aria-hidden="true"
-        >
-          <div
-            className="absolute inset-0"
-            style={{
-              backgroundImage:
-                'linear-gradient(rgba(59,130,246,0.6) 1px, transparent 1px), linear-gradient(90deg, rgba(59,130,246,0.6) 1px, transparent 1px)',
-              backgroundSize: '64px 64px',
-            }}
-          />
-        </div>
+        <ParallaxGrid />
         <div className="absolute top-1/4 -left-32 w-[500px] h-[500px] bg-blue-500/10 rounded-full blur-3xl pointer-events-none" aria-hidden="true" />
         <div className="absolute bottom-1/4 -right-32 w-[500px] h-[500px] bg-violet-500/10 rounded-full blur-3xl pointer-events-none" aria-hidden="true" />
 
@@ -341,23 +264,14 @@ export function LandingPage() {
           {/* CLI hint */}
           <div className="flex items-center justify-center gap-2.5 mb-14">
             <span className="text-xs text-muted-foreground/60">or via CLI</span>
-            <button
-              type="button"
-              onClick={() => {
-                navigator.clipboard.writeText('npm install -g entrify-deploy').then(() => {
-                  setInstallCopied(true);
-                  setTimeout(() => setInstallCopied(false), 2000);
-                });
-              }}
+            <CopyButton
+              text="npm install -g entrify-deploy"
+              label="Copy CLI install command"
+              iconSize="sm"
               className="inline-flex items-center gap-2 rounded-md border border-border bg-muted/40 px-3 py-1.5 font-mono text-xs text-muted-foreground hover:text-foreground hover:bg-muted/70 transition-colors cursor-pointer group"
-              aria-label="Copy CLI install command"
             >
               npm install -g entrify-deploy
-              {installCopied
-                ? <Check className="h-3 w-3 text-green-500 shrink-0" aria-hidden="true" />
-                : <Copy className="h-3 w-3 text-muted-foreground/40 group-hover:text-muted-foreground shrink-0 transition-colors" aria-hidden="true" />
-              }
-            </button>
+            </CopyButton>
           </div>
 
           {/* Dashboard mockup */}
@@ -764,23 +678,13 @@ export function LandingPage() {
               </div>
 
               <div className="flex items-center gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    navigator.clipboard.writeText('npm install -g entrify-deploy').then(() => {
-                      setInstallCopied(true);
-                      setTimeout(() => setInstallCopied(false), 2000);
-                    });
-                  }}
+                <CopyButton
+                  text="npm install -g entrify-deploy"
+                  label="Copy install command"
                   className="flex-1 flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-4 py-2.5 font-mono text-sm text-foreground hover:bg-muted/70 transition-colors cursor-pointer group text-left"
-                  aria-label="Copy install command"
                 >
                   <span className="flex-1">npm install -g entrify-deploy</span>
-                  {installCopied
-                    ? <Check className="h-3.5 w-3.5 text-green-500 shrink-0" aria-hidden="true" />
-                    : <Copy className="h-3.5 w-3.5 text-muted-foreground/50 group-hover:text-muted-foreground shrink-0 transition-colors" aria-hidden="true" />
-                  }
-                </button>
+                </CopyButton>
                 <Button variant="outline" size="sm" className="shrink-0" asChild>
                   <a href="https://www.npmjs.com/package/entrify-deploy" target="_blank" rel="noopener noreferrer">
                     <ExternalLink className="h-3.5 w-3.5 mr-1.5" />
@@ -856,23 +760,13 @@ export function LandingPage() {
                     Download deploy.md
                   </a>
                 </Button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    navigator.clipboard.writeText(CLAUDE_PLUGIN_INSTALL).then(() => {
-                      setClaudeCmdCopied(true);
-                      setTimeout(() => setClaudeCmdCopied(false), 2000);
-                    });
-                  }}
+                <CopyButton
+                  text={CLAUDE_PLUGIN_INSTALL}
+                  label="Copy the plugin install command"
                   className="flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 font-mono text-xs text-muted-foreground hover:text-foreground hover:bg-muted/70 transition-colors cursor-pointer group text-left"
-                  aria-label="Copy the plugin install command"
                 >
                   <span className="flex-1 truncate">/plugin install entrify …</span>
-                  {claudeCmdCopied
-                    ? <Check className="h-3.5 w-3.5 text-green-500 shrink-0" aria-hidden="true" />
-                    : <Copy className="h-3.5 w-3.5 text-muted-foreground/50 group-hover:text-muted-foreground shrink-0 transition-colors" aria-hidden="true" />
-                  }
-                </button>
+                </CopyButton>
               </div>
             </AnimatedSection>
 

@@ -6,6 +6,32 @@ import { cn } from '@/lib/utils';
 
 const COPIED_FEEDBACK_MS = 1500;
 
+/** Copies `text` to the clipboard; `copied` stays true for `feedbackMs` afterwards. */
+export function useCopyFeedback(
+  text: string,
+  feedbackMs = COPIED_FEEDBACK_MS,
+): { copied: boolean; copy: () => Promise<void> } {
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!copied) return;
+    const id = setTimeout(() => setCopied(false), feedbackMs);
+    return () => clearTimeout(id);
+  }, [copied, feedbackMs]);
+
+  const copy = async (): Promise<void> => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+    } catch {
+      // No clipboard outside a secure context. The value is selectable on
+      // screen, so there is nothing useful to report here.
+    }
+  };
+
+  return { copied, copy };
+}
+
 /** A value you are meant to paste somewhere else: click to copy, with brief feedback. */
 export function CopyValue({
   label,
@@ -18,23 +44,7 @@ export function CopyValue({
   hint?: string;
   emphasis?: boolean;
 }): React.ReactElement {
-  const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    if (!copied) return;
-    const id = setTimeout(() => setCopied(false), COPIED_FEEDBACK_MS);
-    return () => clearTimeout(id);
-  }, [copied]);
-
-  const copy = async (): Promise<void> => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-    } catch {
-      // No clipboard outside a secure context. The value is selectable on
-      // screen, so there is nothing useful to report here.
-    }
-  };
+  const { copied, copy } = useCopyFeedback(value);
 
   return (
     <div className="min-w-0">
