@@ -1,6 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -62,7 +64,8 @@ export function CreateProjectForm({ onSuccess, className, embedded = false, guid
   const [selectedRepoName, setSelectedRepoName] = useState('');
   const [branch, setBranch] = useState('main');
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  // Which step of create-then-deploy the submit button is waiting on.
+  const [pending, setPending] = useState<'create' | 'deploy' | null>(null);
 
   const [detecting, setDetecting] = useState(false);
   const [detectedType, setDetectedType] = useState<FrameworkType | null>(null);
@@ -76,6 +79,8 @@ export function CreateProjectForm({ onSuccess, className, embedded = false, guid
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const githubRef = useRef<HTMLDivElement>(null);
   const urlInputRef = useRef<HTMLInputElement>(null);
+  const mountedRef = useRef(true);
+  const router = useRouter();
 
   const fetchProviders = useCallback(async (): Promise<void> => {
     try {
@@ -89,6 +94,11 @@ export function CreateProjectForm({ onSuccess, className, embedded = false, guid
   useEffect(() => {
     void fetchProviders();
   }, [fetchProviders]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
 
   // Once, on opening: re-running when the providers load would pull focus back
   // from a field the user has moved on to.
@@ -203,7 +213,8 @@ export function CreateProjectForm({ onSuccess, className, embedded = false, guid
     setError(null);
     if (name.trim().length < 3) { setError('Project name must be at least 3 characters'); return; }
     if (!repoUrl.trim()) { setError('Repository URL is required'); return; }
-    setLoading(true);
+    setPending('create');
+    let projectId: string;
     try {
       const source = detectSource(repoUrl.trim());
       const res = await fetch('/api/projects', {
@@ -220,14 +231,32 @@ export function CreateProjectForm({ onSuccess, className, embedded = false, guid
         }),
       });
       const data = await res.json();
-      if (!res.ok) { setError(data?.error?.message ?? 'Failed to create project'); setLoading(false); return; }
-      setName(''); setDescription(''); setRepoUrl(''); setSelectedRepoName(''); setBranch('main');
-      onSuccess?.();
-      setLoading(false);
+      if (!res.ok) { setError(data?.error?.message ?? 'Failed to create project'); setPending(null); return; }
+      projectId = data.data.id;
     } catch {
       setError('Something went wrong');
-      setLoading(false);
+      setPending(null);
+      return;
     }
+
+    // The project exists now, so a refused deploy (rate limit, quota, stopped account) is
+    // reported on the way to the project page rather than keeping the user in the dialog.
+    setPending('deploy');
+    const retryHint = 'Press Deploy on the project page to try again.';
+    let deployError: string | null = null;
+    try {
+      const deployRes = await fetch(`/api/projects/${projectId}/deploy`, { method: 'POST' });
+      if (!deployRes.ok) {
+        const deployData = await deployRes.json().catch(() => null);
+        deployError = deployData?.error?.message ?? retryHint;
+      }
+    } catch {
+      deployError = retryHint;
+    }
+    if (deployError) toast.error('Project created, but the deploy did not start', { description: deployError });
+    // Closed or left mid-request: don't pull the user back to this project.
+    if (mountedRef.current) router.push(`/projects/${projectId}?tab=deployments`);
+    onSuccess?.();
   };
 
   const connectedMap = Object.fromEntries(providers.map((p) => [p.provider, p])) as Record<SourceType, ProviderInfo | undefined>;
@@ -487,9 +516,9 @@ export function CreateProjectForm({ onSuccess, className, embedded = false, guid
         </div>
       )}
 
-      <Button type="submit" disabled={loading} className="w-full" size="lg">
-        {loading ? (
-          <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Creating…</>
+      <Button type="submit" disabled={pending !== null} className="w-full" size="lg">
+        {pending ? (
+          <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{pending === 'create' ? 'Creating…' : 'Starting deploy…'}</>
         ) : (
           'Create project'
         )}
