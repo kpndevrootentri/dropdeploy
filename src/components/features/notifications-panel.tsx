@@ -170,7 +170,7 @@ export function NotificationsPanel({ projectId }: { projectId: string }): React.
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
                 placeholder="https://hooks.slack.com/services/…"
-                className="h-8 font-mono text-sm"
+                className="h-8 font-mono"
                 required
               />
             </div>

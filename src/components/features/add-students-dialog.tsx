@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
+import { CODE_FIELD_PROPS } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { CopyValue } from '@/components/ui/copy-value';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -141,13 +142,14 @@ export function AddStudentsDialog({ cohortId, open, onOpenChange, onDone }: AddS
               <Label htmlFor="add-students-emails">Emails</Label>
               <Textarea
                 id="add-students-emails"
+                {...CODE_FIELD_PROPS}
                 value={text}
                 onChange={(e) => setText(e.target.value)}
                 rows={6}
                 autoFocus
                 aria-describedby="add-students-hint"
                 placeholder={'one@entri.me\ntwo@entri.me'}
-                className="font-mono text-xs"
+                className="font-mono md:text-xs"
               />
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <p id="add-students-hint" className="text-xs text-muted-foreground">One per line, or paste a list. Up to {MAX_EMAILS} at a time.</p>

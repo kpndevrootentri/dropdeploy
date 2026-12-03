@@ -3,6 +3,7 @@
 import { useRef, useState, useEffect, useCallback, useMemo } from 'react';
 import { useTerminal, type TerminalEntry } from '@/hooks/use-terminal';
 import { Loader2, Trash2, GripHorizontal } from 'lucide-react';
+import { CODE_FIELD_PROPS } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 
 // ---------------------------------------------------------------------------
@@ -436,11 +437,9 @@ export function ProjectTerminal({ projectId, containerName }: ProjectTerminalPro
                         placeholder="type command or / for shortcuts…"
                         aria-label="Terminal command"
                         autoComplete="off"
-                        autoCapitalize="none"
-                        autoCorrect="off"
-                        spellCheck={false}
+                        {...CODE_FIELD_PROPS}
                         className={cn(
-                            'flex-1 bg-transparent outline-hidden text-sm font-mono ml-2',
+                            'flex-1 bg-transparent outline-hidden text-base md:text-sm font-mono ml-2',
                             input.startsWith('/') ? 'text-violet-400' : 'text-gray-200',
                             'placeholder:text-zinc-600 disabled:opacity-50',
                         )}

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { Input, CODE_FIELD_PROPS } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
@@ -167,7 +167,7 @@ function AddAccessForm({
                 setError(null);
               }}
               className={cn(
-                'flex h-8 w-full max-w-[220px] rounded-md border border-input bg-background px-3 text-sm',
+                'flex h-8 w-full max-w-[220px] rounded-md border border-input bg-background px-3 text-base md:text-sm',
                 'ring-offset-background focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
               )}
             >
@@ -182,10 +182,11 @@ function AddAccessForm({
             </Label>
             <Input
               id="access-value"
+              {...CODE_FIELD_PROPS}
               value={value}
               onChange={(e) => setValue(e.target.value)}
               placeholder={mode === 'email' ? 'teammate@entri.me' : 'entri.me'}
-              className="font-mono text-sm h-8"
+              className="font-mono h-8"
               autoFocus
               required
             />

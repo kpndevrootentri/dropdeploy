@@ -310,7 +310,7 @@ function ContainerLogsDialog({ project, onClose }: { project: AdminProject | nul
             id="container-log-tail"
             value={tail}
             onChange={(e) => setTail(Number(e.target.value))}
-            className="h-8 rounded-md border border-input bg-background px-2 text-sm"
+            className="h-8 rounded-md border border-input bg-background px-2 text-base md:text-sm"
           >
             {LOG_TAILS.map((n) => <option key={n} value={n}>{n} lines</option>)}
           </select>
@@ -409,7 +409,7 @@ function TransferDialog({
               onChange={(e) => setNewOwnerId(e.target.value)}
               required
               disabled={!users}
-              className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50"
+              className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-base md:text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50"
             >
               <option value="">{users ? 'Choose a user…' : 'Loading users…'}</option>
               {candidates.map((u) => (

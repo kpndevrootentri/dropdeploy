@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { Input, CODE_FIELD_PROPS } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -132,7 +132,7 @@ export default function AdminPackagesPage(): React.ReactElement {
           <CardContent className="grid gap-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
             <div className="space-y-2">
               <Label htmlFor="package-name">Package name</Label>
-              <Input id="package-name" required maxLength={PACKAGE_NAME_MAX} placeholder="left-pad or @scope/name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+              <Input id="package-name" {...CODE_FIELD_PROPS} required maxLength={PACKAGE_NAME_MAX} placeholder="left-pad or @scope/name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
             </div>
             <div className="space-y-2">
               <Label htmlFor="package-reason">Reason (optional)</Label>

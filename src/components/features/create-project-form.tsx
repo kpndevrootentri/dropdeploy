@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { Input, CODE_FIELD_PROPS } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
@@ -351,7 +351,7 @@ export function CreateProjectForm({ onSuccess, className, embedded = false, guid
               placeholder="https://github.com/username/repo"
               aria-label="Repository URL"
               className={cn(
-                'font-mono text-sm',
+                'font-mono',
                 guide === 'url' && GUIDE_RING,
               )}
             />
@@ -368,6 +368,7 @@ export function CreateProjectForm({ onSuccess, className, embedded = false, guid
             <Label htmlFor="project-name" className="text-xs text-muted-foreground">Name</Label>
             <Input
               id="project-name"
+              {...CODE_FIELD_PROPS}
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="my-awesome-app"
@@ -381,6 +382,7 @@ export function CreateProjectForm({ onSuccess, className, embedded = false, guid
             <Label htmlFor="branch" className="text-xs text-muted-foreground">Branch</Label>
             <Input
               id="branch"
+              {...CODE_FIELD_PROPS}
               value={branch}
               onChange={(e) => setBranch(e.target.value)}
               placeholder="main"
@@ -402,7 +404,7 @@ export function CreateProjectForm({ onSuccess, className, embedded = false, guid
               placeholder="Brief description of the project…"
               maxLength={500}
               rows={2}
-              className="resize-none text-sm"
+              className="resize-none"
             />
           </div>
         ) : (

@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { Input, CODE_FIELD_PROPS } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { PROJECT_TYPES } from '@/types/project.types';
@@ -17,7 +17,7 @@ interface Plan {
   results?: { id: string; name: string; outcome: 'queued' | 'failed'; error?: string }[];
 }
 
-const selectClass = 'h-9 w-full rounded-md border bg-background px-2 text-sm';
+const selectClass = 'h-9 w-full rounded-md border bg-background px-2 text-base md:text-sm';
 
 export function RedeployAllDialog({
   open,
@@ -144,6 +144,7 @@ export function RedeployAllDialog({
                   </Label>
                   <Input
                     id="redeploy-confirm"
+                    {...CODE_FIELD_PROPS}
                     value={confirm}
                     onChange={(e) => setConfirm(e.target.value)}
                     autoComplete="off"

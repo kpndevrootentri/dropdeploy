@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { safeRedirectPath } from '@/lib/safe-redirect';
 import { Eye, EyeOff } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { Input, CODE_FIELD_PROPS } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 
@@ -82,6 +82,7 @@ function LoginForm(): React.ReactElement {
               <div className="relative">
                 <Input
                   id="password"
+                  {...CODE_FIELD_PROPS}
                   type={showPassword ? 'text' : 'password'}
                   autoComplete="current-password"
                   value={password}

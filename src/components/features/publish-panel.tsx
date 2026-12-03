@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { Input, CODE_FIELD_PROPS } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
@@ -249,6 +249,7 @@ export function PublishPanel({
               <Label htmlFor="pub-live-url" className="text-xs font-normal text-muted-foreground">Live URL</Label>
               <Input
                 id="pub-live-url"
+                {...CODE_FIELD_PROPS}
                 value={liveUrl}
                 onChange={(e) => setLiveUrl(e.target.value)}
                 placeholder="https://your-tool.domain.in"
@@ -259,6 +260,7 @@ export function PublishPanel({
               <Label htmlFor="pub-repo-url" className="text-xs font-normal text-muted-foreground">Repository URL</Label>
               <Input
                 id="pub-repo-url"
+                {...CODE_FIELD_PROPS}
                 value={repoUrl}
                 onChange={(e) => setRepoUrl(e.target.value)}
                 placeholder="https://github.com/you/repo"
@@ -269,6 +271,7 @@ export function PublishPanel({
               <Label htmlFor="pub-contact-url" className="text-xs font-normal text-muted-foreground">Contact / Support URL <span className="text-muted-foreground/60">(optional)</span></Label>
               <Input
                 id="pub-contact-url"
+                {...CODE_FIELD_PROPS}
                 value={contactUrl}
                 onChange={(e) => setContactUrl(e.target.value)}
                 placeholder="https://your-contact-page.com"

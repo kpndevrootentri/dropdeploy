@@ -435,7 +435,7 @@ export default function AdminBatchPage({ params }: { params: Promise<{ cohortId:
                 disabled={!batches}
                 value={moveTo}
                 onChange={(e) => setMoveTo(e.target.value)}
-                className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50"
+                className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-base md:text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50"
               >
                 <option value="">
                   {batchesError ? 'Could not load batches' : !batches ? 'Loading batches…' : batches.length ? 'Choose a batch…' : 'Its owner is not a student in any other batch'}

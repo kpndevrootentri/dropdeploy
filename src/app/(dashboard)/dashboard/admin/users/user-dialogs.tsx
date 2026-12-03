@@ -6,7 +6,7 @@
 import { useMemo, useState } from 'react';
 import { Eye, EyeOff, Mail } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { Input, CODE_FIELD_PROPS } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
@@ -220,18 +220,19 @@ export function ImportUsersDialog({ open, onOpenChange, onImported }: DialogProp
               <Label htmlFor="import-emails">Emails</Label>
               <Textarea
                 id="import-emails"
+                {...CODE_FIELD_PROPS}
                 value={text}
                 onChange={(e) => setText(e.target.value)}
                 rows={8}
                 placeholder={'one@entri.me\ntwo@entri.me'}
-                className="font-mono text-xs"
+                className="font-mono md:text-xs"
               />
               <div className="flex items-center justify-between gap-2">
                 <Input
                   type="file"
                   accept=".csv,.txt,text/csv,text/plain"
                   aria-label="Load emails from a CSV or text file"
-                  className="max-w-[60%] text-xs"
+                  className="max-w-[60%] md:text-xs"
                   onChange={async (e) => {
                     const file = e.target.files?.[0];
                     if (file) setText(await file.text());
@@ -386,6 +387,7 @@ export function ResetPasswordDialog({
               <div className="relative">
                 <Input
                   id="reset-password"
+                  {...CODE_FIELD_PROPS}
                   type={showPassword ? 'text' : 'password'}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}

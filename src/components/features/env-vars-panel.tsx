@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { Input, CODE_FIELD_PROPS } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
@@ -58,7 +58,7 @@ export function EnvironmentSelect({
       value={value}
       onChange={(e) => onChange(e.target.value as EnvEnvironment)}
       className={cn(
-        'flex h-8 w-full max-w-[200px] rounded-md border border-input bg-background px-3 text-sm',
+        'flex h-8 w-full max-w-[200px] rounded-md border border-input bg-background px-3 text-base md:text-sm',
         'ring-offset-background focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
       )}
     >
@@ -232,7 +232,7 @@ function EnvVarRow({
             onChange={(e) => setNewValue(e.target.value)}
             placeholder="Enter new value"
             aria-label={`New value for ${envVar.key}`}
-            className="flex-1 font-mono text-sm h-8"
+            className="flex-1 font-mono h-8"
             autoFocus
           />
           <Button
@@ -335,10 +335,11 @@ function AddEnvVarForm({
               <Label htmlFor="env-key" className="text-xs">Key</Label>
               <Input
                 id="env-key"
+                {...CODE_FIELD_PROPS}
                 value={key}
                 onChange={(e) => setKey(e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, ''))}
                 placeholder="MY_SECRET_KEY"
-                className="font-mono text-sm h-8"
+                className="font-mono h-8"
                 autoFocus
                 required
               />
@@ -351,7 +352,7 @@ function AddEnvVarForm({
                 value={value}
                 onChange={(e) => setValue(e.target.value)}
                 placeholder="secret_value"
-                className="font-mono text-sm h-8"
+                className="font-mono h-8"
                 required
               />
             </div>
