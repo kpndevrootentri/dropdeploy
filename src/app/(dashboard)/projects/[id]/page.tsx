@@ -15,6 +15,7 @@ import { FrameworkLogo, FRAMEWORK_CONFIG, getProjectUrl } from '@/components/ui/
 import { useFetchMutation } from '@/hooks/use-fetch-mutation';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
+import { TITLE_SUFFIX } from '@/lib/json-ld';
 import { ProjectTerminal } from '@/components/features/terminal';
 import { EnvVarsPanel } from '@/components/features/env-vars-panel';
 import { AccessListPanel } from '@/components/features/access-list-panel';
@@ -2354,6 +2355,8 @@ export default function ProjectDetailPage(): React.ReactElement {
 
   return (
     <div className="space-y-6">
+      {/* React hoists this into <head> ahead of the segment's metadata title, and removes it on unmount. */}
+      <title>{`${project.name}${TITLE_SUFFIX}`}</title>
       {/* Header */}
       <div className="flex items-start justify-between gap-4">
         <div className="flex items-start gap-3 min-w-0">

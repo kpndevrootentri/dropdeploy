@@ -12,6 +12,7 @@ import { NoPasswordPill, batchStage, formatDay } from '@/components/admin/batch-
 import { AddStudentsDialog } from '@/components/features/add-students-dialog';
 import { getProjectUrl } from '@/components/ui/framework-logo';
 import { DeploymentFailure } from '@/components/features/deployment-failure';
+import { TITLE_SUFFIX } from '@/lib/json-ld';
 
 /** GET /api/cohorts/[cohortId]: joinLink is null while joining is closed. */
 interface BatchView {
@@ -110,6 +111,7 @@ export default function BatchProjectsPage({ params }: { params: Promise<{ cohort
 
   return (
     <div className="space-y-6">
+      <title>{`${cohort.name}${TITLE_SUFFIX}`}</title>
       <div className="space-y-1">
         <Link href="/dashboard/batches" className="text-sm text-muted-foreground hover:text-foreground">← Your batches</Link>
         <div className="flex flex-wrap items-start justify-between gap-3">

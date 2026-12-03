@@ -12,6 +12,7 @@ import { CopyValue } from '@/components/ui/copy-value';
 import { adminRequest } from '@/components/admin/admin-request';
 import { JoiningPill, NoPasswordPill, RolePill, StagePill, batchStage, formatDay, isJoinable } from '@/components/admin/batch-status';
 import { AddStudentsDialog } from '@/components/features/add-students-dialog';
+import { ADMIN_TITLE_SUFFIX } from '@/lib/json-ld';
 
 interface Member {
   userId: string;
@@ -174,6 +175,7 @@ export default function AdminBatchPage({ params }: { params: Promise<{ cohortId:
 
   return (
     <div className="space-y-6">
+      <title>{`${cohort.name}${ADMIN_TITLE_SUFFIX}`}</title>
       <div className="space-y-3">
         <Link href="/dashboard/admin/batches" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
           <ArrowLeft className="h-4 w-4" aria-hidden />Batches

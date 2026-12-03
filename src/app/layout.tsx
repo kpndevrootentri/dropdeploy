@@ -2,14 +2,14 @@ import type { Metadata } from 'next';
 import '@/app/globals.css';
 import { ThemeProvider } from '@/components/theme-provider';
 import { Toaster } from '@/components/ui/sonner';
-import { SITE_URL, jsonLdScriptProps } from '@/lib/json-ld';
+import { SITE_URL, TITLE_SUFFIX, jsonLdScriptProps } from '@/lib/json-ld';
 
 export const metadata: Metadata = {
   // Without it Next builds the og:image URL on localhost, which link previews can't fetch
   metadataBase: new URL(SITE_URL),
   title: {
     default: 'Entrify — Deploy websites, apps and HTML pages in seconds',
-    template: '%s · Entrify',
+    template: `%s${TITLE_SUFFIX}`,
   },
   description:
     'Deploy static sites, Node.js, Next.js and Django apps, or one HTML page, from GitHub, the CLI, Claude Code or Claude Desktop, and get a live URL in seconds.',

@@ -2,6 +2,12 @@
 // NEXT_PUBLIC_ value. `||`, not `??`: an empty value would make `new URL(SITE_URL)` in the root layout throw.
 export const SITE_URL = (process.env.NEXT_PUBLIC_APP_URL || 'https://entrify.site').replace(/\/$/, '');
 
+/** Ends every tab title: the metadata title templates and the pages' own <title> build on it. */
+export const TITLE_SUFFIX = ' · Entrify';
+
+/** Ends every admin tab title: the admin layout's template and the batch page's own <title>. */
+export const ADMIN_TITLE_SUFFIX = ` · Admin${TITLE_SUFFIX}`;
+
 /** Spread onto a <script>. "<" is escaped so a value such as "</script>" can never close the tag. */
 export function jsonLdScriptProps(data: object): {
   type: 'application/ld+json';
