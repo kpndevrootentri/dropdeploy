@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Eye } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { getClientSession } from '@/lib/client-session';
 import { browser } from '@/lib/fetch-or-login';
 
 /** Shown on every dashboard page while an admin views the dashboard as another user. */
@@ -11,9 +12,8 @@ export function ImpersonationBanner(): React.ReactElement | null {
   const [exiting, setExiting] = useState(false);
 
   useEffect(() => {
-    fetch('/api/auth/session')
-      .then((res) => res.json())
-      .then((body) => setEmail(body?.data?.impersonating ? body.data.email : null))
+    getClientSession()
+      .then((session) => setEmail(session?.impersonating ? session.email : null))
       .catch(() => setEmail(null));
   }, []);
 

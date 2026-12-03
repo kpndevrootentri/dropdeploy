@@ -16,6 +16,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Button } from '@/components/ui/button';
+import { getClientSession, type ClientSession } from '@/lib/client-session';
 import {
   LogOut,
   Settings,
@@ -28,14 +29,6 @@ import {
   GraduationCap,
 } from 'lucide-react';
 
-interface Session {
-  userId: string;
-  email: string;
-  role?: string;
-  // In a batch as a student or mentor: shows the Batches item.
-  inCohort?: boolean;
-}
-
 function UserAvatar({ email }: { email: string }): React.ReactElement {
   const initials = email.slice(0, 2).toUpperCase();
   return (
@@ -46,7 +39,7 @@ function UserAvatar({ email }: { email: string }): React.ReactElement {
 }
 
 export function DashboardNav(): React.ReactElement {
-  const [session, setSession] = useState<Session | null>(null);
+  const [session, setSession] = useState<ClientSession | null>(null);
   const [loading, setLoading] = useState(true);
   const [loggingOut, setLoggingOut] = useState(false);
   const pathname = usePathname();
@@ -54,13 +47,10 @@ export function DashboardNav(): React.ReactElement {
   const isContributor = session?.role === 'CONTRIBUTOR';
 
   useEffect(() => {
-    fetch('/api/auth/session')
-      .then((res) => res.json())
-      .then((data) => {
-        if (data?.success && data?.data) setSession(data.data);
-        setLoading(false);
-      })
-      .catch(() => setLoading(false));
+    // A failed lookup shows the signed-out view; getClientSession drops failures, so the next load tries again.
+    getClientSession()
+      .then(setSession, () => {})
+      .finally(() => setLoading(false));
   }, []);
 
   const handleLogout = async (): Promise<void> => {
