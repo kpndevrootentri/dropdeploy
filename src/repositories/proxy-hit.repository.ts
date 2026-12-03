@@ -1,9 +1,11 @@
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 
 export interface IProxyHitRepository {
   /** One insert. Rows of a project deleted since they were recorded are skipped. */
   createMany(rows: Prisma.ProxyHitCreateManyInput[]): Promise<void>;
+  /** Hits per UTC day from `sinceDay` (YYYY-MM-DD) on, for one project or all; days with no hits are left out. */
+  countByDay(sinceDay: string, projectId?: string): Promise<{ date: string; count: number }[]>;
   countOlderThan(cutoff: Date): Promise<number>;
   deleteOlderThan(cutoff: Date): Promise<number>;
 }
@@ -21,6 +23,19 @@ export class ProxyHitRepository implements IProxyHitRepository {
       );
       await prisma.proxyHit.createMany({ data: rows.filter((row) => live.has(row.projectId)) });
     }
+  }
+
+  // Grouped in SQL: hits grow with tenant traffic, so loading each row would not scale.
+  // created_at is a UTC timestamp without time zone, so to_char yields the UTC day.
+  // The cutoff is a day string cast to timestamp: Prisma binds a JS Date as timestamptz,
+  // which would shift the comparison by the DB session's TimeZone.
+  async countByDay(sinceDay: string, projectId?: string): Promise<{ date: string; count: number }[]> {
+    return prisma.$queryRaw<{ date: string; count: number }[]>`
+      SELECT to_char(created_at, 'YYYY-MM-DD') AS date, COUNT(*)::int AS count
+      FROM proxy_hits
+      WHERE created_at >= ${sinceDay}::timestamp
+        ${projectId === undefined ? Prisma.empty : Prisma.sql`AND project_id = ${projectId}`}
+      GROUP BY 1`;
   }
 
   async countOlderThan(cutoff: Date): Promise<number> {

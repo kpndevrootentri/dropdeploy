@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { getSession } from '@/lib/get-session';
 import { requireContributor } from '@/lib/require-contributor';
 import { prisma } from '@/lib/prisma';
+import { proxyHitRepository } from '@/repositories/proxy-hit.repository';
 import { handleApiError } from '@/lib/api-error';
 
 /** The only ranges offered; anything else is rejected rather than run as an unbounded scan. */
@@ -29,7 +30,8 @@ function bucketByDay(
 /**
  * GET /api/admin/analytics?days=7|14|30|90
  * Platform-wide analytics for the admin panel. Contributor-only.
- * The per-day series and the range-only stats cover `days` (default 14); totals stay all-time.
+ * The per-day series, traffic and event stats cover `days` (default 14); user, project, deploy
+ * and showcase totals stay all-time.
  */
 export async function GET(req: NextRequest): Promise<NextResponse<unknown>> {
   try {
@@ -40,80 +42,32 @@ export async function GET(req: NextRequest): Promise<NextResponse<unknown>> {
     const now = new Date();
     const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
     const since = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
-    // Hits are counted from the first bucket's midnight so the SQL totals line up with the buckets.
+    // Hits are counted from the first bucket's midnight so the totals line up with the buckets.
     const hitDays = bucketByDay(now, [], days);
+    const hitsSince = new Date(`${hitDays[0].date}T00:00:00.000Z`);
 
-    const [
-      totalUsers,
-      newUsersThisWeek,
-      recentUsers,
-      totalProjects,
-      newProjectsThisWeek,
-      projectsByType,
-      recentProjects,
-      totalDeployments,
-      succeededDeployments,
-      failedDeployments,
-      deploysThisWeek,
-      recentDeployments,
-      totalHits,
-      hitsThisWeek,
-      recentHits,
-      deviceRows,
-      showcaseAggregate,
-      showcasePublished,
-      topShowcases,
-      eventsByType,
-      eventsThisWeek,
-      hitsByProject,
-      buildTimeRows,
-      failuresByStep,
-    ] = await Promise.all([
+    // A few small groups in turn rather than one Promise.all, so one page load leaves most of the DB pool free.
+    const [totalUsers, newUsersThisWeek, recentUsers, totalProjects, newProjectsThisWeek] = await Promise.all([
       prisma.user.count(),
       prisma.user.count({ where: { createdAt: { gte: weekAgo } } }),
       prisma.user.findMany({ where: { createdAt: { gte: since } }, select: { createdAt: true } }),
       prisma.project.count(),
       prisma.project.count({ where: { createdAt: { gte: weekAgo } } }),
+    ]);
+
+    const [projectsByType, recentProjects, totalDeployments, succeededDeployments, failedDeployments] = await Promise.all([
       prisma.project.groupBy({ by: ['type'], _count: { id: true }, orderBy: { _count: { id: 'desc' } } }),
       prisma.project.findMany({ where: { createdAt: { gte: since } }, select: { createdAt: true } }),
       prisma.deployment.count(),
       prisma.deployment.count({ where: { status: 'DEPLOYED' } }),
       prisma.deployment.count({ where: { status: 'FAILED' } }),
+    ]);
+
+    const [deploysThisWeek, recentDeployments, buildTimeRows, failuresByStep] = await Promise.all([
       prisma.deployment.count({ where: { createdAt: { gte: weekAgo } } }),
       prisma.deployment.findMany({
         where: { createdAt: { gte: since } },
         select: { createdAt: true, status: true },
-      }),
-      prisma.proxyHit.count(),
-      prisma.proxyHit.count({ where: { createdAt: { gte: weekAgo } } }),
-      // Grouped in SQL: hits grow with tenant traffic, so loading each row would not scale.
-      // created_at is a UTC timestamp without time zone, so to_char yields the UTC day.
-      // The cutoff is a day string cast to timestamp: Prisma binds a JS Date as timestamptz,
-      // which would shift the comparison by the DB session's TimeZone.
-      prisma.$queryRaw<{ date: string; count: number }[]>`
-        SELECT to_char(created_at, 'YYYY-MM-DD') AS date, COUNT(*)::int AS count
-        FROM proxy_hits WHERE created_at >= ${hitDays[0].date}::timestamp GROUP BY 1`,
-      prisma.proxyHit.groupBy({ by: ['device'], _count: { id: true } }),
-      prisma.projectShowcase.aggregate({ _count: { _all: true }, _sum: { viewCount: true } }),
-      prisma.projectShowcase.count({ where: { isPublished: true } }),
-      prisma.projectShowcase.findMany({
-        where: { isPublished: true },
-        orderBy: { viewCount: 'desc' },
-        take: 5,
-        select: { viewCount: true, project: { select: { name: true, slug: true } } },
-      }),
-      prisma.platformEvent.groupBy({
-        by: ['event'],
-        _count: { id: true },
-        orderBy: { _count: { id: 'desc' } },
-      }),
-      prisma.platformEvent.count({ where: { createdAt: { gte: weekAgo } } }),
-      prisma.proxyHit.groupBy({
-        by: ['projectId'],
-        where: { createdAt: { gte: since } },
-        _count: { id: true },
-        orderBy: { _count: { id: 'desc' } },
-        take: 10,
       }),
       // Real builds only: rollbacks reuse an image and uploads have no build, so both would drag the times down.
       prisma.$queryRaw<{ p50: number | null; p95: number | null; count: number }[]>`
@@ -133,6 +87,36 @@ export async function GET(req: NextRequest): Promise<NextResponse<unknown>> {
       }),
     ]);
 
+    const [hitRows, deviceRows, hitsByProject] = await Promise.all([
+      proxyHitRepository.countByDay(hitDays[0].date),
+      prisma.proxyHit.groupBy({ by: ['device'], where: { createdAt: { gte: hitsSince } }, _count: { id: true } }),
+      prisma.proxyHit.groupBy({
+        by: ['projectId'],
+        where: { createdAt: { gte: hitsSince } },
+        _count: { id: true },
+        orderBy: { _count: { id: 'desc' } },
+        take: 10,
+      }),
+    ]);
+
+    const [showcaseAggregate, showcasePublished, topShowcases, eventsByType, eventsThisWeek] = await Promise.all([
+      prisma.projectShowcase.aggregate({ _count: { _all: true }, _sum: { viewCount: true } }),
+      prisma.projectShowcase.count({ where: { isPublished: true } }),
+      prisma.projectShowcase.findMany({
+        where: { isPublished: true },
+        orderBy: { viewCount: 'desc' },
+        take: 5,
+        select: { viewCount: true, project: { select: { name: true, slug: true } } },
+      }),
+      prisma.platformEvent.groupBy({
+        by: ['event'],
+        where: { createdAt: { gte: since } },
+        _count: { id: true },
+        orderBy: { _count: { id: 'desc' } },
+      }),
+      prisma.platformEvent.count({ where: { createdAt: { gte: weekAgo } } }),
+    ]);
+
     const topProjectRows = await prisma.project.findMany({
       where: { id: { in: hitsByProject.map((h) => h.projectId) } },
       select: { id: true, name: true, slug: true },
@@ -142,6 +126,7 @@ export async function GET(req: NextRequest): Promise<NextResponse<unknown>> {
       return { name: project?.name ?? '(deleted)', slug: project?.slug ?? '', hits: h._count?.id ?? 0 };
     });
     const buildTimes = buildTimeRows[0] ?? { p50: null, p95: null, count: 0 };
+    const hitsByDay = hitDays.map((d) => ({ ...d, count: hitRows.find((h) => h.date === d.date)?.count ?? 0 }));
 
     // Deployment frequency by day
     const deployDayMap = new Map<string, { total: number; succeeded: number; failed: number }>();
@@ -196,12 +181,10 @@ export async function GET(req: NextRequest): Promise<NextResponse<unknown>> {
           failuresByStep: failuresByStep.map((r) => ({ step: r.buildStep, count: r._count?.id ?? 0 })),
         },
         traffic: {
-          totalHits,
-          hitsThisWeek,
-          byDay: hitDays.map((d) => ({
-            ...d,
-            count: recentHits.find((h) => h.date === d.date)?.count ?? 0,
-          })),
+          totalHits: hitsByDay.reduce((sum, d) => sum + d.count, 0),
+          // The last 7 buckets, so the week never exceeds the range total.
+          hitsThisWeek: hitsByDay.slice(-7).reduce((sum, d) => sum + d.count, 0),
+          byDay: hitsByDay,
           deviceBreakdown,
           topProjects,
         },

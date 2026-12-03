@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/get-session';
 import { projectService } from '@/services/project';
 import { prisma } from '@/lib/prisma';
+import { proxyHitRepository } from '@/repositories/proxy-hit.repository';
 import { handleApiError } from '@/lib/api-error';
 
 /**
@@ -21,9 +22,17 @@ export async function GET(
     const now = new Date();
     const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
     const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-    const fourteenDaysAgo = new Date(now.getTime() - 14 * 24 * 60 * 60 * 1000);
 
-    const [total, deployedCount, failedCount, latestDeployed, recentDeployments, totalHits, hitsThisWeek, rawHits, deviceRows] =
+    // Traffic: 14 daily slots, counted in SQL from the first slot's midnight so no hit falls outside them
+    const hitDayMap = new Map<string, number>();
+    for (let i = 13; i >= 0; i--) {
+      const d = new Date(now);
+      d.setDate(d.getDate() - i);
+      hitDayMap.set(d.toISOString().slice(0, 10), 0);
+    }
+    const [firstHitDay] = hitDayMap.keys();
+
+    const [total, deployedCount, failedCount, latestDeployed, recentDeployments, totalHits, hitsThisWeek, hitRows, deviceRows] =
       await Promise.all([
         prisma.deployment.count({ where: { projectId: id } }),
         prisma.deployment.count({ where: { projectId: id, status: 'DEPLOYED' } }),
@@ -40,10 +49,7 @@ export async function GET(
         }),
         prisma.proxyHit.count({ where: { projectId: id } }),
         prisma.proxyHit.count({ where: { projectId: id, createdAt: { gte: weekAgo } } }),
-        prisma.proxyHit.findMany({
-          where: { projectId: id, createdAt: { gte: fourteenDaysAgo } },
-          select: { createdAt: true },
-        }),
+        proxyHitRepository.countByDay(firstHitDay, id),
         prisma.proxyHit.groupBy({
           by: ['device'],
           where: { projectId: id },
@@ -107,16 +113,8 @@ export async function GET(
         status: d.status,
       }));
 
-    // Traffic: bucket proxy hits into 14-day daily slots
-    const hitDayMap = new Map<string, number>();
-    for (let i = 13; i >= 0; i--) {
-      const d = new Date(now);
-      d.setDate(d.getDate() - i);
-      hitDayMap.set(d.toISOString().slice(0, 10), 0);
-    }
-    for (const { createdAt } of rawHits) {
-      const key = createdAt.toISOString().slice(0, 10);
-      hitDayMap.set(key, (hitDayMap.get(key) ?? 0) + 1);
+    for (const { date, count } of hitRows) {
+      if (hitDayMap.has(date)) hitDayMap.set(date, count);
     }
     const hitsByDay = Array.from(hitDayMap.entries()).map(([date, count]) => ({ date, count }));
 
