@@ -70,7 +70,6 @@ interface Deployment {
   containerPort: number | null;
   buildStep: string | null;
   failureReason: string | null;
-  buildLog: string | null;
   commitHash: string | null;
   startedAt: string | null;
   completedAt: string | null;
@@ -2244,22 +2243,24 @@ export default function ProjectDetailPage(): React.ReactElement {
     fetchProject();
   }, [fetchProject]);
 
-  // Always poll — fast (2.5s) when a build is running, slow (5s) when idle.
-  // This ensures externally triggered deployments (e.g. from the CLI) appear without a manual refresh.
-  useEffect(() => {
-    if (!project) return;
+  // Derived during render (undefined until loaded), so the poll below is not rebuilt on every new `deployments` array.
+  const hasInProgress = project?.deployments.some((d) => d.status === 'QUEUED' || d.status === 'BUILDING');
 
-    const hasInProgress = project.deployments.some(
-      (d) => d.status === 'QUEUED' || d.status === 'BUILDING'
-    );
-    const intervalMs = hasInProgress ? POLL_INTERVAL_MS : 5000;
+  // Always poll — fast (2.5s) when a build is running, slow (15s) when idle.
+  // This ensures externally triggered deployments (e.g. from the CLI) appear without a manual refresh.
+  // Hidden tabs skip the tick and catch up once when shown again.
+  useEffect(() => {
+    if (hasInProgress === undefined) return;
+
+    const intervalMs = hasInProgress ? POLL_INTERVAL_MS : 15_000;
 
     if (pollRef.current) {
       clearInterval(pollRef.current);
       pollRef.current = null;
     }
 
-    pollRef.current = setInterval(() => {
+    const poll = (): void => {
+      if (document.hidden) return;
       fetch(`/api/projects/${params.id}`)
         .then((res) => res.json())
         .then((data) => {
@@ -2293,15 +2294,18 @@ export default function ProjectDetailPage(): React.ReactElement {
           }
         })
         .catch(() => { });
-    }, intervalMs);
+    };
+    pollRef.current = setInterval(poll, intervalMs);
+    document.addEventListener('visibilitychange', poll);
 
     return () => {
+      document.removeEventListener('visibilitychange', poll);
       if (pollRef.current) {
         clearInterval(pollRef.current);
         pollRef.current = null;
       }
     };
-  }, [project?.deployments, params.id]);
+  }, [hasInProgress, params.id]);
 
   const handleDeploy = useCallback(() => {
     resetDeploy();

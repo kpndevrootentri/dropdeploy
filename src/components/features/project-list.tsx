@@ -94,13 +94,18 @@ export function ProjectList({
       return;
     }
     if (pollRef.current) return;
-    pollRef.current = setInterval(() => {
+    // Hidden tabs skip the tick and catch up once when shown again.
+    const poll = (): void => {
+      if (document.hidden) return;
       fetch('/api/projects')
         .then((res) => res.json())
         .then(applyResponse)
         .catch(() => {});
-    }, POLL_INTERVAL_MS);
+    };
+    pollRef.current = setInterval(poll, POLL_INTERVAL_MS);
+    document.addEventListener('visibilitychange', poll);
     return () => {
+      document.removeEventListener('visibilitychange', poll);
       if (pollRef.current) {
         clearInterval(pollRef.current);
         pollRef.current = null;
