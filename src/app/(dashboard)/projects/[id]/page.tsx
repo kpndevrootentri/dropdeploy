@@ -59,7 +59,7 @@ import {
 } from 'lucide-react';
 import { PublishPanel } from '@/components/features/publish-panel';
 import { ReuploadCard } from '@/components/features/reupload-card';
-import { DeploymentFailure } from '@/components/features/deployment-failure';
+import { DeploymentFailure, previousVersionNotice } from '@/components/features/deployment-failure';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -102,6 +102,8 @@ interface ProjectDetail {
   createdAt: string;
   updatedAt: string;
   deployments: Deployment[];
+  /** The deployment the site serves, which may be older than `deployments`; null when none does. */
+  liveDeployment: Deployment | null;
   /** Commit of the newest successful deployment older than `deployments`. */
   previousDeployedCommit?: string | null;
 }
@@ -1596,8 +1598,7 @@ function SettingsPanel({
 function AdvancedPanel({ project }: { project: ProjectDetail }): React.ReactElement {
   const [copiedCommand, setCopiedCommand] = useState<string | null>(null);
 
-  const latestDeployment = project.deployments[0];
-  const isDeployed = latestDeployment?.status === 'DEPLOYED';
+  const liveDeployment = project.liveDeployment;
   const containerName = `dropdeploy-${project.slug}`;
   const imageName = `dropdeploy/${project.slug}:latest`;
 
@@ -1643,7 +1644,7 @@ function AdvancedPanel({ project }: { project: ProjectDetail }): React.ReactElem
 
   return (
     <div className="space-y-6">
-      {!isDeployed ? (
+      {!liveDeployment ? (
         <Card>
           <CardHeader>
             <CardTitle className="text-base">No Deployment</CardTitle>
@@ -1714,13 +1715,13 @@ function AdvancedPanel({ project }: { project: ProjectDetail }): React.ReactElem
                   </div>
                 </div>
 
-                {latestDeployment.containerPort && (
+                {liveDeployment.containerPort && (
                   <div>
                     <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-1">
                       Host Port
                     </p>
                     <code className="text-sm font-mono bg-muted px-2 py-1 rounded">
-                      {latestDeployment.containerPort}
+                      {liveDeployment.containerPort}
                     </code>
                   </div>
                 )}
@@ -2023,22 +2024,24 @@ function OverviewPanel({
   const framework = (project.type in FRAMEWORK_CONFIG ? project.type : 'STATIC') as FrameworkType;
 
   const latestDeployment = project.deployments[0];
-  const isDeployed = latestDeployment?.status === 'DEPLOYED';
-  const deployUrl = getProjectUrl(project.slug, latestDeployment?.containerPort ?? undefined);
+  const livePort = project.liveDeployment?.containerPort;
+  const isDeployed = !!project.liveDeployment;
+  const notice = previousVersionNotice(latestDeployment, project.liveDeployment, project.stoppedAt);
+  const deployUrl = getProjectUrl(project.slug, livePort ?? undefined);
 
   // Get local IP for network access
   useEffect(() => {
-    if (isDeployed && latestDeployment?.containerPort) {
+    if (livePort) {
       getLocalIP().then(ip => {
         if (ip) {
           setLocalIP(ip);
         }
       });
     }
-  }, [isDeployed, latestDeployment?.containerPort]);
+  }, [livePort]);
 
-  const localUrl = localIP && latestDeployment?.containerPort
-    ? `http://${localIP}:${latestDeployment.containerPort}`
+  const localUrl = localIP && livePort
+    ? `http://${localIP}:${livePort}`
     : null;
 
   const handleCopyUrl = (url: string): void => {
@@ -2054,11 +2057,16 @@ function OverviewPanel({
         <p className="text-sm text-destructive" role="alert">{deployError}</p>
       )}
 
-      {/* Outside the banner: after a failed redeploy the older live container is still the one that is down. */}
       {!project.stoppedAt && project.unhealthySince && (
         <p className="text-sm text-destructive" role="alert">
           Stopped responding {formatRelative(project.unhealthySince)}: {project.healthReason} Redeploy to start a fresh
-          container{isDeployed && ', or open Advanced → Terminal'}.
+          container, or open Advanced → Terminal.
+        </p>
+      )}
+
+      {notice && (
+        <p className={cn('text-sm', latestDeployment?.status === 'FAILED' ? 'text-destructive' : 'text-muted-foreground')}>
+          {notice}
         </p>
       )}
 
@@ -2164,7 +2172,7 @@ function OverviewPanel({
             )}
             <div>
               <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-1">Status</p>
-              <span className="text-sm">{project.stoppedAt ? 'Stopped' : isDeployed ? 'Live' : isInProgress ? 'Deploying' : 'Inactive'}</span>
+              <span className="text-sm">{project.stoppedAt ? 'Stopped' : isInProgress ? 'Deploying' : isDeployed ? 'Live' : 'Inactive'}</span>
             </div>
             {project.githubUrl && (
               <div className="sm:col-span-2 lg:col-span-3">
@@ -2184,10 +2192,10 @@ function OverviewPanel({
               <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-1">Slug</p>
               <p className="text-sm font-mono">{project.slug}</p>
             </div>
-            {latestDeployment?.containerPort && (
+            {livePort && (
               <div>
                 <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-1">Port</p>
-                <p className="text-sm font-mono">{latestDeployment.containerPort}</p>
+                <p className="text-sm font-mono">{livePort}</p>
               </div>
             )}
             <div>
@@ -2426,7 +2434,7 @@ export default function ProjectDetailPage(): React.ReactElement {
               projectId={project.id}
               projectName={project.name}
               projectSlug={project.slug}
-              defaultLiveUrl={isInProgress || !latestDeployment ? '' : getProjectUrl(project.slug, latestDeployment?.containerPort ?? undefined)}
+              defaultLiveUrl={project.liveDeployment ? getProjectUrl(project.slug, project.liveDeployment.containerPort) : ''}
               defaultRepoUrl={project.githubUrl ?? ''}
             />
           )}

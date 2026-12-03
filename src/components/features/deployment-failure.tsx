@@ -24,3 +24,25 @@ export function DeploymentFailure({ buildStep, failureReason, className }: {
     </p>
   );
 }
+
+/** Whether the site serves a deployment older than the latest one. */
+export function isOlderVersionLive(
+  latest: { id: string } | undefined,
+  live: { id: string } | null | undefined,
+  stoppedAt: string | null | undefined,
+): boolean {
+  // A stopped site keeps its live row but the proxy does not serve it.
+  return !stoppedAt && !!latest && !!live && latest.id !== live.id;
+}
+
+/** Says the older version still serves when the newest deploy failed or was cancelled; null otherwise. */
+export function previousVersionNotice(
+  latest: { id: string; status: string } | undefined,
+  live: { id: string } | null | undefined,
+  stoppedAt: string | null | undefined,
+): string | null {
+  if (!latest || !isOlderVersionLive(latest, live, stoppedAt)) return null;
+  if (latest.status === 'FAILED') return 'Latest deploy failed. Your previous version is still live.';
+  if (latest.status === 'CANCELLED') return 'Latest deploy was cancelled. Your previous version is still live.';
+  return null;
+}

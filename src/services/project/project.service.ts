@@ -1,4 +1,4 @@
-import { projectRepository, type IProjectRepository } from '@/repositories/project.repository';
+import { projectRepository, type IProjectRepository, type ProjectWithLiveDeployment } from '@/repositories/project.repository';
 import { userRepository, type IUserRepository } from '@/repositories/user.repository';
 import { dockerOps, type IDockerOps } from '@/lib/docker-ops';
 import { NotFoundError, QuotaExceededError } from '@/lib/errors';
@@ -6,16 +6,6 @@ import { clearProxyCache } from '@/lib/proxy-cache';
 import { startsPrivate, type CreateProjectDto, type UpdateProjectDto } from '@/types/project.types';
 import type { Project } from '@prisma/client';
 import { cohortService, type CohortService } from '@/services/cohort/cohort.service';
-
-export type ProjectWithDeployments = Project & {
-  deployments: Array<{
-    id: string;
-    status: string;
-    subdomain: string | null;
-    containerPort: number | null;
-    createdAt: Date;
-  }>;
-};
 
 export class ProjectService {
   constructor(
@@ -39,7 +29,7 @@ export class ProjectService {
   async getByIdWithDeployments(
     id: string,
     userId: string
-  ): Promise<ProjectWithDeployments> {
+  ): Promise<ProjectWithLiveDeployment> {
     const project = await this.projectRepo.findByIdWithDeployments(id);
     if (!project) {
       throw new NotFoundError('Project');
@@ -47,10 +37,10 @@ export class ProjectService {
     if (project.userId !== userId) {
       throw new NotFoundError('Project');
     }
-    return project as ProjectWithDeployments;
+    return project;
   }
 
-  async listByUser(userId: string): Promise<Project[]> {
+  async listByUser(userId: string): Promise<ProjectWithLiveDeployment[]> {
     return this.projectRepo.findByUserId(userId);
   }
 

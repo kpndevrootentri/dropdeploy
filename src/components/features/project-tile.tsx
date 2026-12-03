@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { ExternalLink, Copy, Check, Link2Off, Rocket, Loader2, AlertCircle, Hammer, CheckCircle2 } from 'lucide-react';
 import { useFetchMutation } from '@/hooks/use-fetch-mutation';
-import { DeploymentFailure } from '@/components/features/deployment-failure';
+import { DeploymentFailure, previousVersionNotice } from '@/components/features/deployment-failure';
 import { cn } from '@/lib/utils';
 
 export interface ProjectItem {
@@ -26,15 +26,20 @@ export interface ProjectItem {
   /** Set by the health sweep while the live container is not answering. */
   unhealthySince?: string | null;
   healthReason?: string | null;
-  deployments?: Array<{
-    id: string;
-    status: string;
-    subdomain: string | null;
-    containerPort: number | null;
-    buildStep: string | null;
-    failureReason?: string | null;
-    createdAt: string;
-  }>;
+  /** The newest deployment only. */
+  deployments?: TileDeployment[];
+  /** The deployment the site serves, which may be older than the newest; null when none does. */
+  liveDeployment?: TileDeployment | null;
+}
+
+interface TileDeployment {
+  id: string;
+  status: string;
+  subdomain: string | null;
+  containerPort: number | null;
+  buildStep: string | null;
+  failureReason?: string | null;
+  createdAt: string;
 }
 
 export interface ProjectTileProps {
@@ -54,12 +59,13 @@ export function ProjectTile({
 
   const framework: FrameworkType = (project.type in FRAMEWORK_CONFIG ? project.type : 'STATIC') as FrameworkType;
   const latestDeployment = project.deployments?.[0];
+  const liveDeployment = project.liveDeployment;
   const status = latestDeployment?.status;
-  const hasDeployed = status === 'DEPLOYED';
+  const hasDeployed = !!liveDeployment;
   const isInProgress = status === 'QUEUED' || status === 'BUILDING';
   const isFailed = status === 'FAILED';
-  const url = getProjectUrl(project.slug, latestDeployment?.containerPort ?? undefined);
-  // Also shown when the latest deployment failed: the older live container is still the one that is down.
+  const notice = previousVersionNotice(latestDeployment, liveDeployment, project.stoppedAt);
+  const url = getProjectUrl(project.slug, liveDeployment?.containerPort ?? undefined);
   const downBadge = !project.stoppedAt && project.unhealthySince ? (
     <Badge variant="destructive" className="text-xs font-normal" title={project.healthReason ?? undefined}>
       Down
@@ -76,6 +82,37 @@ export function ProjectTile({
       if (result) onDeploySuccess?.();
     });
   }, [project.id, execute, reset, onDeploySuccess]);
+
+  const progress = isInProgress ? (
+    <div className="rounded-md border border-dashed bg-muted/30 px-3 py-2">
+      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+        <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden />
+        <span>
+          {status === 'QUEUED' ? 'Queued – waiting for worker…' : 'Building – deploying your app…'}
+        </span>
+      </div>
+      {status === 'BUILDING' && latestDeployment?.buildStep && (
+        <BuildProgress currentStep={latestDeployment.buildStep} />
+      )}
+    </div>
+  ) : null;
+
+  const failure = isFailed && latestDeployment ? (
+    <div className="flex items-start gap-2 rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+      <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden />
+      <div className="min-w-0 space-y-1">
+        {notice && <p className="font-medium">{notice}</p>}
+        {latestDeployment.buildStep || latestDeployment.failureReason ? (
+          <DeploymentFailure buildStep={latestDeployment.buildStep} failureReason={latestDeployment.failureReason} />
+        ) : (
+          !notice && <p className="font-medium">Deployment failed</p>
+        )}
+        <Link href={`/projects/${project.id}?tab=deployments`} className="font-medium underline underline-offset-2">
+          View build log
+        </Link>
+      </div>
+    </div>
+  ) : null;
 
   return (
     <Card className="flex flex-col overflow-hidden transition-shadow hover:shadow-md">
@@ -104,35 +141,8 @@ export function ProjectTile({
 
         {!hasDeployed ? (
           <div className="mt-auto space-y-3">
-            {downBadge}
-            {isInProgress && (
-              <div className="rounded-md border border-dashed bg-muted/30 px-3 py-2">
-                <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden />
-                  <span>
-                    {status === 'QUEUED' ? 'Queued – waiting for worker…' : 'Building – deploying your app…'}
-                  </span>
-                </div>
-                {status === 'BUILDING' && latestDeployment?.buildStep && (
-                  <BuildProgress currentStep={latestDeployment.buildStep} />
-                )}
-              </div>
-            )}
-            {isFailed && latestDeployment && (
-              <div className="flex items-start gap-2 rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden />
-                <div className="min-w-0 space-y-1">
-                  {latestDeployment.buildStep || latestDeployment.failureReason ? (
-                    <DeploymentFailure buildStep={latestDeployment.buildStep} failureReason={latestDeployment.failureReason} />
-                  ) : (
-                    <p className="font-medium">Deployment failed</p>
-                  )}
-                  <Link href={`/projects/${project.id}?tab=deployments`} className="font-medium underline underline-offset-2">
-                    View build log
-                  </Link>
-                </div>
-              </div>
-            )}
+            {progress}
+            {failure}
             {!isInProgress && (
               <div className="flex items-center gap-2 rounded-md border border-dashed bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
                 <Link2Off className="h-4 w-4 shrink-0" />
@@ -163,6 +173,9 @@ export function ProjectTile({
           </div>
         ) : (
           <div className="mt-auto space-y-2">
+            {progress}
+            {failure}
+            {status === 'CANCELLED' && notice && <p className="text-xs text-muted-foreground">{notice}</p>}
             <div
               className="flex items-center gap-2 rounded-md border bg-muted/50 px-2 py-1.5 text-xs"
               data-tour="live_url"

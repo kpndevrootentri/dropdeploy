@@ -1,6 +1,7 @@
 import type { Cohort, CohortMember, CohortRole, Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { userRepository, type NewInvite, type NewUserQuotas } from '@/repositories/user.repository';
+import { LIVE_WHERE, withLive } from '@/repositories/deployment.repository';
 
 export type CohortWithCounts = Cohort & { _count: { members: number; projects: number } };
 
@@ -12,17 +13,23 @@ export type CohortMemberRow = CohortMember & {
 
 export type MembershipWithCohort = CohortMember & { cohort: Cohort };
 
+const COHORT_DEPLOYMENT_SELECT = {
+  id: true, status: true, subdomain: true, containerPort: true, createdAt: true, buildStep: true, failureReason: true,
+} satisfies Prisma.DeploymentSelect;
+
+type CohortDeployment = Prisma.DeploymentGetPayload<{ select: typeof COHORT_DEPLOYMENT_SELECT }>;
+
 export interface CohortProjectRow {
   id: string;
   name: string;
   slug: string;
   type: string;
   isPrivate: boolean;
+  stoppedAt: Date | null;
   user: { id: string; email: string; name: string | null };
-  deployments: Array<{
-    id: string; status: string; subdomain: string | null; containerPort: number | null; createdAt: Date;
-    buildStep: string | null; failureReason: string | null;
-  }>;
+  deployments: CohortDeployment[];
+  /** The deployment the site serves, which may be older than the latest; null when none does. */
+  liveDeployment: CohortDeployment | null;
 }
 
 /** An account, and its membership in one batch: active, ended, or null if never in it. */
@@ -67,7 +74,7 @@ export interface ICohortRepository {
   isActiveMentor(cohortId: string, userId: string): Promise<boolean>;
   /** The user's memberships that have not ended, in batches that are not archived. */
   listActiveMemberships(userId: string): Promise<MembershipWithCohort[]>;
-  /** The batch's projects with their owner and latest deployment. */
+  /** The batch's projects with their owner, latest deployment and live deployment. */
   listProjects(cohortId: string): Promise<CohortProjectRow[]>;
   /** Puts the user's own project in the batch, only if it is in no batch. False if nothing changed. */
   addProject(projectId: string, userId: string, cohortId: string): Promise<boolean>;
@@ -157,23 +164,24 @@ export class CohortRepository implements ICohortRepository {
   }
 
   async listProjects(cohortId: string): Promise<CohortProjectRow[]> {
-    return prisma.project.findMany({
-      where: { cohortId },
-      select: {
-        id: true,
-        name: true,
-        slug: true,
-        type: true,
-        isPrivate: true,
-        user: { select: { id: true, email: true, name: true } },
-        deployments: {
-          orderBy: { createdAt: 'desc' },
-          take: 1,
-          select: { id: true, status: true, subdomain: true, containerPort: true, createdAt: true, buildStep: true, failureReason: true },
+    const [projects, live] = await Promise.all([
+      prisma.project.findMany({
+        where: { cohortId },
+        select: {
+          id: true,
+          name: true,
+          slug: true,
+          type: true,
+          isPrivate: true,
+          stoppedAt: true,
+          user: { select: { id: true, email: true, name: true } },
+          deployments: { orderBy: { createdAt: 'desc' }, take: 1, select: COHORT_DEPLOYMENT_SELECT },
         },
-      },
-      orderBy: { createdAt: 'asc' },
-    });
+        orderBy: { createdAt: 'asc' },
+      }),
+      prisma.deployment.findMany({ where: { ...LIVE_WHERE, project: { cohortId } }, select: { ...COHORT_DEPLOYMENT_SELECT, projectId: true } }),
+    ]);
+    return withLive(projects, live);
   }
 
   // Each is one conditional UPDATE, so double clicks and a student racing an admin can't both win.

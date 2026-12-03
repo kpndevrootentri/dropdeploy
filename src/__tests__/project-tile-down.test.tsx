@@ -4,10 +4,12 @@
 import { render, screen } from '@testing-library/react';
 import { ProjectTile, type ProjectItem } from '@/components/features/project-tile';
 
+const live = { id: 'd1', status: 'DEPLOYED', subdomain: 'shop', containerPort: 4001, buildStep: null, createdAt: '2026-11-01T00:00:00.000Z' };
 const project: ProjectItem = {
   id: 'p1', name: 'shop', slug: 'shop', description: null, source: 'GITHUB', type: 'NODEJS', githubUrl: null,
   createdAt: '2026-11-01T00:00:00.000Z', unhealthySince: '2026-11-27T10:00:00.000Z', healthReason: "The site's container is missing.",
-  deployments: [{ id: 'd1', status: 'DEPLOYED', subdomain: 'shop', containerPort: 4001, buildStep: null, createdAt: '2026-11-01T00:00:00.000Z' }],
+  deployments: [live],
+  liveDeployment: live,
 };
 
 describe('ProjectTile', () => {
@@ -18,7 +20,7 @@ describe('ProjectTile', () => {
 
   it('still shows Down when a redeploy failed and the older live container is the one down', () => {
     const failed = { id: 'd2', status: 'FAILED', subdomain: null, containerPort: null, buildStep: null, createdAt: '2026-11-27T11:00:00.000Z' };
-    render(<ProjectTile project={{ ...project, deployments: [failed, ...project.deployments!] }} onCopyUrl={jest.fn()} copiedUrl={null} />);
+    render(<ProjectTile project={{ ...project, deployments: [failed] }} onCopyUrl={jest.fn()} copiedUrl={null} />);
     expect(screen.getByText('Down').getAttribute('title')).toBe("The site's container is missing.");
   });
 

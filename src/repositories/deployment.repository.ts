@@ -25,6 +25,15 @@ export const SUMMARY_SELECT = {
   projectId: true, createdAt: true, updatedAt: true,
 } satisfies Prisma.DeploymentSelect;
 
+/** A project's deployment the proxy serves: going live gives it the project's slug as subdomain and clears the others'. */
+export const LIVE_WHERE = { status: 'DEPLOYED', subdomain: { not: null } } satisfies Prisma.DeploymentWhereInput;
+
+/** Gives each project its deployment from `live` (rows matching LIVE_WHERE), or null. */
+export function withLive<P extends { id: string }, D extends { projectId: string }>(projects: P[], live: D[]): (P & { liveDeployment: D | null })[] {
+  const liveByProject = new Map(live.map((d) => [d.projectId, d]));
+  return projects.map((p) => ({ ...p, liveDeployment: liveByProject.get(p.id) ?? null }));
+}
+
 export interface IDeploymentRepository {
   findById(id: string): Promise<Deployment | null>;
   findByIdWithProject(id: string): Promise<DeploymentWithProject | null>;
@@ -331,7 +340,7 @@ export class DeploymentRepository implements IDeploymentRepository {
   async findLiveContainers(): Promise<LiveContainer[]> {
     return prisma.deployment.findMany({
       // Live as the proxy reads it: activate() leaves older deployments DEPLOYED without a subdomain.
-      where: { status: 'DEPLOYED', servingMethod: 'CONTAINER', subdomain: { not: null }, containerPort: { not: null } },
+      where: { ...LIVE_WHERE, servingMethod: 'CONTAINER', containerPort: { not: null } },
       select: LIVE_CONTAINER_SELECT,
     });
   }

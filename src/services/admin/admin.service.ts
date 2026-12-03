@@ -617,7 +617,7 @@ export class AdminService {
       githubUrl: p.githubUrl,
       userId: p.userId,
       ownerEmail: p.user.email,
-      lastStatus: p.deployments[0]?.status ?? null,
+      live: !!p.liveDeployment,
       stoppedAt: p.stoppedAt,
       ownerSuspendedAt: p.user.suspendedAt,
     }));

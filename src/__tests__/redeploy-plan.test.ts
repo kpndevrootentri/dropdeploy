@@ -10,7 +10,7 @@ function project(overrides: Partial<RedeployCandidate>): RedeployCandidate {
     githubUrl: 'https://github.com/acme/site',
     userId: 'u1',
     ownerEmail: 'dev@entri.me',
-    lastStatus: 'DEPLOYED',
+    live: true,
     stoppedAt: null,
     ownerSuspendedAt: null,
     ...overrides,
@@ -20,15 +20,16 @@ function project(overrides: Partial<RedeployCandidate>): RedeployCandidate {
 describe('planRedeployAll', () => {
   const projects = [
     project({ id: 'ok' }),
-    project({ id: 'failed-last-time', lastStatus: 'FAILED' }),
+    // Its newest deploy failed, but an older one is still live.
+    project({ id: 'failed-last-time' }),
     project({ id: 'upload', source: 'UPLOAD', githubUrl: null }),
     project({ id: 'no-repo', githubUrl: null }),
-    project({ id: 'never', lastStatus: null }),
+    project({ id: 'never', live: false }),
     project({ id: 'busy' }),
     project({ id: 'gitlab-django', source: 'GITLAB', type: 'DJANGO' }),
     project({ id: 'stopped', stoppedAt: new Date('2026-11-01T00:00:00Z') }),
-    // A later deploy failed, so the stopped container never came back.
-    project({ id: 'stopped-then-failed', lastStatus: 'FAILED', stoppedAt: new Date('2026-11-01T00:00:00Z') }),
+    // Stopping keeps the live deployment, so only stoppedAt says it is not serving.
+    project({ id: 'stopped-then-failed', stoppedAt: new Date('2026-11-01T00:00:00Z') }),
     // An admin restarted the site, but the owner is still suspended.
     project({ id: 'owner-suspended', ownerSuspendedAt: new Date('2026-11-01T00:00:00Z') }),
   ];
@@ -39,7 +40,7 @@ describe('planRedeployAll', () => {
     expect(Object.fromEntries(skipped.map((s) => [s.project.id, s.reason]))).toEqual({
       upload: expect.stringMatching(/upload/i),
       'no-repo': 'No repository URL',
-      never: 'Never deployed',
+      never: 'Never went live',
       busy: 'A deploy is already queued or building',
       stopped: 'Stopped by an admin; restart it first',
       'stopped-then-failed': 'Stopped by an admin; restart it first',

@@ -19,7 +19,7 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from '@/components/ui/dialog';
 import { ProjectDetailsDrawer } from '@/components/admin/project-details-drawer';
-import { DeploymentFailure } from '@/components/features/deployment-failure';
+import { DeploymentFailure, isOlderVersionLive } from '@/components/features/deployment-failure';
 import { ProjectBulkBar, SelectAllCheckbox, RowCheckbox } from '@/components/admin/bulk-actions';
 import { cn, formatBytes } from '@/lib/utils';
 
@@ -47,6 +47,8 @@ interface AdminProject {
   autoDeploy: boolean;
   user: ProjectOwner;
   deployments: Deployment[];
+  /** The deployment the site serves, which may be older than the latest; null when none does. */
+  liveDeployment: Deployment | null;
   stoppedAt: string | null;
   /** Set by the health sweep while the live container is not answering. */
   unhealthySince: string | null;
@@ -569,6 +571,7 @@ function AdminProjects(): React.ReactElement {
           <tbody>
             {projects.map((p) => {
               const latestDeployment = p.deployments[0];
+              const live = p.liveDeployment;
               const isActing = acting?.startsWith(p.id + ':');
               const isStopping   = acting === `${p.id}:stop`;
               const isRestarting = acting === `${p.id}:restart`;
@@ -626,16 +629,19 @@ function AdminProjects(): React.ReactElement {
                       {latestDeployment?.status === 'FAILED' && (
                         <DeploymentFailure buildStep={latestDeployment.buildStep} failureReason={latestDeployment.failureReason} className="mt-1 max-w-xs" />
                       )}
+                      {isOlderVersionLive(latestDeployment, live, p.stoppedAt) && (
+                        <div className="mt-1 text-xs text-muted-foreground">Previous version still live.</div>
+                      )}
                     </td>
                     <td className="py-3 pr-4">
-                      {latestDeployment?.status === 'DEPLOYED' && !isStopped ? (
+                      {live && !isStopped ? (
                         <a
-                          href={getProjectUrl(p.slug, latestDeployment.containerPort)}
+                          href={getProjectUrl(p.slug, live.containerPort)}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="text-blue-600 hover:underline dark:text-blue-400 text-xs"
                         >
-                          {getProjectUrl(p.slug, latestDeployment.containerPort)}
+                          {getProjectUrl(p.slug, live.containerPort)}
                         </a>
                       ) : (
                         <span className="text-muted-foreground">—</span>
@@ -645,7 +651,7 @@ function AdminProjects(): React.ReactElement {
                       <div className="flex items-center gap-2">
                         <button
                           title="Stop — Takes the site offline without deleting the project"
-                          disabled={!!isActing || isStopped || !['DEPLOYED', 'BUILDING'].includes(latestDeployment?.status ?? '')}
+                          disabled={!!isActing || isStopped || (!live && latestDeployment?.status !== 'BUILDING')}
                           onClick={() => {
                             if (!confirm(`Stop "${p.name}"? The site goes offline until an admin restarts it.`)) return;
                             void action(`/api/admin/projects/${p.id}/stop`, 'POST', `${p.id}:stop`);

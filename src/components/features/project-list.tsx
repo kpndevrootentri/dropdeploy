@@ -45,7 +45,7 @@ export function ProjectList({
     if (data?.success && Array.isArray(data.data)) {
       setProjects(data.data);
       if (data.quota) onQuotaRef.current?.(data.quota);
-      onLiveRef.current?.(data.data.some((p) => p.deployments?.[0]?.status === 'DEPLOYED'));
+      onLiveRef.current?.(data.data.some((p) => !!p.liveDeployment));
       onProjectsRef.current?.(data.data);
     }
   }, []);

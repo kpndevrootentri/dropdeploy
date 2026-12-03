@@ -21,6 +21,7 @@ const mockListAllUsers = jest.fn<Promise<unknown[]>, [{ cohortId?: string }?]>(a
 jest.mock('@/services/admin', () => ({ adminService: { listAllProjects: mockListAllProjects, listAllUsers: mockListAllUsers } }));
 const mockPrisma = {
   project: { findMany: jest.fn<Promise<never[]>, [unknown]>(async () => []) },
+  deployment: { findMany: jest.fn<Promise<never[]>, [unknown]>(async () => []) },
   user: { findMany: jest.fn<Promise<never[]>, [unknown]>(async () => []) },
   customDomain: { findMany: async () => [] },
 };
@@ -51,6 +52,16 @@ describe('GET /api/admin/projects/export', () => {
     expect(inBatch).toBe('Portfolio,portfolio,s1@entri.me,STATIC,UPLOAD,,,,2027-01-02T00:00:00.000Z,FSD Jan 2027');
     expect(noBatch.endsWith(',2027-01-03T00:00:00.000Z,')).toBe(true);
     expect(mockListAllProjects).toHaveBeenCalledWith({ cohortId: undefined });
+  });
+
+  it.each([[null, /^https:\/\/shop\./], [new Date('2027-01-06T00:00:00.000Z'), /^$/]])('gives the URL of the live deployment when a newer one failed, unless the site is stopped (stoppedAt %s)', async (stoppedAt, url) => {
+    mockListAllProjects.mockResolvedValueOnce([{
+      name: 'Shop', slug: 'shop', user: { email: 's1@entri.me' }, type: 'NODEJS', source: 'GITHUB', createdAt: new Date('2027-01-02T00:00:00.000Z'), cohort: null, stoppedAt,
+      deployments: [{ status: 'FAILED', createdAt: new Date('2027-01-05T00:00:00.000Z') }], liveDeployment: { status: 'DEPLOYED' },
+    }]);
+    const [, shop] = await lines(await get(exportProjects, '/api/admin/projects/export'));
+    expect(shop).toMatch(/^Shop,shop,s1@entri\.me,NODEJS,GITHUB,FAILED,2027-01-05T00:00:00\.000Z,/);
+    expect(shop.split(',')[7]).toMatch(url);
   });
 
   it('passes ?cohortId= on as the filter', async () => {
@@ -92,6 +103,10 @@ describe('the export queries', () => {
     expect(all.where).toBeUndefined();
     expect(one.where).toEqual({ cohortId: 'c1' });
     expect(one.include.cohort).toEqual({ select: { name: true } });
+    // The live deployments come from the same set of projects.
+    const [allLive, oneLive] = mockPrisma.deployment.findMany.mock.calls.map(([args]) => (args as { where: unknown }).where);
+    expect(allLive).toEqual({ status: 'DEPLOYED', subdomain: { not: null }, project: undefined });
+    expect(oneLive).toEqual({ status: 'DEPLOYED', subdomain: { not: null }, project: { cohortId: 'c1' } });
   });
 
   it("reads every user, or a batch's current members, with their current batches in the same query", async () => {

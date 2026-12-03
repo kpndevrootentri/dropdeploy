@@ -1,26 +1,41 @@
 import type { Project, Prisma, SourceType } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { isReservedSlug } from '@/lib/reserved-slugs';
-import { SUMMARY_SELECT } from '@/repositories/deployment.repository';
+import { LIVE_WHERE, SUMMARY_SELECT, withLive, type DeploymentSummary } from '@/repositories/deployment.repository';
 import type { CreateProjectDto, UpdateProjectDto } from '@/types/project.types';
 
-/** A project for the admin pages: its owner, its batch's name and its latest deployment. */
+const OWNER_DEPLOYMENT_SELECT = {
+  id: true, status: true, createdAt: true, containerPort: true, buildStep: true, failureReason: true,
+} satisfies Prisma.DeploymentSelect;
+
+type OwnerDeployment = Prisma.DeploymentGetPayload<{ select: typeof OWNER_DEPLOYMENT_SELECT }>;
+
+/** A project for the admin pages: its owner, its batch's name, its latest deployment and the live one. */
 export type ProjectWithOwner = Project & {
   user: { id: string; email: string; role: string; suspendedAt: Date | null };
   cohort: { name: string } | null;
-  deployments: { id: string; status: string; createdAt: Date; containerPort: number | null; buildStep: string | null; failureReason: string | null }[];
+  deployments: OwnerDeployment[];
+  /** The deployment the site serves, which may be older than the latest; null when none does. */
+  liveDeployment: OwnerDeployment | null;
 };
+
+/** A project with its newest deployments and the one its site serves (null when none does), without build logs. */
+export type ProjectWithLiveDeployment = Project & { deployments: DeploymentSummary[]; liveDeployment: DeploymentSummary | null };
 
 const withOwner = {
   user: { select: { id: true, email: true, role: true, suspendedAt: true } },
   cohort: { select: { name: true } },
-  deployments: { orderBy: { createdAt: 'desc' }, take: 1, select: { id: true, status: true, createdAt: true, containerPort: true, buildStep: true, failureReason: true } },
+  deployments: { orderBy: { createdAt: 'desc' }, take: 1, select: OWNER_DEPLOYMENT_SELECT },
 } satisfies Prisma.ProjectInclude;
+
+const OWNER_LIVE_SELECT = { ...OWNER_DEPLOYMENT_SELECT, projectId: true } satisfies Prisma.DeploymentSelect;
 
 export interface IProjectRepository {
   findById(id: string): Promise<Project | null>;
-  findByIdWithDeployments(id: string): Promise<Project | null>;
-  findByUserId(userId: string): Promise<Project[]>;
+  /** The newest 5 deployments, and the live one, which may be older. */
+  findByIdWithDeployments(id: string): Promise<ProjectWithLiveDeployment | null>;
+  /** Each project with its newest deployment and the live one. */
+  findByUserId(userId: string): Promise<ProjectWithLiveDeployment[]>;
   findBySlug(slug: string): Promise<Project | null>;
   /** Which of the given slugs belong to a project, in one query. */
   findExistingSlugs(slugs: string[]): Promise<string[]>;
@@ -60,22 +75,30 @@ export class ProjectRepository implements IProjectRepository {
     return prisma.project.findUnique({ where: { id } });
   }
 
-  async findByIdWithDeployments(id: string): Promise<Project | null> {
-    return prisma.project.findUnique({
-      where: { id },
-      include: {
-        deployments: { orderBy: { createdAt: 'desc' }, take: 5, select: SUMMARY_SELECT },
-      },
-    });
+  async findByIdWithDeployments(id: string): Promise<ProjectWithLiveDeployment | null> {
+    const [project, liveDeployment] = await Promise.all([
+      prisma.project.findUnique({
+        where: { id },
+        include: {
+          deployments: { orderBy: { createdAt: 'desc' }, take: 5, select: SUMMARY_SELECT },
+        },
+      }),
+      prisma.deployment.findFirst({ where: { ...LIVE_WHERE, projectId: id }, select: SUMMARY_SELECT }),
+    ]);
+    return project && { ...project, liveDeployment };
   }
 
-  async findByUserId(userId: string): Promise<Project[]> {
-    return prisma.project.findMany({
-      where: { userId },
-      include: {
-        deployments: { orderBy: { createdAt: 'desc' }, take: 1, select: SUMMARY_SELECT },
-      },
-    });
+  async findByUserId(userId: string): Promise<ProjectWithLiveDeployment[]> {
+    const [projects, live] = await Promise.all([
+      prisma.project.findMany({
+        where: { userId },
+        include: {
+          deployments: { orderBy: { createdAt: 'desc' }, take: 1, select: SUMMARY_SELECT },
+        },
+      }),
+      prisma.deployment.findMany({ where: { ...LIVE_WHERE, project: { userId } }, select: SUMMARY_SELECT }),
+    ]);
+    return withLive(projects, live);
   }
 
   async findBySlug(slug: string): Promise<Project | null> {
@@ -88,11 +111,12 @@ export class ProjectRepository implements IProjectRepository {
   }
 
   async findAll({ cohortId }: { cohortId?: string } = {}): Promise<ProjectWithOwner[]> {
-    return prisma.project.findMany({
-      where: cohortId ? { cohortId } : undefined,
-      include: withOwner,
-      orderBy: { createdAt: 'desc' },
-    });
+    const where = cohortId ? { cohortId } : undefined;
+    const [projects, live] = await Promise.all([
+      prisma.project.findMany({ where, include: withOwner, orderBy: { createdAt: 'desc' } }),
+      prisma.deployment.findMany({ where: { ...LIVE_WHERE, project: where }, select: OWNER_LIVE_SELECT }),
+    ]);
+    return withLive(projects, live);
   }
 
   async findPage({ skip, take, q, ids }: { skip: number; take: number; q: string; ids?: string[] }): Promise<{ rows: ProjectWithOwner[]; total: number }> {
@@ -112,7 +136,8 @@ export class ProjectRepository implements IProjectRepository {
       prisma.project.findMany({ where, include: withOwner, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip, take }),
       prisma.project.count({ where }),
     ]);
-    return { rows, total };
+    const live = await prisma.deployment.findMany({ where: { ...LIVE_WHERE, projectId: { in: rows.map((r) => r.id) } }, select: OWNER_LIVE_SELECT });
+    return { rows: withLive(rows, live), total };
   }
 
   async findFailedIds(): Promise<string[]> {
