@@ -422,7 +422,7 @@ function TransferDialog({
               {chosen.email} has {chosen._count.projects} of {chosen.projectQuota} projects and{' '}
               {chosen._count.customDomains} of {chosen.domainQuota} custom domains.
               {chosen._count.projects >= chosen.projectQuota && (
-                <span className="block mt-1 text-amber-600 dark:text-amber-400">
+                <span className="block mt-1 text-warning">
                   This puts them over their project quota. Transfers are not blocked by quota; raise it if needed.
                 </span>
               )}

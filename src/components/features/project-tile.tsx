@@ -261,7 +261,7 @@ function BuildProgress({ currentStep }: { currentStep: string | null }): React.R
               <span
                 className={cn(
                   'text-xs',
-                  isActive ? 'text-foreground font-medium' : isDone ? 'text-muted-foreground' : 'text-muted-foreground/50'
+                  isActive ? 'text-foreground font-medium' : 'text-muted-foreground'
                 )}
               >
                 {step.label}

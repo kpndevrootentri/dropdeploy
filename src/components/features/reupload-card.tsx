@@ -131,7 +131,7 @@ export function ReuploadCard({ projectId, onSuccess, disabled = false }: Reuploa
         )}
 
         {state === 'success' && (
-          <p className="text-sm text-green-600 mb-3 flex items-center gap-1.5">
+          <p className="text-sm text-success mb-3 flex items-center gap-1.5">
             <CheckCircle2 className="h-4 w-4" /> Deployed successfully!
           </p>
         )}

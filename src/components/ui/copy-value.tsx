@@ -50,7 +50,7 @@ export function CopyValue({
     <div className="min-w-0">
       <div className="flex items-baseline gap-2">
         <span className="text-xs text-muted-foreground">{label}</span>
-        {hint && <span className="text-[11px] text-muted-foreground/70">{hint}</span>}
+        {hint && <span className="text-[11px] text-muted-foreground">{hint}</span>}
       </div>
       <button
         type="button"

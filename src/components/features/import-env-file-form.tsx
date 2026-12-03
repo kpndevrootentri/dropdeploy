@@ -128,7 +128,7 @@ export function ImportEnvFileForm({
                         variant="outline"
                         className={cn(
                           'ml-auto shrink-0 text-xs',
-                          row.status === 'new' ? 'text-green-600 border-green-300' : 'text-amber-600 border-amber-300',
+                          row.status === 'new' ? 'text-success border-green-300' : 'text-warning border-amber-300',
                         )}
                       >
                         {row.status === 'new' ? 'New' : 'Overwrites existing'}

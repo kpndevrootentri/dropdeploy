@@ -269,12 +269,12 @@ function AdminUsers(): React.ReactElement {
                       )}
                     </td>
                     <td className="py-3 pr-4">
-                      <span className={`tabular-nums ${(u._count?.projects ?? 0) >= u.projectQuota ? 'text-amber-600 dark:text-amber-400 font-semibold' : ''}`}>
+                      <span className={`tabular-nums ${(u._count?.projects ?? 0) >= u.projectQuota ? 'text-warning font-semibold' : ''}`}>
                         {u._count?.projects ?? 0} / {u.projectQuota}
                       </span>
                     </td>
                     <td className="py-3 pr-4">
-                      <span className={`tabular-nums ${(u._count?.customDomains ?? 0) >= u.domainQuota ? 'text-amber-600 dark:text-amber-400 font-semibold' : ''}`}>
+                      <span className={`tabular-nums ${(u._count?.customDomains ?? 0) >= u.domainQuota ? 'text-warning font-semibold' : ''}`}>
                         {u._count?.customDomains ?? 0} / {u.domainQuota}
                       </span>
                     </td>

@@ -104,7 +104,7 @@ export const ERROR_PAGE_CSS = `
   }
   .ep-label p {
     font-size: 14px;
-    color: #475569;
+    color: #94a3b8;
     line-height: 1.6;
     margin-bottom: 24px;
   }

@@ -259,7 +259,7 @@ function errorPage(status: number, heading: string, message: string, link?: { hr
   }
   .label p {
     font-size: 14px;
-    color: #475569;
+    color: #94a3b8;
     line-height: 1.6;
   }
   .btn {

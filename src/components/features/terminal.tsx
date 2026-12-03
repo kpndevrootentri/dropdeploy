@@ -114,7 +114,7 @@ function SlashCommandMenu({
     return (
         <div className="absolute bottom-full left-0 right-0 mb-1 mx-2 rounded-lg border border-zinc-600/60 bg-[#24283b] shadow-xl overflow-hidden z-50 backdrop-blur-xs">
             <div className="px-3 py-1.5 border-b border-zinc-700/40">
-                <span className="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">
+                <span className="text-[10px] uppercase tracking-wider text-zinc-400 font-semibold">
                     Commands
                 </span>
             </div>
@@ -144,7 +144,7 @@ function SlashCommandMenu({
                                     {cmd.name}
                                 </span>
                             </div>
-                            <p className="text-xs text-zinc-500 truncate mt-0.5">{cmd.description}</p>
+                            <p className="text-xs text-zinc-400 truncate mt-0.5">{cmd.description}</p>
                         </div>
                     </button>
                 ))}
@@ -384,9 +384,9 @@ export function ProjectTerminal({ projectId, containerName }: ProjectTerminalPro
                         <div className="flex items-center gap-2">
                             <span className="text-green-400 font-bold">➜</span>
                             <span className="text-cyan-400">~</span>
-                            <span className="text-zinc-500 text-xs italic">connected to {containerName}</span>
+                            <span className="text-zinc-400 text-xs italic">connected to {containerName}</span>
                         </div>
-                        <div className="text-zinc-500 text-xs pl-6 space-y-0.5">
+                        <div className="text-zinc-400 text-xs pl-6 space-y-0.5">
                             <p>Type a command and press Enter. Use ↑/↓ to navigate history.</p>
                             <p>Type <span className="text-violet-400 font-semibold">/</span> to see available slash commands.</p>
                             <p>Type <span className="text-cyan-400 font-semibold">clear</span> to reset the terminal.</p>
@@ -401,7 +401,7 @@ export function ProjectTerminal({ projectId, containerName }: ProjectTerminalPro
                 {isExecuting && (
                     <div className="flex items-center gap-2 text-zinc-400 pl-1">
                         <Loader2 className="h-3.5 w-3.5 animate-spin text-cyan-400" />
-                        <span className="text-xs text-zinc-500">executing…</span>
+                        <span className="text-xs text-zinc-400">executing…</span>
                     </div>
                 )}
             </div>
@@ -441,7 +441,7 @@ export function ProjectTerminal({ projectId, containerName }: ProjectTerminalPro
                         className={cn(
                             'flex-1 bg-transparent outline-hidden text-base md:text-sm font-mono ml-2',
                             input.startsWith('/') ? 'text-violet-400' : 'text-gray-200',
-                            'placeholder:text-zinc-600 disabled:opacity-50',
+                            'placeholder:text-zinc-400 disabled:opacity-50',
                         )}
                     />
                 </form>

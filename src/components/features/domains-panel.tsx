@@ -99,8 +99,8 @@ function statusCopy(domain: DomainView): StatusCopy {
 
 const TONE_CLASS: Record<StatusCopy['tone'], string> = {
   idle: 'text-muted-foreground',
-  progress: 'text-amber-600 dark:text-amber-400',
-  good: 'text-emerald-600 dark:text-emerald-400',
+  progress: 'text-warning',
+  good: 'text-success',
   bad: 'text-destructive',
 };
 
@@ -186,9 +186,9 @@ function Steps({ current }: { current: number }): React.ReactElement {
             <span
               className={cn(
                 'flex items-center gap-1.5',
-                done && 'text-emerald-600 dark:text-emerald-400',
+                done && 'text-success',
                 active && 'font-medium text-foreground',
-                !done && !active && 'text-muted-foreground/60',
+                !done && !active && 'text-muted-foreground',
               )}
             >
               {done ? (
