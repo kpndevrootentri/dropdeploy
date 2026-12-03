@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import { ProjectDetailsDrawer } from '@/components/admin/project-details-drawer';
 import {
   Users, FolderGit2, Rocket, Wifi, TrendingUp, Activity,
   BarChart2, Eye, Loader2, ExternalLink,
@@ -15,6 +16,10 @@ import {
 interface DayCount { date: string; count: number }
 interface DeployDay { date: string; total: number; succeeded: number; failed: number }
 interface DeviceBreakdown { mobile: number; desktop: number; bot: number; unknown: number }
+interface AdminProject { id: string; name: string; user: { email: string } }
+interface RecentFailure {
+  id: string; createdAt: string; buildStep: string | null; failureReason: string | null; project: AdminProject;
+}
 
 interface AdminAnalytics {
   range: number;
@@ -25,6 +30,8 @@ interface AdminAnalytics {
     thisWeek: number; successRate: number | null; byDay: DeployDay[];
     buildTimes: { p50Seconds: number | null; p95Seconds: number | null; count: number };
     failuresByStep: { step: string | null; count: number }[];
+    recentFailures: RecentFailure[];
+    outcomesByType: { type: string; succeeded: number; failed: number }[];
   };
   traffic: {
     totalHits: number; hitsThisWeek: number; byDay: DayCount[]; deviceBreakdown: DeviceBreakdown;
@@ -42,6 +49,10 @@ interface AdminAnalytics {
 function formatShortDate(dateStr: string): string {
   const d = new Date(dateStr + 'T12:00:00');
   return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
+
+function formatDateTime(iso: string): string {
+  return new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
 const RANGES = [7, 14, 30, 90] as const;
@@ -179,15 +190,27 @@ function StatCard({
 // Horizontal bar (for framework / device breakdown)
 // ---------------------------------------------------------------------------
 
-function HorizBar({ label, count, max, color = 'bg-primary' }: { label: string; count: number; max: number; color?: string }): React.ReactElement {
-  const pct = max > 0 ? Math.round((count / max) * 100) : 0;
+/** A labelled bar filled to count / max; `text` replaces the count shown at the end. */
+function HorizBar({
+  label, count, max, color = 'bg-primary', track = 'bg-muted', text,
+}: {
+  label: string;
+  count: number;
+  max: number;
+  color?: string;
+  track?: string;
+  text?: string;
+}): React.ReactElement {
+  const pct = max > 0 ? Math.min(100, Math.round((count / max) * 100)) : 0;
   return (
     <div className="flex items-center gap-3">
-      <span className="text-xs text-muted-foreground w-20 shrink-0 truncate">{label}</span>
-      <div className="flex-1 h-2 rounded-full bg-muted overflow-hidden">
+      <span className="text-xs text-muted-foreground w-24 shrink-0 truncate" title={label}>{label}</span>
+      <div className={`flex-1 h-2 rounded-full ${track} overflow-hidden`}>
         <div className={`h-full rounded-full ${color}`} style={{ width: `${pct}%` }} />
       </div>
-      <span className="text-xs tabular-nums text-muted-foreground w-10 text-right">{count.toLocaleString()}</span>
+      <span className={`text-xs tabular-nums text-muted-foreground text-right shrink-0 ${text === undefined ? 'w-10' : 'w-24'}`}>
+        {text ?? count.toLocaleString()}
+      </span>
     </div>
   );
 }
@@ -201,6 +224,7 @@ export default function AdminAnalyticsPage(): React.ReactElement {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [range, setRange] = useState<(typeof RANGES)[number]>(14);
+  const [detailsFor, setDetailsFor] = useState<AdminProject | null>(null);
 
   useEffect(() => {
     // A slower answer for an earlier range must not overwrite the one now selected.
@@ -445,6 +469,71 @@ export default function AdminAnalyticsPage(): React.ReactElement {
         </Card>
       </div>
 
+      {/* ── Build success by framework + Recent failures ── */}
+      <div className="grid sm:grid-cols-2 gap-4">
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm">Build success by framework</CardTitle>
+            <CardDescription className="text-xs">
+              Finished deploys in the last {data.range} days. A low rate points at the template, not one student.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            {data.deployments.outcomesByType.length === 0 ? (
+              <p className="text-xs text-muted-foreground">No finished deploys in this range.</p>
+            ) : (
+              data.deployments.outcomesByType.map(({ type, succeeded, failed }) => {
+                const total = succeeded + failed;
+                return (
+                  <HorizBar
+                    key={type}
+                    label={type}
+                    count={succeeded}
+                    max={total}
+                    color="bg-green-500"
+                    track="bg-destructive/30"
+                    text={`${Math.round((succeeded / total) * 100)}% of ${total.toLocaleString()}`}
+                  />
+                );
+              })
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm">Recent failures</CardTitle>
+            <CardDescription className="text-xs">The last 10 failed deploys in this range and why they failed</CardDescription>
+          </CardHeader>
+          <CardContent>
+            {data.deployments.recentFailures.length === 0 ? (
+              <p className="text-xs text-muted-foreground">No failed deploys in this range.</p>
+            ) : (
+              <ul className="divide-y">
+                {data.deployments.recentFailures.map((failure) => (
+                  <li key={failure.id} className="py-2 min-w-0">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <button
+                        type="button"
+                        className="text-xs font-medium text-left truncate hover:underline"
+                        onClick={() => setDetailsFor(failure.project)}
+                      >
+                        {failure.project.name}
+                      </button>
+                      <span className="text-[10px] text-muted-foreground shrink-0 tabular-nums">{formatDateTime(failure.createdAt)}</span>
+                    </div>
+                    <p className="text-xs text-muted-foreground truncate" title={failure.failureReason ?? undefined}>
+                      <span className="text-destructive">{failure.buildStep ?? 'Unknown step'}</span>
+                      {failure.failureReason && <> · {failure.failureReason}</>}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
       {/* ── Top projects by traffic ── */}
       <Card>
         <CardHeader className="pb-3">
@@ -583,6 +672,7 @@ export default function AdminAnalyticsPage(): React.ReactElement {
         </Card>
       )}
 
+      <ProjectDetailsDrawer key={detailsFor?.id} project={detailsFor} onClose={() => setDetailsFor(null)} />
     </div>
   );
 }

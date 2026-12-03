@@ -89,6 +89,29 @@ export async function GET(req: NextRequest): Promise<NextResponse<unknown>> {
       platformSettingsService.get(),
     ]);
 
+    const [recentFailures, outcomesByType] = await Promise.all([
+      prisma.deployment.findMany({
+        where: { status: 'FAILED', createdAt: { gte: since } },
+        orderBy: { createdAt: 'desc' },
+        take: 10,
+        select: {
+          id: true,
+          createdAt: true,
+          buildStep: true,
+          failureReason: true,
+          project: { select: { id: true, name: true, user: { select: { email: true } } } },
+        },
+      }),
+      // Which templates break: a type whose builds mostly fail points at the template, not the students.
+      prisma.$queryRaw<{ type: string; succeeded: number; failed: number }[]>`
+        SELECT p.type::text AS type,
+          COUNT(*) FILTER (WHERE d.status = 'DEPLOYED')::int AS succeeded,
+          COUNT(*) FILTER (WHERE d.status = 'FAILED')::int AS failed
+        FROM deployments d JOIN projects p ON p.id = d.project_id
+        WHERE d.status IN ('DEPLOYED', 'FAILED') AND d.created_at >= ${since}
+        GROUP BY p.type ORDER BY failed DESC, succeeded DESC`,
+    ]);
+
     const [hitRows, deviceRows, hitsByProject] = await Promise.all([
       proxyHitRepository.countByDay(hitDays[0].date),
       prisma.proxyHit.groupBy({ by: ['device'], where: { createdAt: { gte: hitsSince } }, _count: { id: true } }),
@@ -181,6 +204,8 @@ export async function GET(req: NextRequest): Promise<NextResponse<unknown>> {
           byDay: Array.from(deployDayMap.entries()).map(([date, counts]) => ({ date, ...counts })),
           buildTimes: { p50Seconds: buildTimes.p50, p95Seconds: buildTimes.p95, count: buildTimes.count },
           failuresByStep: failuresByStep.map((r) => ({ step: r.buildStep, count: r._count?.id ?? 0 })),
+          recentFailures,
+          outcomesByType,
         },
         traffic: {
           totalHits: hitsByDay.reduce((sum, d) => sum + d.count, 0),
