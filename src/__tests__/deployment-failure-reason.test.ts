@@ -132,6 +132,7 @@ function setup(over: { project?: Record<string, unknown>; rollbackOfId?: string 
     findByIdWithProject: jest.fn(async () => ({ ...row, project })),
     findById: jest.fn(async () => null),
     update: jest.fn(async (_id: string, data: Record<string, unknown>) => Object.assign(row, data)),
+    saveBuildLog: jest.fn<Promise<void>, [string, string]>(async () => undefined),
     claimForBuild: jest.fn(async () => {
       if (row.status !== 'QUEUED' && row.status !== 'FAILED') return false; // as the real one's where clause
       Object.assign(row, { status: 'BUILDING', buildStep: null, failureReason: null, buildLog: null, completedAt: null, startedAt: new Date() });
@@ -600,5 +601,47 @@ describe('the build log', () => {
     await service.buildImage({ slug: 'shop', type: 'NODEJS' }, contextDir, {}, ['-----BEGIN KEY-----\nabcdef123456\n-----END KEY-----'], (l: string) => lines.push(l));
     expect(lines.join('')).toContain('key: [REDACTED]');
     expect(lines.join('')).not.toMatch(/BEGIN KEY|abcdef123456/);
+  });
+
+  it('is written about every 2 s while new output arrives, one write at a time, and the final write lands last', async () => {
+    jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] });
+    try {
+      const { service, row, docker, deploymentRepo } = setup();
+      const order: string[] = [];
+      let landWrite!: () => void;
+      deploymentRepo.saveBuildLog
+        .mockImplementationOnce(async (_id, log) => { order.push(log); })
+        .mockImplementationOnce((_id, log) => new Promise<void>((resolve) => { landWrite = () => { order.push(log); resolve(); }; }));
+      let finalLog = '';
+      deploymentRepo.activate.mockImplementationOnce(async (...args: unknown[]) => {
+        finalLog = (args[0] as { data: { buildLog: string } }).data.buildLog;
+        order.push('final');
+        return row;
+      });
+      docker.buildImage.mockImplementationOnce(async (...args: unknown[]) => {
+        const onLog = args[4] as (line: string) => void;
+        onLog('step 1\n');
+        await jest.advanceTimersByTimeAsync(2_000);
+        await jest.advanceTimersByTimeAsync(4_000); // no new output, so no write
+        expect(deploymentRepo.saveBuildLog).toHaveBeenCalledTimes(1);
+        onLog('step 2\n');
+        await jest.advanceTimersByTimeAsync(2_000); // this write stays in flight
+        onLog('step 3\n');
+        await jest.advanceTimersByTimeAsync(10_000);
+        expect(deploymentRepo.saveBuildLog).toHaveBeenCalledTimes(2);
+        return 'dropdeploy/shop:latest';
+      });
+      // Lands the write in flight only after everything already queued has run, i.e. once the build waits for it.
+      docker.waitUntilReady.mockImplementationOnce(async () => { setImmediate(() => landWrite()); return undefined; });
+
+      await service.buildAndDeploy('dep-1');
+      await jest.advanceTimersByTimeAsync(10_000);
+
+      expect(deploymentRepo.saveBuildLog).toHaveBeenCalledTimes(2);
+      expect(order).toEqual([expect.stringMatching(/step 1\n$/), expect.stringMatching(/step 1\nstep 2\n$/), 'final']);
+      expect(finalLog).toMatch(/step 1\nstep 2\nstep 3\n[\s\S]*switching traffic/);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
