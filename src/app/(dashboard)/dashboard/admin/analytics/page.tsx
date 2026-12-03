@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { ProjectDetailsDrawer } from '@/components/admin/project-details-drawer';
+import { formatBytes } from '@/lib/utils';
 import {
   Users, FolderGit2, Rocket, Wifi, TrendingUp, Activity,
   BarChart2, Eye, Loader2, ExternalLink,
@@ -40,6 +41,10 @@ interface AdminAnalytics {
     totalHits: number; previous: number | null; hitsThisWeek: number; byDay: DayCount[]; deviceBreakdown: DeviceBreakdown;
     topProjects: { name: string; slug: string; hits: number }[];
     retentionDays: number;
+    topReferrers: { host: string | null; count: number }[];
+    topPages: { name: string; slug: string; path: string; count: number }[];
+    /** Null while the daily bandwidth cap is off; sites is null when Redis did not answer. */
+    bandwidthToday: { capBytes: number; sites: { name: string; slug: string; bytes: number }[] | null } | null;
   };
   showcase: { total: number; published: number; totalViews: number; topByViews: { name: string; slug: string; viewCount: number }[] };
   activation: {
@@ -62,6 +67,8 @@ function formatDateTime(iso: string): string {
 }
 
 const RANGES = [7, 14, 30, 90] as const;
+/** A site past this share of its daily bandwidth cap shows red. */
+const BANDWIDTH_WARN_SHARE = 0.8;
 
 /** Label the first, middle and last bar, whatever the range. */
 function showsLabel(i: number, n: number): boolean {
@@ -299,6 +306,8 @@ export default function AdminAnalyticsPage(): React.ReactElement {
 
   const maxStepFailures = Math.max(...data.deployments.failuresByStep.map((f) => f.count), 1);
   const maxProjectHits = Math.max(...data.traffic.topProjects.map((p) => p.hits), 1);
+  const maxReferrer = Math.max(...data.traffic.topReferrers.map((referrer) => referrer.count), 1);
+  const bandwidth = data.traffic.bandwidthToday;
 
   return (
     <div className="space-y-8">
@@ -589,22 +598,106 @@ export default function AdminAnalyticsPage(): React.ReactElement {
         </Card>
       </div>
 
-      {/* ── Top projects by traffic ── */}
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-sm">Top projects by traffic</CardTitle>
-          <CardDescription className="text-xs">Proxy requests in the last {data.range} days</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-2">
-          {data.traffic.topProjects.length === 0 ? (
-            <p className="text-xs text-muted-foreground">No traffic in this range.</p>
-          ) : (
-            data.traffic.topProjects.map((p, i) => (
-              <HorizBar key={p.slug || i} label={p.name} count={p.hits} max={maxProjectHits} color="bg-blue-500" />
-            ))
-          )}
-        </CardContent>
-      </Card>
+      {/* ── Top projects by traffic + Bandwidth today ── */}
+      <div className="grid sm:grid-cols-2 gap-4">
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm">Top projects by traffic</CardTitle>
+            <CardDescription className="text-xs">Proxy requests in the last {data.range} days</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            {data.traffic.topProjects.length === 0 ? (
+              <p className="text-xs text-muted-foreground">No traffic in this range.</p>
+            ) : (
+              data.traffic.topProjects.map((p, i) => (
+                <HorizBar key={p.slug || i} label={p.name} count={p.hits} max={maxProjectHits} color="bg-blue-500" />
+              ))
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm">Bandwidth today</CardTitle>
+            <CardDescription className="text-xs">
+              {bandwidth
+                ? `Bytes each site sent since UTC midnight, against the ${formatBytes(bandwidth.capBytes)} daily cap`
+                : 'Counted only while a daily bandwidth cap is set (SITE_BANDWIDTH_GB_PER_DAY)'}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            {!bandwidth ? (
+              <p className="text-xs text-muted-foreground">The cap is off, so bandwidth is not counted.</p>
+            ) : !bandwidth.sites ? (
+              <p className="text-xs text-destructive">Could not read the counts from Redis.</p>
+            ) : bandwidth.sites.length === 0 ? (
+              <p className="text-xs text-muted-foreground">No bandwidth used yet today.</p>
+            ) : (
+              bandwidth.sites.map((site, i) => (
+                <HorizBar
+                  key={site.slug || i}
+                  label={site.name}
+                  count={site.bytes}
+                  max={bandwidth.capBytes}
+                  color={site.bytes >= BANDWIDTH_WARN_SHARE * bandwidth.capBytes ? 'bg-destructive' : 'bg-blue-500'}
+                  text={`${formatBytes(site.bytes)} · ${Math.round((site.bytes / bandwidth.capBytes) * 100)}%`}
+                />
+              ))
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* ── Top referrers + Top pages ── */}
+      <div className="grid sm:grid-cols-2 gap-4">
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm">Top referrers</CardTitle>
+            <CardDescription className="text-xs">
+              Where visits came from in the last {data.range} days, leaving out clicks within the same site
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            {data.traffic.topReferrers.length === 0 ? (
+              <p className="text-xs text-muted-foreground">No traffic in this range.</p>
+            ) : (
+              data.traffic.topReferrers.map((referrer) => (
+                <HorizBar
+                  key={referrer.host ?? '(direct)'}
+                  label={referrer.host ?? 'Direct / none'}
+                  count={referrer.count}
+                  max={maxReferrer}
+                  color="bg-teal-500"
+                />
+              ))
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm">Top pages</CardTitle>
+            <CardDescription className="text-xs">Most requested paths across all sites in the last {data.range} days</CardDescription>
+          </CardHeader>
+          <CardContent>
+            {data.traffic.topPages.length === 0 ? (
+              <p className="text-xs text-muted-foreground">No traffic in this range.</p>
+            ) : (
+              <ul className="divide-y">
+                {data.traffic.topPages.map((page) => (
+                  <li key={`${page.slug}${page.path}`} className="flex items-center gap-3 py-1.5 min-w-0">
+                    <span className="text-xs flex-1 truncate" title={`${page.name} ${page.path}`}>
+                      <span className="font-medium">{page.name}</span>
+                      <code className="ml-1.5 font-mono text-muted-foreground">{page.path}</code>
+                    </span>
+                    <span className="text-xs tabular-nums text-muted-foreground shrink-0">{page.count.toLocaleString()}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardContent>
+        </Card>
+      </div>
 
       {/* ── Framework distribution + Device breakdown ── */}
       <div className="grid sm:grid-cols-2 gap-4">

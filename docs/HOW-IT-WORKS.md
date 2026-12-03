@@ -733,7 +733,7 @@ Events are stored in `PlatformEvent` with optional `userId` and `meta` JSON. The
 | **Users** | Total users, new this week, 14-day signups chart |
 | **Projects** | Total projects, new this week, framework distribution, 14-day new-projects chart |
 | **Deployments** | Total, succeeded, failed, success rate, deploys this week, per-day frequency chart (total / success / failed), build time p50/p95 (successful builds, rollbacks and uploads excluded), failed deploys grouped by `buildStep`, the last 10 failed deploys in the range with step and `failureReason` (click opens the project drawer), build success rate per project type in the range |
-| **Traffic** | Total proxy hits, hits this week, per-day hits chart, device breakdown, top 10 projects by hits in the range |
+| **Traffic** | Total proxy hits, hits this week, per-day hits chart, device breakdown, top 10 projects by hits in the range, top 10 referrer hosts (a site's own subdomain and custom domains left out; no referrer shows as Direct), top 10 site + path pairs, and today's bytes per site against the daily cap (read from the Redis `bw:` counters; hidden while `SITE_BANDWIDTH_GB_PER_DAY=0`) |
 | **Showcase** | Total showcases, published count, total views, top 5 by view count |
 | **Activation** | Of the users who signed up in the range: how many created a project, had a deploy go live, and got a visit to a site; plus how many owners deployed in the range. Read from the tables, not `PlatformEvent` |
 

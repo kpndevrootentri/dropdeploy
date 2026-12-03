@@ -19,6 +19,14 @@ const mockStore = new Map<string, number>();
 const mockTtl = new Map<string, number>();
 const mockRedis = {
   get: jest.fn(async (key: string): Promise<string | null> => (mockStore.has(key) ? String(mockStore.get(key)) : null)),
+  /** Hands the matching keys back two per call, so a full read needs several. */
+  scan: jest.fn(async (cursor: string, _match: 'MATCH', pattern: string): Promise<[string, string[]]> => {
+    const re = new RegExp(`^${pattern.replace(/\*/g, '[^:]*')}$`);
+    const keys = [...mockStore.keys()].filter((k) => re.test(k));
+    const at = Number(cursor);
+    return [at + 2 >= keys.length ? '0' : String(at + 2), keys.slice(at, at + 2)];
+  }),
+  mget: jest.fn(async (keys: string[]) => keys.map((k) => (mockStore.has(k) ? String(mockStore.get(k)) : null))),
   pipeline: jest.fn(() => {
     const ops: Array<() => [null, number]> = [];
     const pipeline = {
@@ -376,5 +384,39 @@ describe('proxy route with the bandwidth cap', () => {
     expect(await res.text()).toBe('hello');
     await bw.flushBandwidth();
     expect(mockStore.get(KEY)).toBe(5);
+  });
+});
+
+describe('bandwidthToday', () => {
+  it('reads every site\'s count for today, largest first, and leaves out other days', async () => {
+    mockStore.set('bw:small:20261130', 10);
+    mockStore.set('bw:big:20261130', 5_000);
+    mockStore.set('bw:mid:20261130', 300);
+    mockStore.set('bw:big:20261129', 9_999_999);
+    await expect(bw.bandwidthToday()).resolves.toEqual([
+      { projectId: 'big', bytes: 5_000 },
+      { projectId: 'mid', bytes: 300 },
+      { projectId: 'small', bytes: 10 },
+    ]);
+    expect(mockRedis.scan).toHaveBeenCalledTimes(2);
+    await expect(bw.bandwidthToday(1)).resolves.toEqual([{ projectId: 'big', bytes: 5_000 }]);
+  });
+
+  it('gives up once the scan runs past its time budget, rather than scanning on after the page stopped waiting', async () => {
+    mockStore.set('bw:a:20261130', 1);
+    // A slow Redis: each SCAN call takes a second and there is always more to read.
+    const slowScan = async (): Promise<[string, string[]]> => {
+      jest.setSystemTime(Date.now() + 1_000);
+      return ['7', []];
+    };
+    mockRedis.scan.mockImplementationOnce(slowScan).mockImplementationOnce(slowScan);
+    await expect(bw.bandwidthToday()).rejects.toThrow('Bandwidth scan took over 1500 ms');
+    expect(mockRedis.scan).toHaveBeenCalledTimes(2);
+    expect(mockRedis.mget).not.toHaveBeenCalled();
+  });
+
+  it('answers an empty list without an MGET when no site has used any today', async () => {
+    await expect(bw.bandwidthToday()).resolves.toEqual([]);
+    expect(mockRedis.mget).not.toHaveBeenCalled();
   });
 });

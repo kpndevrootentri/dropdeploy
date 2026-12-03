@@ -17,7 +17,7 @@ const query = <T,>(value: T) => tracked<unknown[], T>(() => value);
 
 const mockPrisma = {
   user: { count: query(5), findMany: query([]) },
-  project: { count: query(3), groupBy: query([]), findMany: query([]) },
+  project: { count: query(3), groupBy: query([]), findMany: query<unknown[]>([]) },
   deployment: { count: query(0), findMany: query<unknown[]>([]), groupBy: query([]) },
   proxyHit: {
     count: query(4),
@@ -32,6 +32,8 @@ const mockPrisma = {
     const sql = strings.join('');
     if (sql.includes('"signedUp"')) return [{ signedUp: 4, createdProject: 3, wentLive: 2, gotTraffic: 1 }];
     if (sql.includes('COUNT(DISTINCT')) return [{ count: 2 }];
+    if (sql.includes('AS host')) return [{ host: null, count: 6 }, { host: 'search.test', count: 2 }];
+    if (sql.includes('h.path')) return [{ name: 'Shop', slug: 'shop', path: '/', count: 4 }];
     if (sql.includes('to_char')) {
       return [{ date: '2026-11-27', count: 3 }, { date: '2026-12-03', count: 5 }, { date: '2026-11-26', count: 99 }];
     }
@@ -45,6 +47,14 @@ jest.mock('@/services/platform-settings/platform-settings.service', () => ({
   platformSettingsService: { get: async () => ({ proxyHitRetentionDays: 30 }) },
 }));
 
+const mockConfig = { BASE_DOMAIN: 'app.test', SITE_BANDWIDTH_GB_PER_DAY: 0 };
+jest.mock('@/lib/config', () => ({ getConfig: () => mockConfig }));
+const mockBandwidthToday = jest.fn<Promise<{ projectId: string; bytes: number }[]>, []>();
+jest.mock('@/lib/site-bandwidth', () => ({
+  bandwidthToday: () => mockBandwidthToday(),
+  limitBytes: () => mockConfig.SITE_BANDWIDTH_GB_PER_DAY * 1024 ** 3,
+}));
+
 import { NextRequest } from 'next/server';
 import { GET } from '@/app/api/admin/analytics/route';
 
@@ -55,6 +65,7 @@ const gteOf = (call: unknown[]) => (call[0] as CreatedAtWhere | undefined)?.wher
 
 beforeEach(() => {
   mockSession.role = 'CONTRIBUTOR';
+  mockConfig.SITE_BANDWIDTH_GB_PER_DAY = 0;
   jest.clearAllMocks();
   inFlight = 0;
   maxInFlight = 0;
@@ -146,6 +157,34 @@ it('counts the range before this one for each stat card, and hits only while it 
   expect(data.users).toMatchObject({ inRange: 0, previous: 5 });
 
   expect((await (await get('?days=30')).json()).data.traffic.previous).toBeNull();
+});
+
+it('passes on top referrers and pages for the range, and skips bandwidth while the cap is off', async () => {
+  const { data } = await (await get()).json();
+  expect(data.traffic.topReferrers).toEqual([{ host: null, count: 6 }, { host: 'search.test', count: 2 }]);
+  expect(data.traffic.topPages).toEqual([{ name: 'Shop', slug: 'shop', path: '/', count: 4 }]);
+  const referrerQuery = mockPrisma.$queryRaw.mock.calls.find(([strings]) => strings.join('').includes('AS host'))!;
+  expect(referrerQuery.slice(1)).toEqual(['2026-11-27', 'app.test']);
+  expect(data.traffic.bandwidthToday).toBeNull();
+  expect(mockBandwidthToday).not.toHaveBeenCalled();
+});
+
+it('names each site in today\'s bandwidth, and still answers when Redis does not', async () => {
+  mockConfig.SITE_BANDWIDTH_GB_PER_DAY = 2;
+  mockBandwidthToday.mockResolvedValueOnce([{ projectId: 'p1', bytes: 1024 }, { projectId: 'gone', bytes: 10 }]);
+  mockPrisma.project.findMany
+    .mockImplementationOnce(async () => [])
+    .mockImplementationOnce(async () => [{ id: 'p1', name: 'Shop', slug: 'shop' }]);
+  const { data } = await (await get()).json();
+  expect(data.traffic.bandwidthToday).toEqual({
+    capBytes: 2 * 1024 ** 3,
+    sites: [{ name: 'Shop', slug: 'shop', bytes: 1024 }, { name: '(deleted)', slug: '', bytes: 10 }],
+  });
+
+  mockBandwidthToday.mockRejectedValueOnce(new Error('ECONNREFUSED'));
+  const res = await get();
+  expect(res.status).toBe(200);
+  expect((await res.json()).data.traffic.bandwidthToday).toEqual({ capBytes: 2 * 1024 ** 3, sites: null });
 });
 
 it('keeps user, project, deploy and showcase totals all-time', async () => {

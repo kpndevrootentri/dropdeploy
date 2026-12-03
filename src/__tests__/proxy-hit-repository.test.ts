@@ -35,3 +35,24 @@ describe('ProxyHitRepository.countByDay', () => {
     expect(values).toEqual(['2026-11-20', '']);
   });
 });
+
+describe('ProxyHitRepository.topReferrers', () => {
+  it('groups hits by referrer host only, leaving out each site\'s own subdomain and custom domains', async () => {
+    await proxyHitRepository.topReferrers('2026-11-20', 'app.test');
+    const { text: sql, values } = sent();
+    expect(sql).toContain("NULLIF(lower(split_part(split_part(referer, '/', 3), ':', 1)), '') AS host");
+    expect(sql).toContain("r.host <> p.slug || '.' || $2");
+    expect(sql).toContain('c.hostname = r.host');
+    expect(sql).toContain('LIMIT 10');
+    expect(values).toEqual(['2026-11-20', 'app.test']);
+  });
+});
+
+describe('ProxyHitRepository.topPages', () => {
+  it('groups hits by site and path from the given day', async () => {
+    await proxyHitRepository.topPages('2026-11-20');
+    const { text: sql, values } = sent();
+    expect(sql).toContain('GROUP BY p.id, h.path ORDER BY count DESC LIMIT 10');
+    expect(values).toEqual(['2026-11-20']);
+  });
+});

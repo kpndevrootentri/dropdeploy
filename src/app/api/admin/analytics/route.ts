@@ -6,6 +6,12 @@ import { prisma } from '@/lib/prisma';
 import { proxyHitRepository } from '@/repositories/proxy-hit.repository';
 import { handleApiError } from '@/lib/api-error';
 import { platformSettingsService } from '@/services/platform-settings/platform-settings.service';
+import { getConfig } from '@/lib/config';
+import { withRedisTimeout } from '@/lib/redis';
+import { bandwidthToday, limitBytes } from '@/lib/site-bandwidth';
+import { createLogger } from '@/lib/logger';
+
+const log = createLogger('admin-analytics');
 
 /** The only ranges offered; anything else is rejected rather than run as an unbounded scan. */
 const rangeSchema = z.enum(['7', '14', '30', '90']).default('14').transform(Number);
@@ -165,6 +171,20 @@ export async function GET(req: NextRequest): Promise<NextResponse<unknown>> {
       }),
     ]);
 
+    const { BASE_DOMAIN } = getConfig();
+    const capBytes = limitBytes();
+    const [topReferrers, topPages, bandwidth] = await Promise.all([
+      proxyHitRepository.topReferrers(hitDays[0].date, BASE_DOMAIN),
+      proxyHitRepository.topPages(hitDays[0].date),
+      // Counted only while the daily cap is on. A slow or down Redis leaves the rest of the page.
+      capBytes > 0
+        ? withRedisTimeout(bandwidthToday()).catch((error: unknown) => {
+          log.warn('Could not read today\'s bandwidth', { error: String(error) });
+          return null;
+        })
+        : null,
+    ]);
+
     const [showcaseAggregate, showcasePublished, topShowcases] = await Promise.all([
       prisma.projectShowcase.aggregate({ _count: { _all: true }, _sum: { viewCount: true } }),
       prisma.projectShowcase.count({ where: { isPublished: true } }),
@@ -177,7 +197,7 @@ export async function GET(req: NextRequest): Promise<NextResponse<unknown>> {
     ]);
 
     const topProjectRows = await prisma.project.findMany({
-      where: { id: { in: hitsByProject.map((h) => h.projectId) } },
+      where: { id: { in: [...hitsByProject, ...(bandwidth ?? [])].map((row) => row.projectId) } },
       select: { id: true, name: true, slug: true },
     });
     const topProjects = hitsByProject.map((h) => {
@@ -258,6 +278,18 @@ export async function GET(req: NextRequest): Promise<NextResponse<unknown>> {
           topProjects,
           // The worker deletes older hits, so proxy totals cover this many days at most.
           retentionDays: settings.proxyHitRetentionDays,
+          topReferrers,
+          topPages,
+          // Null while the daily cap is off (nothing is counted); sites is null when Redis did not answer.
+          bandwidthToday: capBytes > 0
+            ? {
+              capBytes,
+              sites: bandwidth?.map((usage) => {
+                const project = topProjectRows.find((p) => p.id === usage.projectId);
+                return { name: project?.name ?? '(deleted)', slug: project?.slug ?? '', bytes: usage.bytes };
+              }) ?? null,
+            }
+            : null,
         },
         showcase: {
           total: showcaseAggregate._count._all,
