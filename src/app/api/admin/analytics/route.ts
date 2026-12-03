@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { getSession } from '@/lib/get-session';
 import { requireContributor } from '@/lib/require-contributor';
 import { prisma } from '@/lib/prisma';
-import { proxyHitRepository } from '@/repositories/proxy-hit.repository';
+import { proxyHitRepository, VISITS, visitsOnly } from '@/repositories/proxy-hit.repository';
 import { handleApiError } from '@/lib/api-error';
 import { platformSettingsService } from '@/services/platform-settings/platform-settings.service';
 import { getConfig } from '@/lib/config';
@@ -114,7 +114,7 @@ export async function GET(req: NextRequest): Promise<NextResponse<unknown>> {
       2 * days <= settings.proxyHitRetentionDays
         // Ends at `since`, not the first bucket: the range runs to now, part way into today, so the
         // range before must be just as long or flat traffic would read as a drop.
-        ? prisma.proxyHit.count({ where: { createdAt: { gte: prevHitsSince, lt: since } } })
+        ? prisma.proxyHit.count({ where: { createdAt: { gte: prevHitsSince, lt: since }, ...VISITS } })
         : null,
       // Of the people who signed up in the range, how far each got. Built from the tables, not
       // platform events, so it counts every deploy path (dashboard, CLI, uploads).
@@ -127,7 +127,8 @@ export async function GET(req: NextRequest): Promise<NextResponse<unknown>> {
             WHERE p.user_id = u.id AND d.status = 'DEPLOYED'))::int AS "wentLive",
           COUNT(*) FILTER (WHERE EXISTS (
             SELECT 1 FROM projects p JOIN proxy_hits h ON h.project_id = p.id
-            WHERE p.user_id = u.id AND h.created_at >= ${hitDays[0].date}::timestamp))::int AS "gotTraffic"
+            WHERE p.user_id = u.id AND h.created_at >= ${hitDays[0].date}::timestamp
+              AND ${visitsOnly('h.status')}))::int AS "gotTraffic"
         FROM users u WHERE u.created_at >= ${since}`,
       // Owners, since a deployment does not record who started it.
       prisma.$queryRaw<{ count: number }[]>`
@@ -161,10 +162,10 @@ export async function GET(req: NextRequest): Promise<NextResponse<unknown>> {
 
     const [hitRows, deviceRows, hitsByProject] = await Promise.all([
       proxyHitRepository.countByDay(hitDays[0].date),
-      prisma.proxyHit.groupBy({ by: ['device'], where: { createdAt: { gte: hitsSince } }, _count: { id: true } }),
+      prisma.proxyHit.groupBy({ by: ['device'], where: { createdAt: { gte: hitsSince }, ...VISITS }, _count: { id: true } }),
       prisma.proxyHit.groupBy({
         by: ['projectId'],
-        where: { createdAt: { gte: hitsSince } },
+        where: { createdAt: { gte: hitsSince }, ...VISITS },
         _count: { id: true },
         orderBy: { _count: { id: 'desc' } },
         take: 10,
@@ -183,6 +184,19 @@ export async function GET(req: NextRequest): Promise<NextResponse<unknown>> {
           return null;
         })
         : null,
+    ]);
+
+    const [siteHealth, downCount, downNow] = await Promise.all([
+      proxyHitRepository.siteHealth(hitDays[0].date),
+      // Counted apart from the list, which stops at 20: a wide outage must not read as 20.
+      prisma.project.count({ where: { unhealthySince: { not: null } } }),
+      // Set by the worker's health sweep while a live container stops answering.
+      prisma.project.findMany({
+        where: { unhealthySince: { not: null } },
+        orderBy: { unhealthySince: 'asc' },
+        take: 20,
+        select: { id: true, name: true, unhealthySince: true, healthReason: true, user: { select: { email: true } } },
+      }),
     ]);
 
     const [showcaseAggregate, showcasePublished, topShowcases] = await Promise.all([
@@ -290,6 +304,12 @@ export async function GET(req: NextRequest): Promise<NextResponse<unknown>> {
               }) ?? null,
             }
             : null,
+        },
+        health: {
+          ...siteHealth,
+          sites: siteHealth.sites.map(({ email, ...site }) => ({ ...site, user: { email } })),
+          downCount,
+          downNow,
         },
         showcase: {
           total: showcaseAggregate._count._all,

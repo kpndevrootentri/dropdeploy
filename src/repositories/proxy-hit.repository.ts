@@ -4,6 +4,26 @@ import { prisma } from '@/lib/prisma';
 /** Rows per delete, so one statement never holds its locks on the table for long. */
 export const PROXY_HIT_DELETE_BATCH = 5_000;
 
+/**
+ * What the proxy records itself when the app never answered (502, 504) or the visitor left first
+ * (499). These rows feed site health but are not visits, so every visit count leaves them out.
+ * An app's own 502 or 504 is left out too: to the visitor it looked the same.
+ */
+const NOT_VISITS = [499, 502, 504];
+
+/** Prisma filter for hits that count as visits. Rows from before status was recorded count. */
+export const VISITS: Prisma.ProxyHitWhereInput = { OR: [{ status: null }, { status: { notIn: NOT_VISITS } }] };
+
+/** The same filter for raw SQL, on `column`: a fixed column name, qualified when the query joins. */
+export function visitsOnly(column: 'status' | 'h.status' = 'status'): Prisma.Sql {
+  const col = Prisma.raw(column);
+  return Prisma.sql`(${col} IS NULL OR ${col} NOT IN (${Prisma.join(NOT_VISITS)}))`;
+}
+
+/** Page loads with a recorded status: how many, how many failed (5xx), and the 95th percentile wait. */
+export interface SiteHealth { views: number; errors: number; p95Ms: number | null }
+export interface SiteHealthRow extends SiteHealth { id: string; name: string; email: string }
+
 export interface IProxyHitRepository {
   /** One insert. Rows of a project deleted since they were recorded are skipped. */
   createMany(rows: Prisma.ProxyHitCreateManyInput[]): Promise<void>;
@@ -16,6 +36,8 @@ export interface IProxyHitRepository {
   topReferrers(sinceDay: string, baseDomain: string): Promise<{ host: string | null; count: number }[]>;
   /** The 10 most-hit paths from `sinceDay` on, with their site. */
   topPages(sinceDay: string): Promise<{ name: string; slug: string; path: string; count: number }[]>;
+  /** Site health from `sinceDay` on, for every site together and for the 10 worst: most failures, then slowest. */
+  siteHealth(sinceDay: string): Promise<{ overall: SiteHealth; sites: SiteHealthRow[] }>;
   countOlderThan(cutoff: Date): Promise<number>;
   deleteOlderThan(cutoff: Date): Promise<number>;
 }
@@ -45,6 +67,7 @@ export class ProxyHitRepository implements IProxyHitRepository {
       FROM proxy_hits
       WHERE created_at >= ${sinceDay}::timestamp
         ${projectId === undefined ? Prisma.empty : Prisma.sql`AND project_id = ${projectId}`}
+        AND ${visitsOnly()}
       GROUP BY 1`;
   }
 
@@ -54,7 +77,7 @@ export class ProxyHitRepository implements IProxyHitRepository {
       SELECT r.host, COUNT(*)::int AS count
       FROM (
         SELECT project_id, NULLIF(lower(split_part(split_part(referer, '/', 3), ':', 1)), '') AS host
-        FROM proxy_hits WHERE created_at >= ${sinceDay}::timestamp
+        FROM proxy_hits WHERE created_at >= ${sinceDay}::timestamp AND ${visitsOnly()}
       ) r JOIN projects p ON p.id = r.project_id
       WHERE r.host IS NULL OR (
         r.host <> p.slug || '.' || ${baseDomain}
@@ -66,8 +89,26 @@ export class ProxyHitRepository implements IProxyHitRepository {
     return prisma.$queryRaw<{ name: string; slug: string; path: string; count: number }[]>`
       SELECT p.name, p.slug, h.path, COUNT(*)::int AS count
       FROM proxy_hits h JOIN projects p ON p.id = h.project_id
-      WHERE h.created_at >= ${sinceDay}::timestamp
+      WHERE h.created_at >= ${sinceDay}::timestamp AND ${visitsOnly('h.status')}
       GROUP BY p.id, h.path ORDER BY count DESC LIMIT 10`;
+  }
+
+  // Rows from before status was recorded have none, and are left out rather than read as healthy.
+  async siteHealth(sinceDay: string): Promise<{ overall: SiteHealth; sites: SiteHealthRow[] }> {
+    const [overall, sites] = await Promise.all([
+      prisma.$queryRaw<SiteHealth[]>`
+        SELECT COUNT(*)::int AS views, COUNT(*) FILTER (WHERE status >= 500)::int AS errors,
+          percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_ms)::float8 AS "p95Ms"
+        FROM proxy_hits WHERE created_at >= ${sinceDay}::timestamp AND status IS NOT NULL`,
+      prisma.$queryRaw<SiteHealthRow[]>`
+        SELECT p.id, p.name, u.email, COUNT(*)::int AS views,
+          COUNT(*) FILTER (WHERE h.status >= 500)::int AS errors,
+          percentile_cont(0.95) WITHIN GROUP (ORDER BY h.duration_ms)::float8 AS "p95Ms"
+        FROM proxy_hits h JOIN projects p ON p.id = h.project_id JOIN users u ON u.id = p.user_id
+        WHERE h.created_at >= ${sinceDay}::timestamp AND h.status IS NOT NULL
+        GROUP BY p.id, u.email ORDER BY errors DESC, "p95Ms" DESC NULLS LAST LIMIT 10`,
+    ]);
+    return { overall: overall[0] ?? { views: 0, errors: 0, p95Ms: null }, sites };
   }
 
   async countOlderThan(cutoff: Date): Promise<number> {

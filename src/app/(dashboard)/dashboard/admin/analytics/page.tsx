@@ -18,6 +18,7 @@ interface DayCount { date: string; count: number }
 interface DeployDay { date: string; total: number; succeeded: number; failed: number }
 interface DeviceBreakdown { mobile: number; desktop: number; bot: number; unknown: number }
 interface AdminProject { id: string; name: string; user: { email: string } }
+interface SiteHealth { views: number; errors: number; p95Ms: number | null }
 interface RecentFailure {
   id: string; createdAt: string; buildStep: string | null; failureReason: string | null; project: AdminProject;
 }
@@ -46,6 +47,13 @@ interface AdminAnalytics {
     /** Null while the daily bandwidth cap is off; sites is null when Redis did not answer. */
     bandwidthToday: { capBytes: number; sites: { name: string; slug: string; bytes: number }[] | null } | null;
   };
+  health: {
+    overall: SiteHealth;
+    sites: (SiteHealth & AdminProject)[];
+    downCount: number;
+    /** The 20 down longest; downCount has them all. */
+    downNow: (AdminProject & { unhealthySince: string; healthReason: string | null })[];
+  };
   showcase: { total: number; published: number; totalViews: number; topByViews: { name: string; slug: string; viewCount: number }[] };
   activation: {
     funnel: { signedUp: number; createdProject: number; wentLive: number; gotTraffic: number };
@@ -64,6 +72,18 @@ function formatShortDate(dateStr: string): string {
 
 function formatDateTime(iso: string): string {
   return new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+
+function errorRate({ views, errors }: SiteHealth): string {
+  if (views === 0) return '—';
+  const pct = (errors / views) * 100;
+  // Keep small rates visible: 0.04% of a lot of page loads is still people seeing an error page.
+  return `${pct > 0 && pct < 1 ? pct.toFixed(1) : Math.round(pct)}%`;
+}
+
+function formatMs(ms: number | null): string {
+  if (ms === null) return '—';
+  return ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`;
 }
 
 const RANGES = [7, 14, 30, 90] as const;
@@ -367,6 +387,95 @@ export default function AdminAnalyticsPage(): React.ReactElement {
           icon={<Wifi className="h-3.5 w-3.5" />}
         />
       </div>
+
+      {/* ── Site health ── */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-sm">Site health</CardTitle>
+          <CardDescription className="text-xs">
+            Page loads in the last {data.range} days: how many got a server error (5xx, or 502/504 when the app could not
+            be reached) and how long the app took to start answering. Loads from before this was recorded are left out.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="grid grid-cols-3 gap-3 text-center">
+            <div>
+              <p className={`text-2xl font-bold tabular-nums ${data.health.overall.errors > 0 ? 'text-destructive' : ''}`}>
+                {errorRate(data.health.overall)}
+              </p>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Errors ({data.health.overall.errors.toLocaleString()} of {data.health.overall.views.toLocaleString()})
+              </p>
+            </div>
+            <div>
+              <p className="text-2xl font-bold tabular-nums">{formatMs(data.health.overall.p95Ms)}</p>
+              <p className="text-xs text-muted-foreground mt-0.5">Slowest 5% wait (p95)</p>
+            </div>
+            <div>
+              <p className={`text-2xl font-bold tabular-nums ${data.health.downCount > 0 ? 'text-destructive' : ''}`}>
+                {data.health.downCount}
+              </p>
+              <p className="text-xs text-muted-foreground mt-0.5">Down now</p>
+            </div>
+          </div>
+
+          {data.health.downNow.length > 0 && (
+            <div>
+              <p className="text-xs font-medium mb-1">
+                Down now (not answering the health check)
+                {data.health.downCount > data.health.downNow.length && `: the ${data.health.downNow.length} down longest`}
+              </p>
+              <ul className="divide-y">
+                {data.health.downNow.map((project) => (
+                  <li key={project.id} className="py-1.5 flex items-baseline justify-between gap-2 min-w-0">
+                    <span className="text-xs truncate">
+                      <button type="button" className="font-medium hover:underline" onClick={() => setDetailsFor(project)}>
+                        {project.name}
+                      </button>
+                      {project.healthReason && <span className="text-muted-foreground"> · {project.healthReason}</span>}
+                    </span>
+                    <span className="text-[10px] text-muted-foreground shrink-0 tabular-nums">
+                      since {formatDateTime(project.unhealthySince)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {data.health.sites.length > 0 && (
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs border-collapse">
+                <caption className="text-left font-medium pb-1">Worst sites: most errors, then slowest</caption>
+                <thead>
+                  <tr className="border-b text-left text-muted-foreground">
+                    <th scope="col" className="pb-1.5 pr-3 font-normal">Site</th>
+                    <th scope="col" className="pb-1.5 pr-3 font-normal text-right">Page loads</th>
+                    <th scope="col" className="pb-1.5 pr-3 font-normal text-right">Errors</th>
+                    <th scope="col" className="pb-1.5 font-normal text-right">p95 wait</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.health.sites.map((site) => (
+                    <tr key={site.id} className="border-b last:border-0">
+                      <td className="py-1.5 pr-3">
+                        <button type="button" className="font-medium text-left hover:underline" onClick={() => setDetailsFor(site)}>
+                          {site.name}
+                        </button>
+                      </td>
+                      <td className="py-1.5 pr-3 text-right tabular-nums">{site.views.toLocaleString()}</td>
+                      <td className={`py-1.5 pr-3 text-right tabular-nums ${site.errors > 0 ? 'text-destructive' : 'text-muted-foreground'}`}>
+                        {site.errors.toLocaleString()} ({errorRate(site)})
+                      </td>
+                      <td className="py-1.5 text-right tabular-nums">{formatMs(site.p95Ms)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       {/* ── Deploy + Traffic charts side by side ── */}
       <div className="grid sm:grid-cols-2 gap-4">

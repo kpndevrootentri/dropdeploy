@@ -15,9 +15,17 @@ const tracked = <A extends unknown[], T>(answer: (...args: A) => T) =>
   });
 const query = <T,>(value: T) => tracked<unknown[], T>(() => value);
 
+let mockProjects: unknown[] = [];
+let mockDown: unknown[] = [];
 const mockPrisma = {
   user: { count: query(5), findMany: query([]) },
-  project: { count: query(3), groupBy: query([]), findMany: query<unknown[]>([]) },
+  project: {
+    count: query(3),
+    groupBy: query([]),
+    // Name lookups by id answer from mockProjects; the down-now list from mockDown.
+    findMany: tracked((args: { where?: { id?: unknown; unhealthySince?: unknown } }): unknown[] =>
+      args.where?.id ? mockProjects : args.where?.unhealthySince ? mockDown : []),
+  },
   deployment: { count: query(0), findMany: query<unknown[]>([]), groupBy: query([]) },
   proxyHit: {
     count: query(4),
@@ -34,6 +42,8 @@ const mockPrisma = {
     if (sql.includes('COUNT(DISTINCT')) return [{ count: 2 }];
     if (sql.includes('AS host')) return [{ host: null, count: 6 }, { host: 'search.test', count: 2 }];
     if (sql.includes('h.path')) return [{ name: 'Shop', slug: 'shop', path: '/', count: 4 }];
+    if (sql.includes('u.email')) return [{ id: 'p1', name: 'Shop', email: 'a@b.test', views: 10, errors: 2, p95Ms: 950 }];
+    if (sql.includes('status >= 500')) return [{ views: 40, errors: 2, p95Ms: 300 }];
     if (sql.includes('to_char')) {
       return [{ date: '2026-11-27', count: 3 }, { date: '2026-12-03', count: 5 }, { date: '2026-11-26', count: 99 }];
     }
@@ -66,6 +76,8 @@ const gteOf = (call: unknown[]) => (call[0] as CreatedAtWhere | undefined)?.wher
 beforeEach(() => {
   mockSession.role = 'CONTRIBUTOR';
   mockConfig.SITE_BANDWIDTH_GB_PER_DAY = 0;
+  mockProjects = [];
+  mockDown = [];
   jest.clearAllMocks();
   inFlight = 0;
   maxInFlight = 0;
@@ -118,7 +130,15 @@ it('bounds every proxy-hit query to the range', async () => {
   expect(gteOf(projectCall)).toEqual(firstBucket);
 
   const hitsQuery = mockPrisma.$queryRaw.mock.calls.find(([strings]) => strings.join('').includes('to_char'))!;
-  expect(hitsQuery.slice(1)).toEqual(['2026-11-04', expect.objectContaining({ values: [] })]);
+  expect(hitsQuery.slice(1)).toEqual([
+    '2026-11-04', expect.objectContaining({ values: [] }), expect.objectContaining({ values: [499, 502, 504] }),
+  ]);
+  // Loads the app never answered (502/504) or the visitor left (499) feed site health, not visits.
+  const visits = { OR: [{ status: null }, { status: { notIn: [499, 502, 504] } }] };
+  expect(deviceCall[0]).toMatchObject({ where: visits });
+  expect(projectCall[0]).toMatchObject({ where: visits });
+  const funnelQuery = mockPrisma.$queryRaw.mock.calls.find(([strings]) => strings.join('').includes('"signedUp"'))!;
+  expect(funnelQuery).toContainEqual(expect.objectContaining({ values: [499, 502, 504] }));
 });
 
 it('lists the range\'s latest failures with their reason and each framework\'s finished builds', async () => {
@@ -149,7 +169,10 @@ it('counts the range before this one for each stat card, and hits only while it 
   // Hits start 14 days before the first bucket's midnight and run as long as this range does
   // (13 days and 10 hours, to now), so flat traffic reads as no change.
   expect(mockPrisma.proxyHit.count).toHaveBeenCalledWith({
-    where: { createdAt: { gte: new Date('2026-11-06T00:00:00.000Z'), lt: since } },
+    where: {
+      createdAt: { gte: new Date('2026-11-06T00:00:00.000Z'), lt: since },
+      OR: [{ status: null }, { status: { notIn: [499, 502, 504] } }],
+    },
   });
   expect(since.getTime() - new Date('2026-11-06T00:00:00.000Z').getTime())
     .toBe(NOW.getTime() - new Date('2026-11-20T00:00:00.000Z').getTime());
@@ -164,7 +187,7 @@ it('passes on top referrers and pages for the range, and skips bandwidth while t
   expect(data.traffic.topReferrers).toEqual([{ host: null, count: 6 }, { host: 'search.test', count: 2 }]);
   expect(data.traffic.topPages).toEqual([{ name: 'Shop', slug: 'shop', path: '/', count: 4 }]);
   const referrerQuery = mockPrisma.$queryRaw.mock.calls.find(([strings]) => strings.join('').includes('AS host'))!;
-  expect(referrerQuery.slice(1)).toEqual(['2026-11-27', 'app.test']);
+  expect(referrerQuery.slice(1)).toEqual(['2026-11-27', expect.objectContaining({ values: [499, 502, 504] }), 'app.test']);
   expect(data.traffic.bandwidthToday).toBeNull();
   expect(mockBandwidthToday).not.toHaveBeenCalled();
 });
@@ -172,9 +195,7 @@ it('passes on top referrers and pages for the range, and skips bandwidth while t
 it('names each site in today\'s bandwidth, and still answers when Redis does not', async () => {
   mockConfig.SITE_BANDWIDTH_GB_PER_DAY = 2;
   mockBandwidthToday.mockResolvedValueOnce([{ projectId: 'p1', bytes: 1024 }, { projectId: 'gone', bytes: 10 }]);
-  mockPrisma.project.findMany
-    .mockImplementationOnce(async () => [])
-    .mockImplementationOnce(async () => [{ id: 'p1', name: 'Shop', slug: 'shop' }]);
+  mockProjects = [{ id: 'p1', name: 'Shop', slug: 'shop' }];
   const { data } = await (await get()).json();
   expect(data.traffic.bandwidthToday).toEqual({
     capBytes: 2 * 1024 ** 3,
@@ -185,6 +206,22 @@ it('names each site in today\'s bandwidth, and still answers when Redis does not
   const res = await get();
   expect(res.status).toBe(200);
   expect((await res.json()).data.traffic.bandwidthToday).toEqual({ capBytes: 2 * 1024 ** 3, sites: null });
+});
+
+it('reports site health for the range, the worst sites with their owner, and the sites down now', async () => {
+  const down = { id: 'p2', name: 'Blog', unhealthySince: '2026-12-03T09:00:00.000Z', healthReason: 'Not answering', user: { email: 'c@d.test' } };
+  mockDown = [down];
+  const { data } = await (await get()).json();
+  expect(data.health).toEqual({
+    overall: { views: 40, errors: 2, p95Ms: 300 },
+    sites: [{ id: 'p1', name: 'Shop', user: { email: 'a@b.test' }, views: 10, errors: 2, p95Ms: 950 }],
+    // The count comes from its own query, so it can run past the 20 the list shows.
+    downCount: 3,
+    downNow: [down],
+  });
+  expect(mockPrisma.project.count).toHaveBeenCalledWith({ where: { unhealthySince: { not: null } } });
+  const healthQuery = mockPrisma.$queryRaw.mock.calls.find(([strings]) => strings.join('').includes('u.email'))!;
+  expect(healthQuery.slice(1)).toEqual(['2026-11-27']);
 });
 
 it('keeps user, project, deploy and showcase totals all-time', async () => {

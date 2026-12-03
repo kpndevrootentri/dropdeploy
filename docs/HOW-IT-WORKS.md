@@ -146,6 +146,8 @@ erDiagram
         string path "default: /"
         string referer
         string device "mobile | desktop | bot | unknown"
+        int status "what the visitor got; 502/504 when the app was unreachable"
+        int durationMs "until the response headers"
         datetime createdAt
     }
 
@@ -697,7 +699,12 @@ JSON-LD is XSS-safe: serialized with `.replace(/</g, '\\u003c')`. Metadata is fe
 Every page request through `/api/proxy/:slug/[...path]` records a `ProxyHit` row. Hits are held in memory and written with one `createMany` every 5 s or per 500 hits (`src/lib/proxy-hits.ts`), so no response waits on the database. Only GET page loads count: static assets (`/_next/*`, scripts, styles, images, fonts, media), fetch/XHR calls, preflights and Next.js RSC requests do not, so the numbers are page views.
 
 ```
-ProxyHit fields: projectId, path, referer, device (mobile | desktop | bot | unknown)
+ProxyHit fields: projectId, path, referer, device (mobile | desktop | bot | unknown),
+  status (the app's status, 502 unreachable, 504 no headers in 60 s, 499 when the visitor left first: not an error),
+  durationMs (until the response headers; null with status on rows from before they were recorded)
+Visit counts (project Analytics tab, admin traffic, top pages/referrers, the funnel) leave out 499, 502 and 504:
+  those loads never reached the visitor as a page and are counted only by site health (`VISITS` / `visitsOnly()`
+  in src/repositories/proxy-hit.repository.ts)
 Device detection: UA string regex — no external library
 ```
 
@@ -734,6 +741,7 @@ Events are stored in `PlatformEvent` with optional `userId` and `meta` JSON. The
 | **Projects** | Total projects, new this week, framework distribution, 14-day new-projects chart |
 | **Deployments** | Total, succeeded, failed, success rate, deploys this week, per-day frequency chart (total / success / failed), build time p50/p95 (successful builds, rollbacks and uploads excluded), failed deploys grouped by `buildStep`, the last 10 failed deploys in the range with step and `failureReason` (click opens the project drawer), build success rate per project type in the range |
 | **Traffic** | Total proxy hits, hits this week, per-day hits chart, device breakdown, top 10 projects by hits in the range, top 10 referrer hosts (a site's own subdomain and custom domains left out; no referrer shows as Direct), top 10 site + path pairs, and today's bytes per site against the daily cap (read from the Redis `bw:` counters; hidden while `SITE_BANDWIDTH_GB_PER_DAY=0`) |
+| **Site health** | Of the range's page loads with a recorded status: the share that got a 5xx (including 502/504 when the app could not be reached) and the p95 wait for response headers, overall and for the 10 worst sites (most errors, then slowest); plus how many projects the worker's health sweep marks down now (`unhealthySince`) and the 20 down longest |
 | **Showcase** | Total showcases, published count, total views, top 5 by view count |
 | **Activation** | Of the users who signed up in the range: how many created a project, had a deploy go live, and got a visit to a site; plus how many owners deployed in the range. Read from the tables, not `PlatformEvent` |
 
