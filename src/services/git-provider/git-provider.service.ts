@@ -5,7 +5,8 @@ import {
 } from '@/repositories/git-provider.repository';
 import { encryptionService, type IEncryptionService } from '@/services/encryption';
 import { createLogger } from '@/lib/logger';
-import { NotFoundError } from '@/lib/errors';
+import { AppError, GitReconnectRequiredError, NotFoundError } from '@/lib/errors';
+import type { GitSource } from '@/lib/git-url';
 import { getConfig } from '@/lib/config';
 import { fetchGitHubRepos, type RepoItem } from '@/lib/providers/github';
 import { fetchGitLabRepos, refreshGitLabToken, gitlabCallbackUrl } from '@/lib/providers/gitlab';
@@ -13,6 +14,9 @@ import { fetchGitLabRepos, refreshGitLabToken, gitlabCallbackUrl } from '@/lib/p
 export type { RepoItem } from '@/lib/providers/github';
 
 const log = createLogger('git-provider-service');
+
+/** Repos per page from listRepos; a page this full means there may be another. */
+export const REPO_PAGE_SIZE = 50;
 
 /** Safe public representation — never exposes tokens. */
 export interface GitProviderInfo {
@@ -42,7 +46,7 @@ export interface IGitProviderService {
   listByUser(userId: string): Promise<GitProviderInfo[]>;
   /** Returns decrypted access token, auto-refreshing GitLab tokens if near expiry. */
   getTokenForDeployment(userId: string, provider: SourceType): Promise<string | null>;
-  listRepos(userId: string, provider: SourceType, query: string, page: number): Promise<RepoItem[]>;
+  listRepos(userId: string, provider: GitSource, query: string, page: number): Promise<RepoItem[]>;
 }
 
 export class GitProviderService implements IGitProviderService {
@@ -98,10 +102,37 @@ export class GitProviderService implements IGitProviderService {
 
   async getTokenForDeployment(userId: string, provider: SourceType): Promise<string | null> {
     const record = await this.repo.findByUserAndProvider(userId, provider);
-    if (!record) return null;
+    return record ? this.tokenFor(record) : null;
+  }
 
+  async listRepos(userId: string, provider: GitSource, query: string, page: number): Promise<RepoItem[]> {
+    const record = await this.repo.findByUserAndProvider(userId, provider);
+    // Gone: disconnected, or removed when GitLab rejected its refresh token on an earlier request.
+    if (!record) throw new GitReconnectRequiredError(provider);
+    const pageQuery = { query, page, perPage: REPO_PAGE_SIZE };
+    const token = await this.tokenFor(record) ?? await this.refreshFailed(record);
+
+    if (provider === 'GITHUB') {
+      return fetchGitHubRepos(token, pageQuery);
+    }
+    try {
+      return await fetchGitLabRepos(token, pageQuery);
+    } catch (err) {
+      if (!(err instanceof GitReconnectRequiredError)) throw err;
+      // Refused before its recorded expiry: one refresh before asking the user to reconnect.
+      const refreshed = await this.refreshGitLabToken(record) ?? await this.refreshFailed(record);
+      return fetchGitLabRepos(refreshed, pageQuery);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Private helpers
+  // ---------------------------------------------------------------------------
+
+  /** Decrypted access token, refreshing a GitLab token near expiry; null when that refresh fails. */
+  private async tokenFor(record: GitProvider): Promise<string | null> {
     // GitLab tokens expire — proactively refresh if within 5 minutes of expiry
-    if (provider === 'GITLAB' && record.tokenExpiresAt) {
+    if (record.provider === 'GITLAB' && record.tokenExpiresAt) {
       const fiveMinMs = 5 * 60 * 1000;
       if (record.tokenExpiresAt.getTime() - Date.now() <= fiveMinMs) {
         const refreshed = await this.refreshGitLabToken(record);
@@ -117,19 +148,12 @@ export class GitProviderService implements IGitProviderService {
     });
   }
 
-  async listRepos(userId: string, provider: SourceType, query: string, page: number): Promise<RepoItem[]> {
-    const token = await this.getTokenForDeployment(userId, provider);
-    if (!token) throw new NotFoundError(`${provider} connection`);
-
-    if (provider === 'GITHUB') {
-      return fetchGitHubRepos(token, query, page);
-    }
-    return fetchGitLabRepos(token, query, page);
+  /** A rejected refresh deletes the connection; one that could not reach GitLab keeps it for the next try. */
+  private async refreshFailed(record: GitProvider): Promise<never> {
+    const kept = await this.repo.findByUserAndProvider(record.userId, record.provider);
+    if (!kept) throw new GitReconnectRequiredError('GITLAB');
+    throw new AppError('GIT_PROVIDER_UNAVAILABLE', 'Could not renew your GitLab sign-in right now. Try again in a moment.', 502);
   }
-
-  // ---------------------------------------------------------------------------
-  // Private helpers
-  // ---------------------------------------------------------------------------
 
   private async refreshGitLabToken(record: GitProvider): Promise<string | null> {
     if (!record.encryptedRefreshToken || !record.refreshIv || !record.refreshAuthTag) {

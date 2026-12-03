@@ -2,6 +2,9 @@
  * Application error hierarchy for consistent API error handling.
  */
 
+// Runtime cycle with git-url (it imports ValidationError) is safe: each side reads the other only inside functions.
+import { GIT_SOURCE_LABELS, type GitSource } from '@/lib/git-url';
+
 export class AppError extends Error {
   constructor(
     public readonly code: string,
@@ -26,6 +29,18 @@ export class InvalidLinkError extends AppError {
   static readonly CODE = 'INVALID_LINK';
   constructor(message: string) {
     super(InvalidLinkError.CODE, message, 400);
+  }
+}
+
+/**
+ * GitHub or GitLab no longer accepts the stored token; the repo picker reads the code to offer a reconnect.
+ * 409, not 401: a 401 tells the client the Entrify session has ended.
+ */
+export class GitReconnectRequiredError extends AppError {
+  static readonly CODE = 'GIT_RECONNECT_REQUIRED';
+  constructor(provider: GitSource) {
+    const label = GIT_SOURCE_LABELS[provider];
+    super(GitReconnectRequiredError.CODE, `Your ${label} connection has expired or was revoked. Reconnect ${label} to continue.`, 409);
   }
 }
 

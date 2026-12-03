@@ -2,6 +2,8 @@
  * GitLab API client — all GitLab-specific URLs, types, and fetch logic live here.
  */
 
+import { GitReconnectRequiredError } from '@/lib/errors';
+
 export const GITLAB_BASE_URL        = 'https://gitlab.com';
 export const GITLAB_API_BASE_URL    = `${GITLAB_BASE_URL}/api/v4`;
 export const GITLAB_AUTHORIZE_URL   = `${GITLAB_BASE_URL}/oauth/authorize`;
@@ -114,11 +116,14 @@ export async function fetchGitLabUser(accessToken: string): Promise<{ ok: boolea
 }
 
 /** List projects the authenticated user is a member of, with optional keyword search. */
-export async function fetchGitLabRepos(accessToken: string, query: string, page: number): Promise<RepoItem[]> {
+export async function fetchGitLabRepos(
+  accessToken: string,
+  { query, page, perPage }: { query: string; page: number; perPage: number },
+): Promise<RepoItem[]> {
   const params = new URLSearchParams({
     membership: 'true',
     order_by: 'last_activity_at',
-    per_page: '50',
+    per_page: String(perPage),
     page: String(page),
   });
   if (query) params.set('search', query);
@@ -126,6 +131,8 @@ export async function fetchGitLabRepos(accessToken: string, query: string, page:
   const res = await fetch(`${GITLAB_PROJECTS_URL}?${params}`, {
     headers: { Authorization: `Bearer ${accessToken}` },
   });
+  // GitLab answers an expired or revoked token with 401 invalid_token.
+  if (res.status === 401) throw new GitReconnectRequiredError('GITLAB');
   if (!res.ok) {
     const text = await res.text();
     throw new Error(`GitLab API error ${res.status}: ${text}`);

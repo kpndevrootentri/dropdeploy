@@ -3,7 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
-import { Loader2, Search, Lock, Globe, RefreshCw, GitBranch, ArrowLeft } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Loader2, Search, Lock, Globe, RefreshCw, GitBranch, ArrowLeft, Link2 } from 'lucide-react';
+import { useGitConnect } from '@/hooks/use-git-connect';
+import { GitReconnectRequiredError } from '@/lib/errors';
+import { GIT_SOURCE_LABELS, type GitSource } from '@/lib/git-url';
 
 interface RepoItem {
   id: string;
@@ -17,7 +21,7 @@ interface RepoItem {
 }
 
 export interface RepoPickerProps {
-  provider: 'GITHUB' | 'GITLAB';
+  provider: GitSource;
   onSelect: (repo: RepoItem) => void;
   onBack: () => void;
 }
@@ -36,35 +40,76 @@ function formatRelative(dateStr: string): string {
 export function RepoPicker({ provider, onSelect, onBack }: RepoPickerProps): React.ReactElement {
   const [query, setQuery] = useState('');
   const [repos, setRepos] = useState<RepoItem[]>([]);
+  // The search and page the list shows; Load more asks for the next page of that search.
+  const [paging, setPaging] = useState({ q: '', page: 1, hasMore: false });
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError] = useState<{ message: string; needsReconnect: boolean } | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  // Only the latest request may update the list: a new search drops an older search or Load more.
+  const requestRef = useRef(0);
+  const listRef = useRef<HTMLUListElement>(null);
+  // Index of the first repo the pending Load more adds, so focus can land there.
+  const firstNewRef = useRef<number | null>(null);
 
-  const fetchRepos = useCallback(async (q: string, refresh = false): Promise<void> => {
-    setLoading(true);
+  const fetchRepos = useCallback(async (q: string, { refresh = false, page = 1 } = {}): Promise<void> => {
+    const requestId = ++requestRef.current;
+    const isLoadMore = page > 1;
+    if (isLoadMore) setLoadingMore(true);
+    else setLoading(true);
     setError(null);
     try {
-      const params = new URLSearchParams({ q, page: '1' });
+      const params = new URLSearchParams({ q, page: String(page) });
       if (refresh) params.set('refresh', '1');
       const res = await fetch(`/api/git-providers/${provider.toLowerCase()}/repos?${params}`);
       const data = await res.json();
+      if (requestId !== requestRef.current) return;
       if (!res.ok) {
-        setError(data?.error?.message ?? 'Failed to load repositories');
+        if (!isLoadMore) setRepos([]);
+        setError({
+          message: data?.error?.message ?? 'Failed to load repositories',
+          needsReconnect: data?.error?.code === GitReconnectRequiredError.CODE,
+        });
       } else {
-        setRepos(data.data ?? []);
+        const next: RepoItem[] = data.data ?? [];
+        setRepos((prev) => {
+          if (!isLoadMore) return next;
+          const seen = new Set(prev.map((r) => r.id));
+          return [...prev, ...next.filter((r) => !seen.has(r.id))];
+        });
+        setPaging({ q, page, hasMore: data.hasMore === true });
       }
     } catch {
-      setError('Something went wrong loading repositories');
+      if (requestId !== requestRef.current) return;
+      if (!isLoadMore) setRepos([]);
+      setError({ message: 'Something went wrong loading repositories', needsReconnect: false });
     } finally {
-      setLoading(false);
+      if (requestId === requestRef.current) {
+        setLoading(false);
+        setLoadingMore(false);
+      }
     }
   }, [provider]);
+
+  // Fresh page 1: the cached one may belong to the token that was just replaced.
+  const reloadAfterConnect = useCallback((): void => void fetchRepos(query, { refresh: true }), [fetchRepos, query]);
+  // Also on close: a sign-in that finished without its message still replaced the token.
+  const { connecting, error: connectError, connect } = useGitConnect(reloadAfterConnect, reloadAfterConnect);
 
   useEffect(() => {
     void fetchRepos('');
     setTimeout(() => searchRef.current?.focus(), 50);
   }, [fetchRepos]);
+
+  // Load more disables its button while loading and removes it after the last page; both drop focus to the page.
+  useEffect(() => {
+    const index = firstNewRef.current;
+    firstNewRef.current = null;
+    if (index === null || paging.page === 1 || document.activeElement !== document.body) return;
+    const buttons = listRef.current?.querySelectorAll('button');
+    buttons?.[Math.min(index, buttons.length - 1)]?.focus();
+  }, [paging]);
 
   const handleQueryChange = (value: string): void => {
     setQuery(value);
@@ -72,7 +117,20 @@ export function RepoPicker({ provider, onSelect, onBack }: RepoPickerProps): Rea
     debounceRef.current = setTimeout(() => void fetchRepos(value), 300);
   };
 
-  const label = provider === 'GITHUB' ? 'GitHub' : 'GitLab';
+  const label = GIT_SOURCE_LABELS[provider];
+
+  const errorBlock = error && (
+    <div role="alert" className="flex flex-col items-center gap-3 px-4 py-8 text-center text-sm text-destructive">
+      <p>{error.message}</p>
+      {error.needsReconnect && (
+        <Button type="button" variant="outline" size="sm" onClick={() => connect(provider)} disabled={connecting !== null}>
+          {connecting ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Link2 className="mr-1.5 h-4 w-4" />}
+          {connecting ? 'Connecting…' : `Reconnect ${label}`}
+        </Button>
+      )}
+      {connectError && <p>{connectError}</p>}
+    </div>
+  );
 
   return (
     <div className="flex flex-col gap-4">
@@ -102,7 +160,7 @@ export function RepoPicker({ provider, onSelect, onBack }: RepoPickerProps): Rea
         />
         <button
           type="button"
-          onClick={() => void fetchRepos(query, true)}
+          onClick={() => void fetchRepos(query, { refresh: true })}
           title="Refresh"
           aria-label="Refresh"
           className="shrink-0 text-muted-foreground transition-colors hover:text-foreground"
@@ -118,14 +176,14 @@ export function RepoPicker({ provider, onSelect, onBack }: RepoPickerProps): Rea
             <Loader2 className="h-4 w-4 animate-spin" />
             Loading repositories…
           </div>
-        ) : error ? (
-          <div className="px-4 py-8 text-center text-sm text-destructive">{error}</div>
         ) : repos.length === 0 ? (
-          <div className="px-4 py-8 text-center text-sm text-muted-foreground">
-            {query ? `No repositories matching "${query}"` : 'No repositories found'}
-          </div>
+          errorBlock || (
+            <div className="px-4 py-8 text-center text-sm text-muted-foreground">
+              {query ? `No repositories matching "${query}"` : 'No repositories found'}
+            </div>
+          )
         ) : (
-          <ul>
+          <ul ref={listRef}>
             {repos.map((repo) => (
               <li key={repo.id} className="border-b last:border-0">
                 <button
@@ -167,6 +225,24 @@ export function RepoPicker({ provider, onSelect, onBack }: RepoPickerProps): Rea
           </ul>
         )}
       </div>
+
+      {/* A failed Load more keeps the list; the button stays to try again. */}
+      {!loading && repos.length > 0 && errorBlock}
+      {!loading && repos.length > 0 && paging.hasMore && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            firstNewRef.current = repos.length;
+            void fetchRepos(paging.q, { page: paging.page + 1 });
+          }}
+          disabled={loadingMore}
+        >
+          {loadingMore && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
+          {loadingMore ? 'Loading…' : 'Load more'}
+        </Button>
+      )}
     </div>
   );
 }
