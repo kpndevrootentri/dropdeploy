@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { NETWORK_ERROR_MESSAGE } from '@/lib/fetch-or-login';
 
 interface Preview {
   name: string;
@@ -17,7 +18,9 @@ interface Preview {
 const day = (iso: string): string => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 
 async function post(url: string, body: unknown): Promise<{ ok: boolean; message?: string }> {
-  const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  // A rejected fetch never reached the server: the caller resets the button and the form keeps its values.
+  const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
+  if (!res) return { ok: false, message: NETWORK_ERROR_MESSAGE };
   const json = await res.json().catch(() => ({}));
   return { ok: res.ok && json?.success !== false, message: json?.error?.message ?? json?.error };
 }
