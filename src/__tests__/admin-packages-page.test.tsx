@@ -14,9 +14,9 @@ const rule = (name: string, action: 'BLOCK' | 'ALLOW') => ({
 const lists = {
   builtIn: { 'npm: compromised': ['colors', 'event-stream'] },
   // old-built-in was allowed while it was built in; a later release dropped it from the list.
-  rules: [rule('evil', 'BLOCK'), rule('old-built-in', 'ALLOW')],
+  rules: [rule('evil', 'BLOCK'), rule('old-built-in', 'ALLOW'), rule('event-stream', 'ALLOW')],
   env: { blocked: [], allowed: [] },
-  blocked: ['colors', 'event-stream', 'evil'],
+  blocked: ['colors', 'evil'],
 };
 
 let calls: { url: string; method: string; body?: unknown }[];
@@ -37,13 +37,14 @@ beforeEach(() => {
 describe('admin Packages page', () => {
   it('shows an allow left over from a dropped built-in name, with a Remove button', async () => {
     render(<AdminPackagesPage />);
-    expect(await screen.findByText('Old allow, no longer on the built-in list.')).toBeTruthy();
+    expect(await screen.findByText('No longer on the built-in list.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Remove old-built-in' }));
     await waitFor(() => expect(calls).toContainEqual({ url: '/api/admin/packages?name=old-built-in', method: 'DELETE', body: undefined }));
   });
 
   it('asks for an optional, capped reason in a dialog before allowing a built-in name', async () => {
     render(<AdminPackagesPage />);
+    fireEvent.click(await screen.findByRole('button', { name: /npm: compromised/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Allow colors' }));
     const reason = await screen.findByLabelText('Reason (optional)', { selector: 'textarea' });
     expect(reason.getAttribute('maxLength')).toBe('200');
@@ -52,6 +53,31 @@ describe('admin Packages page', () => {
     await waitFor(() => expect(calls).toContainEqual({
       url: '/api/admin/packages', method: 'POST', body: { name: 'colors', action: 'ALLOW', reason: 'Needed by an old CLI' },
     }));
+  });
+
+  it('starts with the built-in groups closed and opens the ones a search matches', async () => {
+    render(<AdminPackagesPage />);
+    await screen.findByRole('button', { name: /npm: compromised/ });
+    expect(screen.queryByRole('button', { name: 'Allow colors' })).toBeNull();
+    fireEvent.change(screen.getByLabelText('Search packages'), { target: { value: 'COL' } });
+    expect(await screen.findByRole('button', { name: 'Allow colors' })).toBeTruthy();
+  });
+
+  it('lists an allowed built-in name with the admin changes, and Undo blocks it again', async () => {
+    render(<AdminPackagesPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo allow for event-stream' }));
+    await waitFor(() => expect(calls).toContainEqual({ url: '/api/admin/packages?name=event-stream', method: 'DELETE', body: undefined }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('event-stream is blocked again'));
+  });
+
+  it('offers no second Allow for an admin allow the server blocks, and says it is not applied', async () => {
+    const overridden = { ...lists, blocked: [...lists.blocked, 'event-stream'] };
+    global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ success: true, data: overridden }) })) as unknown as typeof fetch;
+    render(<AdminPackagesPage />);
+    expect(await screen.findByText('Not applied: the server blocks it.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /npm: compromised/ }));
+    await screen.findByRole('button', { name: 'Allow colors' });
+    expect(screen.queryByRole('button', { name: 'Allow event-stream' })).toBeNull();
   });
 
   it('keeps the lists on screen and toasts when a reload after a change fails', async () => {
