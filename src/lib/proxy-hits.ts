@@ -23,6 +23,10 @@ export interface ProxyHitInput {
   path: string;
   referer: string | null;
   device: string;
+  /** What the visitor got: 502/504 when the app could not be reached, 499 when they left first. */
+  status: number;
+  /** Milliseconds until the response headers were ready. */
+  durationMs: number;
 }
 
 const pending: Array<ProxyHitInput & { createdAt: Date }> = [];

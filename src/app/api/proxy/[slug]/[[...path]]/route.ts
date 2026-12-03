@@ -32,7 +32,10 @@ function detectDevice(ua: string): 'mobile' | 'desktop' | 'bot' | 'unknown' {
  * Counts a page load: a GET the browser navigates to, or any GET from a client that sends no
  * Sec-Fetch-Mode (bots, curl). fetch/XHR calls, preflights and Next.js RSC requests are not views.
  */
-function recordPageView(request: NextRequest, projectId: string, path: string): void {
+function recordPageView(
+  request: NextRequest,
+  { projectId, path, status, startedAt }: { projectId: string; path: string; status: number; startedAt: number },
+): void {
   if (request.method !== 'GET' || request.headers.has('rsc')) return;
   if ((request.headers.get('sec-fetch-mode') ?? 'navigate') !== 'navigate') return;
   recordProxyHit({
@@ -40,6 +43,8 @@ function recordPageView(request: NextRequest, projectId: string, path: string): 
     path,
     referer: request.headers.get('referer') ?? null,
     device: detectDevice(request.headers.get('user-agent') ?? ''),
+    status,
+    durationMs: Math.round(performance.now() - startedAt),
   });
 }
 
@@ -434,6 +439,7 @@ async function handler(
     // Off without a configured token: then no client and no other proxy can switch it on.
     const handOff = !!INTERNAL_EDGE_TOKEN && ['GET', 'HEAD'].includes(request.method)
       && secretMatches(request.headers.get(STATIC_EDGE_HEADER), INTERNAL_EDGE_TOKEN) && mayHandOff(request);
+    const startedAt = performance.now();
     const response = await serveStaticFile(serveDir, targetPath, {
       slug: isLocalDev ? slug : undefined,
       ifNoneMatch: request.headers.get('if-none-match'),
@@ -444,7 +450,7 @@ async function handler(
         'Page not found', 'This site has nothing to show yet. Try again later.');
     }
     if (deployment.project.isPrivate) response.headers.set('Cache-Control', PRIVATE_CACHE_CONTROL);
-    recordPageView(request, deployment.projectId, targetPath);
+    recordPageView(request, { projectId: deployment.projectId, path: targetPath, status: response.status, startedAt });
     return meterResponse(deployment.projectId, request, response);
   }
 
@@ -481,6 +487,7 @@ async function handler(
   // client's own disconnect also aborts the upstream request.
   const headersTimeout = new AbortController();
   const timer = setTimeout(() => headersTimeout.abort(), UPSTREAM_HEADERS_TIMEOUT_MS);
+  const startedAt = performance.now();
 
   let upstream: Response;
   try {
@@ -498,6 +505,10 @@ async function handler(
       ...(hasBody && ({ duplex: 'half' } as any)),
     });
   } catch {
+    // 499 for a visitor who gave up first (nginx's "client closed request"): not the app failing, so
+    // not an error, but often the slowest loads, which the wait percentiles must still see.
+    const status = request.signal.aborted ? 499 : headersTimeout.signal.aborted ? 504 : 502;
+    recordPageView(request, { projectId: deployment.projectId, path: targetPath, status, startedAt });
     if (headersTimeout.signal.aborted) {
       return visitorError(request, 504, `The deployed app did not respond within ${UPSTREAM_HEADERS_TIMEOUT_MS / 1000}s.`,
         'Site not responding', 'Try again in a minute.');
@@ -543,7 +554,7 @@ async function handler(
     );
   }
 
-  recordPageView(request, deployment.projectId, targetPath);
+  recordPageView(request, { projectId: deployment.projectId, path: targetPath, status: upstream.status, startedAt });
 
   return meterResponse(deployment.projectId, request, new NextResponse(upstream.body, {
     status: upstream.status,

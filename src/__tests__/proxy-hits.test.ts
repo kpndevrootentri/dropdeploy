@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 
 type ProxyHits = typeof import('@/lib/proxy-hits');
-type Row = { projectId: string; path: string; referer: string | null; device: string; createdAt: Date };
+type Row = { projectId: string; path: string; referer: string | null; device: string; status: number; durationMs: number; createdAt: Date };
 
 const createMany = jest.fn();
 const findFirst = jest.fn();
@@ -24,7 +24,7 @@ jest.mock('@/lib/config', () => ({
 jest.mock('@/services/project-access', () => ({ projectAccessService: {} }));
 jest.mock('@/services/auth', () => ({ authService: {} }));
 
-const hit = (path = '/', projectId = 'p1') => ({ projectId, path, referer: null, device: 'desktop' });
+const hit = (path = '/', projectId = 'p1') => ({ projectId, path, referer: null, device: 'desktop', status: 200, durationMs: 12 });
 /** Paths of every row written so far, in order. */
 const written = () => createMany.mock.calls.flatMap(([{ data }]: [{ data: Row[] }]) => data.map((row) => row.path));
 /** A createMany that waits until `release` is called, like a slow database. */
@@ -50,7 +50,7 @@ afterEach(() => {
 
 describe('proxy hit batching', () => {
   it('writes the hits of the last few seconds in one createMany, stamped with when they came in', async () => {
-    hits.recordProxyHit({ projectId: 'p1', path: '/', referer: 'https://ref.test/', device: 'mobile' });
+    hits.recordProxyHit({ projectId: 'p1', path: '/', referer: 'https://ref.test/', device: 'mobile', status: 503, durationMs: 40 });
     jest.setSystemTime(new Date('2026-12-03T12:00:02Z'));
     hits.recordProxyHit(hit('/about', 'p2'));
 
@@ -60,8 +60,8 @@ describe('proxy hit batching', () => {
     expect(createMany).toHaveBeenCalledTimes(1);
     expect(createMany).toHaveBeenCalledWith({
       data: [
-        { projectId: 'p1', path: '/', referer: 'https://ref.test/', device: 'mobile', createdAt: new Date('2026-12-03T12:00:00Z') },
-        { projectId: 'p2', path: '/about', referer: null, device: 'desktop', createdAt: new Date('2026-12-03T12:00:02Z') },
+        { projectId: 'p1', path: '/', referer: 'https://ref.test/', device: 'mobile', status: 503, durationMs: 40, createdAt: new Date('2026-12-03T12:00:00Z') },
+        { projectId: 'p2', path: '/about', referer: null, device: 'desktop', status: 200, durationMs: 12, createdAt: new Date('2026-12-03T12:00:02Z') },
       ],
     });
 
@@ -193,7 +193,10 @@ describe('proxy route', () => {
     await jest.advanceTimersByTimeAsync(5_000);
     expect(createMany).toHaveBeenCalledTimes(1);
     expect(createMany.mock.calls[0][0].data).toEqual([
-      { projectId: 'p1', path: '/about', referer: 'https://search.test/', device: 'mobile', createdAt: expect.any(Date) },
+      {
+        projectId: 'p1', path: '/about', referer: 'https://search.test/', device: 'mobile',
+        status: 200, durationMs: expect.any(Number), createdAt: expect.any(Date),
+      },
     ]);
   });
 
@@ -214,5 +217,45 @@ describe('proxy route', () => {
 
     await jest.advanceTimersByTimeAsync(5_000);
     expect(written()).toEqual(['/pricing', '/crawled']);
+  });
+
+  /** A fetch that only settles when its signal aborts, like an app that never answers. */
+  const hangingFetch = () => jest.fn((_url: unknown, init?: RequestInit) => new Promise<Response>((_, reject) => {
+    init?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+  }));
+  const open = async (path: string, signal?: AbortSignal) => {
+    const { GET } = await import('@/app/api/proxy/[slug]/[[...path]]/route');
+    return GET(
+      new NextRequest(`https://shop.app.test/${path}`, { headers: { host: 'shop.app.test' }, signal }),
+      { params: Promise.resolve({ slug: 'shop', path: [path] }) },
+    );
+  };
+  const statuses = () => createMany.mock.calls.flatMap(([{ data }]: [{ data: Row[] }]) => data.map((row) => [row.path, row.status, row.durationMs]));
+
+  it('records what the visitor got when the app fails: its own 5xx, 502 when unreachable, 504 when it never answers', async () => {
+    (global.fetch as jest.Mock)
+      .mockResolvedValueOnce(new Response('boom', { status: 500 }))
+      .mockRejectedValueOnce(new TypeError('fetch failed'));
+    expect((await open('a')).status).toBe(500);
+    expect((await open('b')).status).toBe(502);
+    global.fetch = hangingFetch() as typeof fetch;
+    const slow = open('c');
+    await jest.advanceTimersByTimeAsync(60_000);
+    expect((await slow).status).toBe(504);
+
+    await jest.advanceTimersByTimeAsync(5_000);
+    expect(statuses()).toEqual([['/a', 500, 0], ['/b', 502, 0], ['/c', 504, 60_000]]);
+  });
+
+  it('records a visitor who left before the app answered as 499 with their wait, not as a 5xx', async () => {
+    global.fetch = hangingFetch() as typeof fetch;
+    const visitor = new AbortController();
+    const pending = open('gone', visitor.signal);
+    await jest.advanceTimersByTimeAsync(1_000);
+    visitor.abort();
+    await pending;
+
+    await jest.advanceTimersByTimeAsync(5_000);
+    expect(statuses()).toEqual([['/gone', 499, 1_000]]);
   });
 });

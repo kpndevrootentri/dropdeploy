@@ -57,7 +57,10 @@ it('answers 14 daily traffic slots from one grouped query, filling days without 
 
   // Counted from the first slot's midnight, for this project only, without loading hit rows.
   expect(mockPrisma.$queryRaw).toHaveBeenCalledTimes(1);
-  expect(mockPrisma.$queryRaw.mock.calls[0].slice(1)).toEqual(['2026-11-20', expect.objectContaining({ values: ['p1'] })]);
+  // The project, then the visit filter: loads the app never answered are not visits.
+  expect(mockPrisma.$queryRaw.mock.calls[0].slice(1)).toEqual([
+    '2026-11-20', expect.objectContaining({ values: ['p1'] }), expect.objectContaining({ values: [499, 502, 504] }),
+  ]);
   expect(mockPrisma.proxyHit.findMany).not.toHaveBeenCalled();
 });
 

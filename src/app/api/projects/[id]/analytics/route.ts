@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/get-session';
 import { projectService } from '@/services/project';
 import { prisma } from '@/lib/prisma';
-import { proxyHitRepository } from '@/repositories/proxy-hit.repository';
+import { proxyHitRepository, VISITS } from '@/repositories/proxy-hit.repository';
 import { handleApiError } from '@/lib/api-error';
 import { platformSettingsService } from '@/services/platform-settings/platform-settings.service';
 
@@ -48,12 +48,12 @@ export async function GET(
           select: { status: true, createdAt: true, startedAt: true, completedAt: true },
           orderBy: { createdAt: 'asc' },
         }),
-        prisma.proxyHit.count({ where: { projectId: id } }),
-        prisma.proxyHit.count({ where: { projectId: id, createdAt: { gte: weekAgo } } }),
+        prisma.proxyHit.count({ where: { projectId: id, ...VISITS } }),
+        prisma.proxyHit.count({ where: { projectId: id, createdAt: { gte: weekAgo }, ...VISITS } }),
         proxyHitRepository.countByDay(firstHitDay, id),
         prisma.proxyHit.groupBy({
           by: ['device'],
-          where: { projectId: id },
+          where: { projectId: id, ...VISITS },
           _count: { _all: true },
         }),
         platformSettingsService.get(),

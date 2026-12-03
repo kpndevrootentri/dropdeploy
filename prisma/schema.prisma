@@ -569,12 +569,17 @@ model EmailLog {
 }
 
 model ProxyHit {
-  id        String   @id @default(cuid())
-  projectId String   @map("project_id")
-  path      String   @default("/")
-  referer   String?
-  device    String?
-  createdAt DateTime @default(now()) @map("created_at")
+  id         String   @id @default(cuid())
+  projectId  String   @map("project_id")
+  path       String   @default("/")
+  referer    String?
+  device     String?
+  /// What the visitor got: the app's status, 502/504 when it could not be reached, 499 when they left first.
+  /// Null on rows from before it was recorded.
+  status     Int?
+  /// Milliseconds until the app's response headers came back.
+  durationMs Int?     @map("duration_ms")
+  createdAt  DateTime @default(now()) @map("created_at")
 
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
 

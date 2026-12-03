@@ -18,21 +18,22 @@ describe('ProxyHitRepository.countByDay', () => {
     expect(sql).toContain('WHERE created_at >= $1::timestamp');
     expect(sql).toContain('AND project_id = $2');
     expect(sql).toContain('GROUP BY 1');
-    expect(values).toEqual(['2026-11-20', 'p1']);
+    expect(sql).toContain('AND (status IS NULL OR status NOT IN ($3,$4,$5))');
+    expect(values).toEqual(['2026-11-20', 'p1', 499, 502, 504]);
   });
 
   it('counts every project when no id is given', async () => {
     await proxyHitRepository.countByDay('2026-11-20');
     const { text: sql, values } = sent();
     expect(sql).not.toContain('project_id');
-    expect(values).toEqual(['2026-11-20']);
+    expect(values).toEqual(['2026-11-20', 499, 502, 504]);
   });
 
   it('still filters by project for an empty id rather than counting every project', async () => {
     await proxyHitRepository.countByDay('2026-11-20', '');
     const { text: sql, values } = sent();
     expect(sql).toContain('AND project_id = $2');
-    expect(values).toEqual(['2026-11-20', '']);
+    expect(values).toEqual(['2026-11-20', '', 499, 502, 504]);
   });
 });
 
@@ -41,10 +42,11 @@ describe('ProxyHitRepository.topReferrers', () => {
     await proxyHitRepository.topReferrers('2026-11-20', 'app.test');
     const { text: sql, values } = sent();
     expect(sql).toContain("NULLIF(lower(split_part(split_part(referer, '/', 3), ':', 1)), '') AS host");
-    expect(sql).toContain("r.host <> p.slug || '.' || $2");
+    expect(sql).toContain("r.host <> p.slug || '.' || $5");
     expect(sql).toContain('c.hostname = r.host');
     expect(sql).toContain('LIMIT 10');
-    expect(values).toEqual(['2026-11-20', 'app.test']);
+    expect(sql).toContain('created_at >= $1::timestamp AND (status IS NULL OR status NOT IN ($2,$3,$4))');
+    expect(values).toEqual(['2026-11-20', 499, 502, 504, 'app.test']);
   });
 });
 
@@ -53,6 +55,33 @@ describe('ProxyHitRepository.topPages', () => {
     await proxyHitRepository.topPages('2026-11-20');
     const { text: sql, values } = sent();
     expect(sql).toContain('GROUP BY p.id, h.path ORDER BY count DESC LIMIT 10');
-    expect(values).toEqual(['2026-11-20']);
+    expect(sql).toContain('(h.status IS NULL OR h.status NOT IN ($2,$3,$4))');
+    expect(values).toEqual(['2026-11-20', 499, 502, 504]);
+  });
+});
+
+describe('ProxyHitRepository.siteHealth', () => {
+  it('counts 5xx and the p95 wait over rows with a status only, for all sites and the 10 worst', async () => {
+    mockQueryRaw
+      .mockResolvedValueOnce([{ views: 9, errors: 1, p95Ms: 120 }])
+      .mockResolvedValueOnce([{ id: 'p1', name: 'Shop', email: 'a@b.test', views: 9, errors: 1, p95Ms: 120 }]);
+    await expect(proxyHitRepository.siteHealth('2026-11-20')).resolves.toEqual({
+      overall: { views: 9, errors: 1, p95Ms: 120 },
+      sites: [{ id: 'p1', name: 'Shop', email: 'a@b.test', views: 9, errors: 1, p95Ms: 120 }],
+    });
+    const [overall, sites] = mockQueryRaw.mock.calls.map((call) => Prisma.sql(...call));
+    for (const { text, values } of [overall, sites]) {
+      expect(text).toContain('status IS NOT NULL');
+      expect(text).toContain('>= 500');
+      expect(values).toEqual(['2026-11-20']);
+    }
+    expect(sites.text).toContain('ORDER BY errors DESC, "p95Ms" DESC NULLS LAST LIMIT 10');
+  });
+
+  it('answers zero page loads when the range has none', async () => {
+    mockQueryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+    await expect(proxyHitRepository.siteHealth('2026-11-20')).resolves.toEqual({
+      overall: { views: 0, errors: 0, p95Ms: null }, sites: [],
+    });
   });
 });
