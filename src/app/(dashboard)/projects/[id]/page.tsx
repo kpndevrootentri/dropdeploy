@@ -2400,7 +2400,15 @@ export default function ProjectDetailPage(): React.ReactElement {
             <AnalyticsPanel projectId={project.id} />
           )}
           {activeTab === 'env' && (
-            <EnvVarsPanel projectId={project.id} />
+            <EnvVarsPanel
+              projectId={project.id}
+              isUpload={project.source === 'UPLOAD'}
+              // Same conditions as the Redeploy button on the Deployments tab, where the result shows.
+              onRedeploy={project.source !== 'UPLOAD' && !project.stoppedAt ? () => {
+                setActiveTab('deployments');
+                handleDeploy();
+              } : undefined}
+            />
           )}
           {activeTab === 'domains' && (
             <DomainsPanel projectId={project.id} />

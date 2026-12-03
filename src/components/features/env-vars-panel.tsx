@@ -11,14 +11,13 @@ import { cn } from '@/lib/utils';
 import {
   Plus,
   Trash2,
-  Eye,
-  EyeOff,
   Loader2,
   Check,
   AlertTriangle,
   Lock,
   Globe,
   FileUp,
+  Rocket,
 } from 'lucide-react';
 
 // Loaded on first open: its .env check runs the server's zod schemas, which most visits never need.
@@ -38,10 +37,9 @@ export interface EnvVar {
   updatedAt: string;
 }
 
+// Deploys read only "All" and "Production" values, so new variables get only those scopes.
 const ENV_OPTIONS: { value: EnvEnvironment; label: string }[] = [
   { value: 'ALL', label: 'All' },
-  { value: 'DEVELOPMENT', label: 'Development' },
-  { value: 'STAGING', label: 'Staging' },
   { value: 'PRODUCTION', label: 'Production' },
 ];
 
@@ -88,12 +86,13 @@ function EnvVarRow({
 }): React.ReactElement {
   const [editing, setEditing] = useState(false);
   const [newValue, setNewValue] = useState('');
-  const [showValue, setShowValue] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const isPublic = envVar.key.startsWith('NEXT_PUBLIC_');
+  const unusedScope = !ENV_OPTIONS.some((opt) => opt.value === envVar.environment);
 
   const handleUpdate = async (): Promise<void> => {
     if (!newValue) return;
@@ -164,22 +163,8 @@ function EnvVarRow({
           )}
         </div>
 
-        {/* Value display */}
-        <div className="flex items-center gap-1.5">
-          <span className="text-sm text-muted-foreground font-mono">
-            {showValue ? '(stored encrypted)' : '••••••••'}
-          </span>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-7 w-7"
-            onClick={() => setShowValue(!showValue)}
-            title={showValue ? 'Hide indicator' : 'Show indicator'}
-            aria-label={showValue ? 'Hide indicator' : 'Show indicator'}
-          >
-            {showValue ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-          </Button>
-        </div>
+        {/* Values are write-only: they can be replaced but never read back */}
+        <span className="text-sm text-muted-foreground font-mono">••••••••</span>
 
         {/* Actions */}
         <div className="flex items-center gap-1 shrink-0">
@@ -195,21 +180,48 @@ function EnvVarRow({
           >
             {editing ? 'Cancel' : 'Update'}
           </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-7 w-7 text-destructive hover:text-destructive"
-            onClick={handleDelete}
-            disabled={deleting}
-            title="Delete variable"
-            aria-label={`Delete ${envVar.key}`}
-          >
-            {deleting ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
+          {confirmingDelete ? (
+            <span className="flex items-center gap-1">
+              <span className="text-[11px] text-muted-foreground">Delete it?</span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7 text-xs text-destructive hover:text-destructive"
+                disabled={deleting}
+                aria-label={deleting ? 'Deleting' : `Yes, delete ${envVar.key}`}
+                onClick={() => void handleDelete()}
+              >
+                {deleting ? <Loader2 className="h-3 w-3 animate-spin" /> : 'Yes, delete'}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7 text-xs"
+                // The delete button that had focus is gone; land on the safe choice.
+                autoFocus
+                disabled={deleting}
+                onClick={() => setConfirmingDelete(false)}
+              >
+                Keep
+              </Button>
+            </span>
+          ) : (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7 text-destructive hover:text-destructive"
+              onClick={() => {
+                setConfirmingDelete(true);
+                setError(null);
+              }}
+              title="Delete variable"
+              aria-label={`Delete ${envVar.key}`}
+            >
               <Trash2 className="h-3.5 w-3.5" />
-            )}
-          </Button>
+            </Button>
+          )}
         </div>
       </div>
 
@@ -234,6 +246,12 @@ function EnvVarRow({
             {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Save'}
           </Button>
         </div>
+      )}
+
+      {unusedScope && (
+        <p className="text-xs text-muted-foreground">
+          Deploys use only All and Production values, so this one is not applied.
+        </p>
       )}
 
       {error && (
@@ -401,13 +419,21 @@ function AddEnvVarForm({
 
 export function EnvVarsPanel({
   projectId,
+  onRedeploy,
+  isUpload = false,
 }: {
   projectId: string;
+  /** Starts a redeploy; omitted where this page cannot start one, leaving only the hint. */
+  onRedeploy?: () => void;
+  /** Upload deploys only serve the files, so saving says that instead of asking for a redeploy. */
+  isUpload?: boolean;
 }): React.ReactElement {
   const [envVars, setEnvVars] = useState<EnvVar[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
+  // Running containers keep the values they started with, so a change needs a redeploy.
+  const [changed, setChanged] = useState(false);
   // The import preview marks overwrites from this list, so it waits until the list is loaded.
   const listReady = !loading && !error;
 
@@ -427,6 +453,11 @@ export function EnvVarsPanel({
   }, [projectId]);
 
   useEffect(() => {
+    fetchEnvVars();
+  }, [fetchEnvVars]);
+
+  const handleChanged = useCallback(() => {
+    setChanged(true);
     fetchEnvVars();
   }, [fetchEnvVars]);
 
@@ -451,11 +482,24 @@ export function EnvVarsPanel({
           </div>
         </CardHeader>
         <CardContent className="space-y-3">
+          {changed && (
+            <div role="status" className="flex items-center justify-between gap-3 rounded-md border px-3 py-2">
+              <p className="text-xs text-muted-foreground">
+                {isUpload ? 'Saved. Uploaded sites do not use environment variables.' : 'Saved. Redeploy to apply.'}
+              </p>
+              {onRedeploy && (
+                <Button variant="outline" size="sm" className="h-7 gap-1.5 text-xs shrink-0" onClick={onRedeploy}>
+                  <Rocket className="h-3.5 w-3.5" />
+                  Redeploy
+                </Button>
+              )}
+            </div>
+          )}
           {importing && (
             <ImportEnvFileForm
               projectId={projectId}
               envVars={listReady ? envVars : null}
-              onSaved={fetchEnvVars}
+              onSaved={handleChanged}
               onClose={() => setImporting(false)}
             />
           )}
@@ -480,15 +524,15 @@ export function EnvVarsPanel({
                   key={envVar.id}
                   envVar={envVar}
                   projectId={projectId}
-                  onDeleted={fetchEnvVars}
-                  onUpdated={fetchEnvVars}
+                  onDeleted={handleChanged}
+                  onUpdated={handleChanged}
                 />
               ))}
             </div>
           )}
 
           <div className="pt-2">
-            <AddEnvVarForm projectId={projectId} onCreated={fetchEnvVars} />
+            <AddEnvVarForm projectId={projectId} onCreated={handleChanged} />
           </div>
         </CardContent>
       </Card>
@@ -512,8 +556,8 @@ export function EnvVarsPanel({
           </p>
           <p>
             <span className="font-medium text-foreground">Environment scoping:</span> Variables
-            set to &quot;All&quot; apply everywhere. Environment-specific values override the &quot;All&quot; fallback during
-            deployment.
+            set to &quot;All&quot; apply to every deploy. A &quot;Production&quot; value overrides the &quot;All&quot; value
+            with the same key.
           </p>
         </CardContent>
       </Card>
