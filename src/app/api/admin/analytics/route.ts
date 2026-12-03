@@ -5,6 +5,7 @@ import { requireContributor } from '@/lib/require-contributor';
 import { prisma } from '@/lib/prisma';
 import { proxyHitRepository } from '@/repositories/proxy-hit.repository';
 import { handleApiError } from '@/lib/api-error';
+import { platformSettingsService } from '@/services/platform-settings/platform-settings.service';
 
 /** The only ranges offered; anything else is rejected rather than run as an unbounded scan. */
 const rangeSchema = z.enum(['7', '14', '30', '90']).default('14').transform(Number);
@@ -30,8 +31,8 @@ function bucketByDay(
 /**
  * GET /api/admin/analytics?days=7|14|30|90
  * Platform-wide analytics for the admin panel. Contributor-only.
- * The per-day series, traffic and event stats cover `days` (default 14); user, project, deploy
- * and showcase totals stay all-time.
+ * The per-day series, traffic and event stats cover `days` (default 14), though proxy hits only go back
+ * as far as the retention setting; user, project, deploy and showcase totals stay all-time.
  */
 export async function GET(req: NextRequest): Promise<NextResponse<unknown>> {
   try {
@@ -63,7 +64,7 @@ export async function GET(req: NextRequest): Promise<NextResponse<unknown>> {
       prisma.deployment.count({ where: { status: 'FAILED' } }),
     ]);
 
-    const [deploysThisWeek, recentDeployments, buildTimeRows, failuresByStep] = await Promise.all([
+    const [deploysThisWeek, recentDeployments, buildTimeRows, failuresByStep, settings] = await Promise.all([
       prisma.deployment.count({ where: { createdAt: { gte: weekAgo } } }),
       prisma.deployment.findMany({
         where: { createdAt: { gte: since } },
@@ -85,6 +86,7 @@ export async function GET(req: NextRequest): Promise<NextResponse<unknown>> {
         _count: { id: true },
         orderBy: { _count: { id: 'desc' } },
       }),
+      platformSettingsService.get(),
     ]);
 
     const [hitRows, deviceRows, hitsByProject] = await Promise.all([
@@ -187,6 +189,8 @@ export async function GET(req: NextRequest): Promise<NextResponse<unknown>> {
           byDay: hitsByDay,
           deviceBreakdown,
           topProjects,
+          // The worker deletes older hits, so proxy totals cover this many days at most.
+          retentionDays: settings.proxyHitRetentionDays,
         },
         showcase: {
           total: showcaseAggregate._count._all,

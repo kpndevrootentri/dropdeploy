@@ -1,6 +1,9 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 
+/** Rows per delete, so one statement never holds its locks on the table for long. */
+export const PROXY_HIT_DELETE_BATCH = 5_000;
+
 export interface IProxyHitRepository {
   /** One insert. Rows of a project deleted since they were recorded are skipped. */
   createMany(rows: Prisma.ProxyHitCreateManyInput[]): Promise<void>;
@@ -42,10 +45,22 @@ export class ProxyHitRepository implements IProxyHitRepository {
     return prisma.proxyHit.count({ where: { createdAt: { lt: cutoff } } });
   }
 
-  // ponytail: one deleteMany; batch it if proxy_hits grows to tens of millions of rows.
+  /** Deletes in batches of PROXY_HIT_DELETE_BATCH until none older than the cutoff remain; returns the total. */
   async deleteOlderThan(cutoff: Date): Promise<number> {
-    const { count } = await prisma.proxyHit.deleteMany({ where: { createdAt: { lt: cutoff } } });
-    return count;
+    let total = 0;
+    for (;;) {
+      const rows = await prisma.proxyHit.findMany({
+        where: { createdAt: { lt: cutoff } },
+        // Oldest first walks the createdAt index, so each batch skips rows earlier batches deleted.
+        orderBy: { createdAt: 'asc' },
+        select: { id: true },
+        take: PROXY_HIT_DELETE_BATCH,
+      });
+      if (rows.length > 0) {
+        total += (await prisma.proxyHit.deleteMany({ where: { id: { in: rows.map((r) => r.id) } } })).count;
+      }
+      if (rows.length < PROXY_HIT_DELETE_BATCH) return total;
+    }
   }
 }
 

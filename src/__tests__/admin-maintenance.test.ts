@@ -92,4 +92,30 @@ describe('AdminToolsService cleanup', () => {
     expect(proxyHits.deleteOlderThan).not.toHaveBeenCalled();
     await expect(service.deleteOldProxyHits(30)).resolves.toEqual({ deleted: 42 });
   });
+
+  it('deletes proxy hits older than the previewed retention and reports the total', async () => {
+    const now = Date.parse('2026-12-01T00:00:00Z');
+    jest.spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      const { service, proxyHits } = make({ retention: 30 });
+      await expect(service.deleteOldProxyHits(30)).resolves.toEqual({ deleted: 42 });
+      expect(proxyHits.deleteOlderThan).toHaveBeenCalledWith(new Date('2026-11-01T00:00:00Z'));
+    } finally {
+      jest.restoreAllMocks();
+    }
+  });
+
+  it.each([
+    ['the retention setting', 30, '2026-11-01T00:00:00Z'],
+    ['the 7-day minimum when the stored setting is lower', 3, '2026-11-24T00:00:00Z'],
+  ])('prunes on schedule with %s', async (_label, retention, cutoff) => {
+    jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-01T00:00:00Z'));
+    try {
+      const { service, proxyHits } = make({ retention });
+      await expect(service.pruneOldProxyHits()).resolves.toBe(42);
+      expect(proxyHits.deleteOlderThan).toHaveBeenCalledWith(new Date(cutoff));
+    } finally {
+      jest.restoreAllMocks();
+    }
+  });
 });

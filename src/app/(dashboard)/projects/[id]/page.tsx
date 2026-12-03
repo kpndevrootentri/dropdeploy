@@ -113,6 +113,7 @@ interface TrafficData {
   hitsThisWeek: number;
   hitsByDay: { date: string; count: number }[];
   deviceBreakdown: { mobile: number; desktop: number; bot: number; unknown: number };
+  retentionDays: number;
 }
 
 interface AnalyticsData {
@@ -990,7 +991,7 @@ function AnalyticsPanel({ projectId }: { projectId: string }): React.ReactElemen
               label="Total visits"
               value={data.traffic.totalHits.toLocaleString()}
               icon={<Wifi className="h-3.5 w-3.5" />}
-              sub="via proxy (all time)"
+              sub={`via proxy (last ${data.traffic.retentionDays} days)`}
             />
             <StatCard
               label="This week"
@@ -1019,7 +1020,7 @@ function AnalyticsPanel({ projectId }: { projectId: string }): React.ReactElemen
             <Card>
               <CardHeader className="pb-3">
                 <CardTitle className="text-base">Device breakdown</CardTitle>
-                <CardDescription>All-time visitor device distribution</CardDescription>
+                <CardDescription>Visitor devices over the last {data.traffic.retentionDays} days</CardDescription>
               </CardHeader>
               <CardContent>
                 <div className="space-y-2">

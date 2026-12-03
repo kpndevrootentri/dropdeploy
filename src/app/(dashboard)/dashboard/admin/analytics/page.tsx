@@ -29,6 +29,7 @@ interface AdminAnalytics {
   traffic: {
     totalHits: number; hitsThisWeek: number; byDay: DayCount[]; deviceBreakdown: DeviceBreakdown;
     topProjects: { name: string; slug: string; hits: number }[];
+    retentionDays: number;
   };
   showcase: { total: number; published: number; totalViews: number; topByViews: { name: string; slug: string; viewCount: number }[] };
   platformEvents: { byEvent: { event: string; count: number }[]; thisWeek: number };
@@ -261,7 +262,8 @@ export default function AdminAnalyticsPage(): React.ReactElement {
       {/* ── Range picker ── */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-muted-foreground">
-          Charts, traffic and events cover the last {data.range} days (UTC). User, project, deploy and showcase totals are all-time.
+          Charts, traffic and events cover the last {data.range} days (UTC), and proxy traffic is kept for{' '}
+          {data.traffic.retentionDays} days. User, project, deploy and showcase totals are all-time.
         </p>
         <div className="flex items-center gap-2">
           {loading && <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" aria-label="Loading" />}
@@ -481,7 +483,9 @@ export default function AdminAnalyticsPage(): React.ReactElement {
         <Card>
           <CardHeader className="pb-3">
             <CardTitle className="text-sm">Traffic by device</CardTitle>
-            <CardDescription className="text-xs">Proxy requests in the last {data.range} days by device type</CardDescription>
+            <CardDescription className="text-xs">
+              Proxy requests in the last {Math.min(data.range, data.traffic.retentionDays)} days by device type
+            </CardDescription>
           </CardHeader>
           <CardContent className="space-y-2">
             {data.traffic.totalHits === 0 ? (

@@ -61,6 +61,11 @@ export default function AdminSettingsPage(): React.ReactElement {
       toast.info('No changes to save');
       return;
     }
+    const days = edited.proxyHitRetentionDays;
+    // The worker deletes on the saved value at its next daily run, without a preview of its own.
+    if (days < settings.proxyHitRetentionDays) {
+      if (!confirm(`Proxy hits older than ${days} days will be deleted at the next daily cleanup, within 24 hours. This cannot be undone. Continue?`)) return;
+    }
     setSaving(true);
     try {
       apply(await adminRequest<Settings>('/api/admin/settings', { method: 'PATCH', body }));
@@ -145,7 +150,7 @@ export default function AdminSettingsPage(): React.ReactElement {
         <Card>
           <CardHeader>
             <CardTitle className="text-base">Traffic data</CardTitle>
-            <CardDescription>How long the Maintenance cleanup keeps proxy hits. Minimum 7 days.</CardDescription>
+            <CardDescription>How long proxy hits are kept. Older ones are deleted daily, or right away from Maintenance. Minimum 7 days.</CardDescription>
           </CardHeader>
           <CardContent className="max-w-xs space-y-2">
             <Label htmlFor="retention-days">Keep proxy hits for (days)</Label>
