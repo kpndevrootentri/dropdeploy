@@ -1,0 +1,218 @@
+import { NextRequest } from 'next/server';
+
+type ProxyHits = typeof import('@/lib/proxy-hits');
+type Row = { projectId: string; path: string; referer: string | null; device: string; createdAt: Date };
+
+const createMany = jest.fn();
+const findFirst = jest.fn();
+const findProjects = jest.fn();
+const mockWarn = jest.fn();
+
+jest.mock('@/lib/prisma', () => ({
+  prisma: {
+    deployment: { findFirst: (...args: unknown[]) => findFirst(...args) },
+    project: { findMany: (...args: unknown[]) => findProjects(...args) },
+    proxyHit: { createMany: (...args: unknown[]) => createMany(...args) },
+  },
+}));
+jest.mock('@/lib/logger', () => ({
+  createLogger: () => ({ warn: (...args: unknown[]) => mockWarn(...args), info: jest.fn(), error: jest.fn(), debug: jest.fn() }),
+}));
+jest.mock('@/lib/config', () => ({
+  getConfig: () => ({ BASE_DOMAIN: 'app.test', NODE_ENV: 'production' }),
+}));
+jest.mock('@/services/project-access', () => ({ projectAccessService: {} }));
+jest.mock('@/services/auth', () => ({ authService: {} }));
+
+const hit = (path = '/', projectId = 'p1') => ({ projectId, path, referer: null, device: 'desktop' });
+/** Paths of every row written so far, in order. */
+const written = () => createMany.mock.calls.flatMap(([{ data }]: [{ data: Row[] }]) => data.map((row) => row.path));
+/** A createMany that waits until `release` is called, like a slow database. */
+function slowWrites() {
+  let release = () => {};
+  createMany.mockImplementation(() => new Promise<void>((resolve) => { release = resolve; }));
+  return () => release();
+}
+
+let hits: ProxyHits;
+
+beforeEach(async () => {
+  jest.useFakeTimers({ now: new Date('2026-12-03T12:00:00Z'), doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] });
+  jest.resetModules();
+  jest.clearAllMocks();
+  createMany.mockResolvedValue({ count: 0 });
+  hits = await import('@/lib/proxy-hits');
+});
+
+afterEach(() => {
+  jest.useRealTimers();
+});
+
+describe('proxy hit batching', () => {
+  it('writes the hits of the last few seconds in one createMany, stamped with when they came in', async () => {
+    hits.recordProxyHit({ projectId: 'p1', path: '/', referer: 'https://ref.test/', device: 'mobile' });
+    jest.setSystemTime(new Date('2026-12-03T12:00:02Z'));
+    hits.recordProxyHit(hit('/about', 'p2'));
+
+    await jest.advanceTimersByTimeAsync(4_999);
+    expect(createMany).not.toHaveBeenCalled();
+    await jest.advanceTimersByTimeAsync(1);
+    expect(createMany).toHaveBeenCalledTimes(1);
+    expect(createMany).toHaveBeenCalledWith({
+      data: [
+        { projectId: 'p1', path: '/', referer: 'https://ref.test/', device: 'mobile', createdAt: new Date('2026-12-03T12:00:00Z') },
+        { projectId: 'p2', path: '/about', referer: null, device: 'desktop', createdAt: new Date('2026-12-03T12:00:02Z') },
+      ],
+    });
+
+    await jest.advanceTimersByTimeAsync(60_000);
+    expect(createMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('writes as soon as a batch of 500 fills, without waiting for the timer', async () => {
+    for (let i = 0; i < 499; i++) hits.recordProxyHit(hit(`/p${i}`));
+    expect(createMany).not.toHaveBeenCalled();
+    hits.recordProxyHit(hit('/p499'));
+    expect(createMany).toHaveBeenCalledTimes(1);
+    expect(createMany.mock.calls[0][0].data).toHaveLength(500);
+
+    hits.recordProxyHit(hit('/late'));
+    await jest.advanceTimersByTimeAsync(5_000);
+    expect(createMany).toHaveBeenCalledTimes(2);
+    expect(written()).toHaveLength(501);
+    expect(written().at(-1)).toBe('/late');
+  });
+
+  it('runs one write at a time, and writes what came in meanwhile once it finishes', async () => {
+    const release = slowWrites();
+    for (let i = 0; i < 500; i++) hits.recordProxyHit(hit());
+    for (let i = 0; i < 700; i++) hits.recordProxyHit(hit('/next'));
+    await jest.advanceTimersByTimeAsync(30_000);
+    expect(createMany).toHaveBeenCalledTimes(1);
+
+    createMany.mockResolvedValue({ count: 0 });
+    release();
+    await jest.advanceTimersByTimeAsync(5_000);
+    await jest.advanceTimersByTimeAsync(5_000);
+    expect(createMany).toHaveBeenCalledTimes(3);
+    expect(createMany.mock.calls.map(([{ data }]) => data.length)).toEqual([500, 500, 200]);
+  });
+
+  it('holds at most 5,000 hits while writes fall behind, and logs how many it dropped', async () => {
+    const release = slowWrites();
+    for (let i = 0; i < 500; i++) hits.recordProxyHit(hit('/first'));
+    for (let i = 0; i < 5_000; i++) hits.recordProxyHit(hit('/kept'));
+    for (let i = 0; i < 25; i++) hits.recordProxyHit(hit('/dropped'));
+
+    createMany.mockResolvedValue({ count: 0 });
+    release();
+    for (let i = 0; i < 12; i++) await jest.advanceTimersByTimeAsync(5_000);
+
+    expect(written()).toHaveLength(5_500);
+    expect(written()).not.toContain('/dropped');
+    expect(mockWarn).toHaveBeenCalledTimes(1);
+    expect(mockWarn).toHaveBeenCalledWith('Analytics hits dropped while writes fell behind', { dropped: 25 });
+  });
+
+  it('logs and drops a batch the database refuses, without throwing, and keeps counting', async () => {
+    createMany.mockRejectedValueOnce(new Error('connection refused'));
+    hits.recordProxyHit(hit('/lost'));
+    await jest.advanceTimersByTimeAsync(5_000);
+    expect(mockWarn).toHaveBeenCalledWith('Could not save analytics hits; dropped them', { count: 1, error: 'connection refused' });
+
+    hits.recordProxyHit(hit('/saved'));
+    await jest.advanceTimersByTimeAsync(5_000);
+    expect(createMany).toHaveBeenCalledTimes(2);
+    expect(createMany.mock.calls[1][0].data.map((row: Row) => row.path)).toEqual(['/saved']);
+  });
+
+  it('keeps the other sites\' hits when a project in the batch was deleted meanwhile', async () => {
+    createMany.mockRejectedValueOnce(Object.assign(new Error('Foreign key constraint failed'), { code: 'P2003' }));
+    findProjects.mockResolvedValueOnce([{ id: 'p2' }]);
+    hits.recordProxyHit(hit('/gone', 'p1'));
+    hits.recordProxyHit(hit('/a', 'p2'));
+    hits.recordProxyHit(hit('/b', 'p2'));
+    await jest.advanceTimersByTimeAsync(5_000);
+
+    expect(findProjects).toHaveBeenCalledWith({ where: { id: { in: ['p1', 'p2'] } }, select: { id: true } });
+    expect(createMany).toHaveBeenCalledTimes(2);
+    expect(createMany.mock.calls[1][0].data.map((row: Row) => row.path)).toEqual(['/a', '/b']);
+    expect(mockWarn).not.toHaveBeenCalled();
+  });
+
+  it('a flush with nothing waiting does not touch the database', async () => {
+    await hits.flushProxyHits();
+    expect(createMany).not.toHaveBeenCalled();
+  });
+
+  it('counts pages, not the scripts, styles, images, fonts and media they load', async () => {
+    const assets = [
+      '/app.js', '/chunk.mjs', '/Style.CSS', '/app.js.map', '/logo.png', '/a.jpg', '/b.JPEG', '/c.gif', '/d.svg',
+      '/e.webp', '/f.avif', '/favicon.ico', '/f.woff', '/f.woff2', '/f.ttf', '/f.otf', '/f.eot', '/v.mp4',
+      '/v.webm', '/s.mp3', '/m.wasm', '/_next/static/chunks/main.js', '/_next/data/build/index.json',
+    ];
+    const pages = ['/', '/about', '/blog/post/', '/index.html', '/api/data.json', '/feed.xml', '/docs/v1.2', '/js'];
+    for (const path of [...assets, ...pages]) hits.recordProxyHit(hit(path));
+
+    await jest.advanceTimersByTimeAsync(5_000);
+    expect(written()).toEqual(pages);
+  });
+});
+
+describe('proxy route', () => {
+  const realFetch = global.fetch;
+
+  beforeEach(() => {
+    findFirst.mockResolvedValue({
+      containerPort: 4123,
+      servingMethod: 'CONTAINER',
+      projectId: 'p1',
+      project: { id: 'p1', isPrivate: false, userId: 'u1', user: { suspendedAt: null } },
+    });
+    global.fetch = jest.fn(async () => new Response('ok', { status: 200 })) as typeof fetch;
+  });
+
+  afterAll(() => {
+    global.fetch = realFetch;
+  });
+
+  it('records the page a visitor opens in the next batch, and not the assets it loads', async () => {
+    const { GET } = await import('@/app/api/proxy/[slug]/[[...path]]/route');
+    const visit = (path: string[]) => GET(
+      new NextRequest(`https://shop.app.test/${path.join('/')}`, {
+        headers: { host: 'shop.app.test', referer: 'https://search.test/', 'user-agent': 'Mozilla/5.0 (iPhone) Mobile' },
+      }),
+      { params: Promise.resolve({ slug: 'shop', path }) },
+    );
+
+    expect((await visit(['about'])).status).toBe(200);
+    expect((await visit(['assets', 'app.js'])).status).toBe(200);
+    expect((await visit(['logo.png'])).status).toBe(200);
+    expect(createMany).not.toHaveBeenCalled();
+
+    await jest.advanceTimersByTimeAsync(5_000);
+    expect(createMany).toHaveBeenCalledTimes(1);
+    expect(createMany.mock.calls[0][0].data).toEqual([
+      { projectId: 'p1', path: '/about', referer: 'https://search.test/', device: 'mobile', createdAt: expect.any(Date) },
+    ]);
+  });
+
+  it('counts page loads only, not API calls, preflights or Next.js RSC requests', async () => {
+    const route = await import('@/app/api/proxy/[slug]/[[...path]]/route');
+    const send = (method: keyof typeof route, path: string, headers: Record<string, string> = {}) => route[method as 'GET'](
+      new NextRequest(`https://shop.app.test${path}`, { method, headers: { host: 'shop.app.test', ...headers } }),
+      { params: Promise.resolve({ slug: 'shop', path: path.split('/').filter(Boolean) }) },
+    );
+
+    await send('POST', '/api/cart');
+    await send('OPTIONS', '/api/cart');
+    await send('HEAD', '/');
+    await send('GET', '/api/cart', { 'sec-fetch-mode': 'cors' });
+    await send('GET', '/about', { rsc: '1', 'next-router-prefetch': '1' });
+    await send('GET', '/pricing', { 'sec-fetch-mode': 'navigate' });
+    await send('GET', '/crawled');
+
+    await jest.advanceTimersByTimeAsync(5_000);
+    expect(written()).toEqual(['/pricing', '/crawled']);
+  });
+});

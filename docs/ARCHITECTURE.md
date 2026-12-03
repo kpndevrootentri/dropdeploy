@@ -272,7 +272,7 @@ dropDeploy/
 | **Repo pattern** | Each repository defines an interface (e.g., `IUserRepository`) in the same file as its implementation |
 | **Authorization** | Services check `resource.userId === session.userId`; return 404 (not 403) to hide existence |
 | **Admin protection** | `requireContributor(session)` in any admin API route; contributor role stored on User |
-| **Fire-and-forget writes** | Analytics writes (ProxyHit, PlatformEvent) use `.catch(() => {})` so they never block responses |
+| **Fire-and-forget writes** | Analytics writes never block responses: ProxyHit rows are batched in memory (`src/lib/proxy-hits.ts`), PlatformEvent writes use `.catch(() => {})` |
 | **SEO** | `sitemap.ts` and `robots.ts` use Next.js built-in conventions (no extra package); JSON-LD injected via `dangerouslySetInnerHTML` with `<` escaped to `<` |
 
 ---
