@@ -2000,6 +2000,19 @@ export default function ProjectDetailPage(): React.ReactElement {
   const tabParam = useSearchParams().get('tab');
   // ?tab= lets other pages link straight to a panel, e.g. the dashboard tile to a failed build's log.
   const [activeTab, setActiveTab] = useState<Tab>(TABS.find((t) => t.key === tabParam)?.key ?? 'overview');
+  // Panels stay mounted (hidden) once opened, so typed input survives a switch.
+  const [visited, setVisited] = useState<ReadonlySet<Tab>>(() => new Set([activeTab]));
+  // Written back without a history entry, so a refresh or a copied link opens the same panel.
+  const selectTab = useCallback((tab: Tab) => {
+    setActiveTab(tab);
+    setVisited((prev) => (prev.has(tab) ? prev : new Set(prev).add(tab)));
+    const url = new URL(window.location.href);
+    if (tab === 'overview') url.searchParams.delete('tab');
+    else url.searchParams.set('tab', tab);
+    window.history.replaceState(null, '', url.href);
+  }, []);
+  const panel = (tab: Tab, node: React.ReactNode): React.ReactNode =>
+    visited.has(tab) && <div hidden={activeTab !== tab}>{node}</div>;
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const toastedDeploymentsRef = useRef<Set<string>>(new Set());
 
@@ -2161,10 +2174,10 @@ export default function ProjectDetailPage(): React.ReactElement {
 
       {/* Sidebar + Content */}
       <div className="flex flex-col gap-6 lg:flex-row">
-        <Sidebar active={activeTab} onSelect={setActiveTab} />
+        <Sidebar active={activeTab} onSelect={selectTab} />
 
         <div className="min-w-0 flex-1">
-          {activeTab === 'overview' && (
+          {panel('overview', (
             <OverviewPanel
               project={project}
               deploying={deploying}
@@ -2173,7 +2186,8 @@ export default function ProjectDetailPage(): React.ReactElement {
               onDeploy={handleDeploy}
               onRetried={fetchProject}
             />
-          )}
+          ))}
+          {/* Unmounts on switch: an open build log holds a live stream, and running builds tick every second. */}
           {activeTab === 'deployments' && (
             <DeploymentsPanel
               project={project}
@@ -2185,24 +2199,28 @@ export default function ProjectDetailPage(): React.ReactElement {
               deployError={deployError}
             />
           )}
+          {/* Unmounts on switch: it has nothing to type into, and each visit loads fresh numbers. */}
           {activeTab === 'analytics' && (
             <AnalyticsPanel projectId={project.id} />
           )}
-          {activeTab === 'env' && (
+          {panel('env', (
             <EnvVarsPanel
               projectId={project.id}
               isUpload={project.source === 'UPLOAD'}
+              latestDeploymentId={latestDeployment?.id}
+              latestDeploymentStatus={latestDeployment?.status}
+              active={activeTab === 'env'}
               // Same conditions as the Redeploy button on the Deployments tab, where the result shows.
               onRedeploy={project.source !== 'UPLOAD' && !project.stoppedAt ? () => {
-                setActiveTab('deployments');
+                selectTab('deployments');
                 handleDeploy();
               } : undefined}
             />
-          )}
-          {activeTab === 'domains' && (
-            <DomainsPanel projectId={project.id} />
-          )}
-          {activeTab === 'publish' && (
+          ))}
+          {panel('domains', (
+            <DomainsPanel projectId={project.id} active={activeTab === 'domains'} />
+          ))}
+          {panel('publish', (
             <PublishPanel
               projectId={project.id}
               projectName={project.name}
@@ -2210,16 +2228,16 @@ export default function ProjectDetailPage(): React.ReactElement {
               defaultLiveUrl={project.liveDeployment ? getProjectUrl(project.slug, project.liveDeployment.containerPort) : ''}
               defaultRepoUrl={project.githubUrl ?? ''}
             />
-          )}
-          {activeTab === 'settings' && (
+          ))}
+          {panel('settings', (
             <SettingsPanel
               project={project}
               onUpdated={fetchProject}
             />
-          )}
-          {activeTab === 'advanced' && (
+          ))}
+          {panel('advanced', (
             <AdvancedPanel project={project} />
-          )}
+          ))}
         </div>
       </div>
     </div>

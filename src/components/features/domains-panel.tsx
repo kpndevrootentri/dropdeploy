@@ -221,10 +221,12 @@ function DomainCard({
   domain,
   projectId,
   onChanged,
+  active,
 }: {
   domain: DomainView;
   projectId: string;
   onChanged: () => void;
+  active: boolean;
 }): React.ReactElement {
   const [busy, setBusy] = useState<'verify' | 'primary' | 'delete' | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -233,7 +235,7 @@ function DomainCard({
 
   const isLive = domain.status === 'ACTIVE';
   const settling = IN_FLIGHT.includes(domain.status);
-  const now = useClock(settling);
+  const now = useClock(settling && active);
   const copy = statusCopy(domain);
   const step = stepOf(domain.status);
   const checked = timeAgo(domain.lastCheckedAt, now);
@@ -560,7 +562,8 @@ function AddDomainForm({
 // DomainsPanel
 // ---------------------------------------------------------------------------
 
-export function DomainsPanel({ projectId }: { projectId: string }): React.ReactElement {
+/** `active` false means the panel is kept mounted but hidden: polling pauses, and it refetches when shown. */
+export function DomainsPanel({ projectId, active = true }: { projectId: string; active?: boolean }): React.ReactElement {
   const [domains, setDomains] = useState<DomainView[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -588,25 +591,27 @@ export function DomainsPanel({ projectId }: { projectId: string }): React.ReactE
     [projectId],
   );
 
+  // Runs on mount and on every return to a hidden panel, so the statuses shown are current.
   useEffect(() => {
+    if (!active) return;
     const controller = new AbortController();
     void fetchDomains(controller.signal);
     return () => controller.abort();
-  }, [fetchDomains]);
+  }, [active, fetchDomains]);
 
   // Derived during render, which is what keeps the effect below off the
   // `domains` array, whose identity changes on every poll.
   const isSettling = domains.some((domain) => IN_FLIGHT.includes(domain.status));
 
   useEffect(() => {
-    if (!isSettling) return;
+    if (!isSettling || !active) return;
     const controller = new AbortController();
     const id = setInterval(() => void fetchDomains(controller.signal), POLL_INTERVAL_MS);
     return () => {
       clearInterval(id);
       controller.abort();
     };
-  }, [isSettling, fetchDomains]);
+  }, [isSettling, active, fetchDomains]);
 
   return (
     <Card>
@@ -650,6 +655,7 @@ export function DomainsPanel({ projectId }: { projectId: string }): React.ReactE
                   domain={domain}
                   projectId={projectId}
                   onChanged={() => void fetchDomains()}
+                  active={active}
                 />
               ))}
             </div>
