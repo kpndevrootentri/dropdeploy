@@ -34,8 +34,9 @@ export interface IDeploymentQueue {
    * Queue a deployment's job, with the deploymentId as its jobId. Does nothing while a job of
    * that deployment is waiting or running. A finished one (a retried deployment's earlier
    * attempt) is removed first, since BullMQ ignores an add whose jobId it still holds.
+   * Returns whether it queued a job.
    */
-  add(job: DeploymentJob): Promise<string>;
+  add(job: DeploymentJob): Promise<boolean>;
   /**
    * Remove a waiting job by deploymentId. Resolves silently if the job is not found, or if a
    * worker already holds it: the row's claim (claimForBuild) then decides whether it builds.
@@ -44,12 +45,13 @@ export interface IDeploymentQueue {
 }
 
 export const deploymentQueueAdapter: IDeploymentQueue = {
-  async add(job: DeploymentJob): Promise<string> {
+  async add(job: DeploymentJob): Promise<boolean> {
     const queue = getDeploymentQueue();
     const state = await queue.getJobState(job.deploymentId);
     if (state === 'completed' || state === 'failed') await queue.remove(job.deploymentId);
-    const result = await queue.add('deploy', job, { jobId: job.deploymentId });
-    return result.id ?? '';
+    else if (state !== 'unknown') return false; // waiting or running: BullMQ would ignore the add
+    await queue.add('deploy', job, { jobId: job.deploymentId });
+    return true;
   },
   async remove(deploymentId: string): Promise<void> {
     // Queue.remove returns 0 for a job a worker has locked, where job.remove() would throw.

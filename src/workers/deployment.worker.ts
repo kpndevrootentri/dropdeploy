@@ -26,6 +26,8 @@ const HEARTBEAT_KEY = 'worker:health';
 const HEARTBEAT_INTERVAL_MS = 30_000;
 const HEARTBEAT_TTL_S = 90;
 const RETENTION_INTERVAL_MS = 24 * 60 * 60 * 1000;
+/** How long a QUEUED deployment's row goes unchanged before the minute check queues its job again, if it has none. */
+const REQUEUE_AFTER_MS = 60_000;
 
 async function processJob(job: Job<DeploymentJob>): Promise<void> {
   const { deploymentId, projectId } = job.data;
@@ -104,6 +106,16 @@ function runRetention(): void {
   pruneProxyHits();
 }
 
+let requeueRunning = false;
+/** One run at a time: while Redis is down each queueing waits for its timeout, so a run can outlast a tick. */
+function requeueOrphanedDeployments(): void {
+  if (requeueRunning) return;
+  requeueRunning = true;
+  deploymentService.requeueOrphanedDeployments(REQUEUE_AFTER_MS)
+    .catch((err) => log.error('Queueing waiting deployments failed', { error: String(err) }))
+    .finally(() => { requeueRunning = false; });
+}
+
 function checkDisk(): void {
   diskAlertService.check().catch((err) => log.error('Disk check failed', { error: String(err) }));
 }
@@ -164,6 +176,7 @@ async function main(): Promise<void> {
   const heartbeatTimer = startHeartbeat(redis);
   const healthTimer = setInterval(() => {
     containerHealthService.sweep().catch((err) => log.error('Health sweep failed', { error: String(err) }));
+    requeueOrphanedDeployments();
   }, HEALTH_SWEEP_INTERVAL_MS);
   // Once at startup, then daily; one worker process runs it (instances: 1).
   runRetention();

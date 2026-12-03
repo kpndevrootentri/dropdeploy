@@ -18,6 +18,8 @@ jest.mock('bullmq', () => ({ Queue: class { constructor() { return mockBullQueue
 const mockRedis = { set: jest.fn(async () => 'OK'), del: jest.fn(async () => 1) };
 jest.mock('@/lib/redis', () => ({ withRedisTimeout: jest.requireActual('@/lib/redis').withRedisTimeout, getRedisConnection: () => mockRedis }));
 jest.mock('@/services/notification', () => ({ notificationService: { deploymentFinished: async () => undefined } }));
+const mockLog = { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() };
+jest.mock('@/lib/logger', () => ({ createLogger: () => mockLog }));
 const mockUpdateMany = jest.fn<Promise<{ count: number }>, [unknown]>(async () => ({ count: 0 }));
 jest.mock('@/lib/prisma', () => ({ prisma: { deployment: { updateMany: (args: unknown) => mockUpdateMany(args) } } }));
 
@@ -143,9 +145,15 @@ describe('queueing a deployment job', () => {
     expect(mockBullQueue.remove.mock.invocationCallOrder[0]).toBeLessThan(mockBullQueue.add.mock.invocationCallOrder[0]);
   });
 
-  it.each(['waiting', 'active', 'unknown'])('leaves a %s job alone, so a second add for the same deployment stays a no-op', async (state) => {
+  it.each(['waiting', 'active', 'delayed'])('leaves a %s job alone, so a second add for the same deployment is a no-op', async (state) => {
     mockBullQueue.getJobState.mockResolvedValueOnce(state);
-    await deploymentQueueAdapter.add(job);
+    await expect(deploymentQueueAdapter.add(job)).resolves.toBe(false);
+    expect(mockBullQueue.remove).not.toHaveBeenCalled();
+    expect(mockBullQueue.add).not.toHaveBeenCalled();
+  });
+
+  it('adds the job, under the deployment id, when it has none', async () => {
+    await expect(deploymentQueueAdapter.add(job)).resolves.toBe(true);
     expect(mockBullQueue.remove).not.toHaveBeenCalled();
     expect(mockBullQueue.add).toHaveBeenCalledWith('deploy', job, { jobId: 'dep-1' });
   });
@@ -154,5 +162,99 @@ describe('queueing a deployment job', () => {
     mockBullQueue.remove.mockResolvedValueOnce(0);
     await expect(deploymentQueueAdapter.remove('dep-1')).resolves.toBeUndefined();
     expect(mockBullQueue.remove).toHaveBeenCalledWith('dep-1');
+  });
+});
+
+describe('queueing deployments left QUEUED without a job', () => {
+  const MINUTE = 60_000;
+  /** BullMQ keeps one job per jobId: an add for an id it holds is ignored. */
+  const jobs = new Map<string, string>();
+  beforeEach(() => {
+    jobs.clear();
+    mockBullQueue.getJobState.mockImplementation(async (id: string) => jobs.get(id) ?? 'unknown');
+    mockBullQueue.add.mockImplementation(async (_name, _data, opts) => {
+      if (!jobs.has(opts.jobId)) jobs.set(opts.jobId, 'waiting');
+      return { id: opts.jobId };
+    });
+  });
+  afterAll(() => {
+    mockBullQueue.getJobState.mockImplementation(async () => 'unknown');
+    mockBullQueue.add.mockImplementation(async (_name, _data, opts) => ({ id: opts.jobId }));
+  });
+
+  /** Each row: the deployment as listed, `waitedMs` since it became QUEUED, and its status when read again. */
+  function setup(rows: { id: string; waitedMs: number; statusNow?: string }[]) {
+    const listed = rows.map(({ id, waitedMs }) => ({ id, projectId: `p-${id}`, status: 'QUEUED', updatedAt: new Date(Date.now() - waitedMs) }));
+    const deploymentRepo = {
+      markBuildingAsFailed: jest.fn(async () => []),
+      findAllOrphanedQueuedDeployments: jest.fn(async () => listed),
+      findById: jest.fn(async (id: string) => ({ id, status: rows.find((r) => r.id === id)?.statusNow ?? 'QUEUED' })),
+    };
+    const service = new DeploymentService(deploymentRepo, {}, deploymentQueueAdapter, {}, {}, {});
+    return { service, deploymentRepo };
+  }
+  const queued = () => mockBullQueue.add.mock.calls.map(([, data]) => data as DeploymentJob);
+
+  it('queues one QUEUED longer than the wait, and leaves one queued a moment ago', async () => {
+    const { service } = setup([{ id: 'dep-old', waitedMs: MINUTE + 1_000 }, { id: 'dep-new', waitedMs: 5_000 }]);
+    await service.requeueOrphanedDeployments(MINUTE);
+    expect(queued()).toEqual([{ deploymentId: 'dep-old', projectId: 'p-dep-old' }]);
+    expect(mockBullQueue.add).toHaveBeenCalledWith('deploy', expect.anything(), { jobId: 'dep-old' });
+    expect(mockLog.info).toHaveBeenCalledWith('Queued a deployment that was waiting without a job', { deploymentId: 'dep-old' });
+  });
+
+  it('does not add a second job for one whose job is still waiting, run after run', async () => {
+    const { service } = setup([{ id: 'dep-old', waitedMs: 2 * MINUTE }]);
+    jobs.set('dep-old', 'waiting'); // queued fine; just waiting for a free worker slot
+    await service.requeueOrphanedDeployments(MINUTE);
+    await service.requeueOrphanedDeployments(MINUTE);
+    expect(mockBullQueue.add).not.toHaveBeenCalled();
+    expect(jobs.size).toBe(1);
+    expect(mockLog.info).not.toHaveBeenCalled();
+  });
+
+  it('adds a missing job once: the next run finds it waiting', async () => {
+    const { service } = setup([{ id: 'dep-old', waitedMs: 2 * MINUTE }]);
+    await service.requeueOrphanedDeployments(MINUTE);
+    await service.requeueOrphanedDeployments(MINUTE);
+    expect(mockBullQueue.add).toHaveBeenCalledTimes(1);
+    expect(jobs.get('dep-old')).toBe('waiting');
+  });
+
+  it('leaves one that has left QUEUED since the list was read: a job that already ran it is not replaced', async () => {
+    const { service } = setup([{ id: 'dep-old', waitedMs: 2 * MINUTE, statusNow: 'FAILED' }]);
+    jobs.set('dep-old', 'completed');
+    await service.requeueOrphanedDeployments(MINUTE);
+    expect(mockBullQueue.getJobState).not.toHaveBeenCalled();
+    expect(mockBullQueue.remove).not.toHaveBeenCalled();
+    expect(mockBullQueue.add).not.toHaveBeenCalled();
+  });
+
+  it('a Redis that fails or never answers is logged per deployment, the others still tried, and the next run tries again', async () => {
+    jest.useFakeTimers();
+    try {
+      const { service } = setup([{ id: 'dep-a', waitedMs: 2 * MINUTE }, { id: 'dep-b', waitedMs: 2 * MINUTE }]);
+      mockBullQueue.getJobState.mockRejectedValueOnce(new Error('connect ECONNREFUSED'));
+      mockBullQueue.getJobState.mockImplementationOnce(() => new Promise<never>(() => {}));
+      const run = service.requeueOrphanedDeployments(MINUTE);
+      await jest.advanceTimersByTimeAsync(2_000);
+      await expect(run).resolves.toBeUndefined();
+      expect(mockLog.error.mock.calls).toEqual([
+        ['Failed to queue a waiting deployment', { deploymentId: 'dep-a', error: 'Error: connect ECONNREFUSED' }],
+        ['Failed to queue a waiting deployment', { deploymentId: 'dep-b', error: 'Error: No answer within 2000ms' }],
+      ]);
+      expect(mockBullQueue.add).not.toHaveBeenCalled();
+
+      await service.requeueOrphanedDeployments(MINUTE);
+      expect(queued().map((d) => d.deploymentId)).toEqual(['dep-a', 'dep-b']);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('on worker startup queues every orphaned deployment without waiting', async () => {
+    const { service } = setup([{ id: 'dep-new', waitedMs: 0 }]);
+    await service.recoverStuckDeployments();
+    expect(queued()).toEqual([{ deploymentId: 'dep-new', projectId: 'p-dep-new' }]);
   });
 });

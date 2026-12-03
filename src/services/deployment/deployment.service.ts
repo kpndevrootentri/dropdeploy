@@ -291,12 +291,30 @@ export class DeploymentService {
     }
     for (const id of failed) void this.notifications.deploymentFinished(id);
 
+    await this.requeueOrphanedDeployments(0);
+  }
+
+  /**
+   * Queues the next QUEUED deployment of each project with no build running, once its row has
+   * gone unchanged for `minWaitMs`, unless its job is still waiting or running. The worker also
+   * runs this every minute, so a deploy whose job could not be queued at the time still starts.
+   */
+  async requeueOrphanedDeployments(minWaitMs: number): Promise<void> {
+    const cutoff = Date.now() - minWaitMs;
     const orphaned = await this.deploymentRepo.findAllOrphanedQueuedDeployments();
-    for (const dep of orphaned) {
-      log.info('Re-enqueuing orphaned QUEUED deployment', { deploymentId: dep.id });
-      await this.queue.add({ deploymentId: dep.id, projectId: dep.projectId }).catch((err) =>
-        log.error('Failed to re-enqueue on startup', { deploymentId: dep.id, error: String(err) })
-      );
+    // updatedAt is no earlier than when the row became QUEUED (later writes such as activate()'s
+    // updateMany bump it), so the wait can run longer than minWaitMs but never shorter. Not
+    // createdAt: a retried row keeps its old one.
+    for (const dep of orphaned.filter((d) => d.updatedAt.getTime() <= cutoff)) {
+      try {
+        // Read again just before queueing: a row whose job has since run and failed would be claimed again.
+        if ((await this.deploymentRepo.findById(dep.id))?.status !== 'QUEUED') continue;
+        if (await withRedisTimeout(this.queue.add({ deploymentId: dep.id, projectId: dep.projectId }))) {
+          log.info('Queued a deployment that was waiting without a job', { deploymentId: dep.id });
+        }
+      } catch (err) {
+        log.error('Failed to queue a waiting deployment', { deploymentId: dep.id, error: String(err) });
+      }
     }
   }
 

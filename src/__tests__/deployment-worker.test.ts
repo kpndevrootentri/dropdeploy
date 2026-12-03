@@ -15,6 +15,7 @@ const mockBuild = jest.fn();
 const mockEnqueueNext = jest.fn<Promise<void>, [string]>(async () => undefined);
 /** Startup steps in the order they ran. */
 const mockStartup: string[] = [];
+const mockRequeue = jest.fn<Promise<void>, [number]>(async () => undefined);
 jest.mock('@/services/deployment', () => ({
   deploymentService: {
     recoverStuckDeployments: async () => { mockStartup.push('recover'); },
@@ -23,6 +24,7 @@ jest.mock('@/services/deployment', () => ({
     clearOldBuildLogs: async () => 0,
     buildAndDeploy: (...args: unknown[]) => mockBuild(...args),
     enqueueNextForProject: (projectId: string) => mockEnqueueNext(projectId),
+    requeueOrphanedDeployments: (minWaitMs: number) => mockRequeue(minWaitMs),
   },
 }));
 const mockLogError = jest.fn();
@@ -131,5 +133,34 @@ describe('the deployment worker prunes old proxy hits', () => {
     expect(mockLogError).toHaveBeenCalledWith('Pruning old proxy hits failed', { error: 'Error: db down' });
     await jest.advanceTimersByTimeAsync(DAY_MS);
     expect(mockPrune).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('every minute the worker queues deployments left QUEUED without a job', () => {
+  const MINUTE = 60_000;
+  beforeEach(() => { mockRequeue.mockClear(); mockLogError.mockClear(); });
+
+  it('those QUEUED for over a minute', async () => {
+    await jest.advanceTimersByTimeAsync(MINUTE);
+    expect(mockRequeue.mock.calls).toEqual([[MINUTE]]);
+  });
+
+  it('skips a tick while the previous run is still going', async () => {
+    let finish!: () => void;
+    mockRequeue.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    await jest.advanceTimersByTimeAsync(MINUTE);
+    await jest.advanceTimersByTimeAsync(MINUTE);
+    expect(mockRequeue).toHaveBeenCalledTimes(1);
+    finish();
+    await jest.advanceTimersByTimeAsync(MINUTE);
+    expect(mockRequeue).toHaveBeenCalledTimes(2);
+  });
+
+  it('logs a failed run, and the next tick tries again', async () => {
+    mockRequeue.mockRejectedValueOnce(new Error('connect ECONNREFUSED'));
+    await jest.advanceTimersByTimeAsync(MINUTE);
+    expect(mockLogError).toHaveBeenCalledWith('Queueing waiting deployments failed', { error: 'Error: connect ECONNREFUSED' });
+    await jest.advanceTimersByTimeAsync(MINUTE);
+    expect(mockRequeue).toHaveBeenCalledTimes(2);
   });
 });
