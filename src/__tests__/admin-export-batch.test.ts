@@ -23,7 +23,6 @@ const mockPrisma = {
   project: { findMany: jest.fn<Promise<never[]>, [unknown]>(async () => []) },
   deployment: { findMany: jest.fn<Promise<never[]>, [unknown]>(async () => []) },
   user: { findMany: jest.fn<Promise<never[]>, [unknown]>(async () => []) },
-  customDomain: { findMany: async () => [] },
 };
 jest.mock('@/lib/prisma', () => ({ prisma: mockPrisma }));
 jest.mock('@/lib/docker-ops', () => ({ dockerOps: {}, containerNameFor: jest.fn() }));
