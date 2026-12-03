@@ -37,12 +37,12 @@ export async function POST(
 
         const project = await projectService.getByIdWithDeployments(projectId, session.userId);
 
-        const latestDeployment = (project as { deployments: Array<{ status: string }> }).deployments?.[0];
-        if (!latestDeployment || latestDeployment.status !== 'DEPLOYED') {
+        // The live container keeps running when a newer deploy fails or is cancelled.
+        if (!project.liveDeployment) {
             throw new AppError('NOT_DEPLOYED', 'Project is not currently deployed', 400);
         }
 
-        const containerName = containerNameFor((project as { slug: string }).slug);
+        const containerName = containerNameFor(project.slug);
 
         // Runs in the worker, which holds the Docker socket; this process doesn't.
         const result = await dockerOps.terminal(containerName, parsed.data.command);

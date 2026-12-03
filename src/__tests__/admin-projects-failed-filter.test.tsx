@@ -33,7 +33,7 @@ const project = (id: string, name: string, status: string) => ({
   }],
 });
 
-let rows: ReturnType<typeof project>[];
+let rows: Array<ReturnType<typeof project> & { liveDeployment?: ReturnType<typeof project>['deployments'][number] }>;
 // The total the fake endpoint reports, so a test can pretend more pages exist.
 let total: number | undefined;
 let bulkBody: unknown;
@@ -154,4 +154,14 @@ it('says why the list is empty: the Failed filter, or no projects at all', async
   rows = [];
   act(() => mockNavigate('/dashboard/admin/projects'));
   expect(await screen.findByText('No projects found.')).toBeTruthy();
+});
+
+it('links the older live version and keeps Stop on when the newest deploy failed', async () => {
+  mockQuery = '';
+  const failed = project('p-failed', 'broken-site', 'FAILED');
+  rows = [{ ...failed, liveDeployment: { ...failed.deployments[0], id: 'd-old', status: 'DEPLOYED', buildStep: null, failureReason: null } }];
+  render(<AdminProjectsPage />);
+  expect(await screen.findByText('Previous version still live.')).toBeTruthy();
+  expect(screen.getByRole('link', { name: /broken-site/ })).toBeTruthy();
+  expect((screen.getByRole('button', { name: 'Stop' }) as HTMLButtonElement).disabled).toBe(false);
 });

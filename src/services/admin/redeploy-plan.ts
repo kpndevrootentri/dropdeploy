@@ -9,8 +9,8 @@ export interface RedeployCandidate {
   githubUrl: string | null;
   userId: string;
   ownerEmail: string;
-  /** Status of the most recent deployment, or null if it was never deployed. */
-  lastStatus: string | null;
+  /** Whether one of its deployments is live, which need not be the latest; false if none ever went live. */
+  live: boolean;
   /** When an admin stopped the live container, or null while it runs. */
   stoppedAt: Date | null;
   /** When the owner was suspended, or null; an admin redeploy is refused while it is set. */
@@ -55,7 +55,7 @@ export function planRedeployAll(
     if (filters.projectIds && !filters.projectIds.includes(project.id)) continue;
     const reason =
       unbuildableReason(project)
-      ?? (project.lastStatus === null ? 'Never deployed'
+      ?? (!project.live ? 'Never went live'
       : project.ownerSuspendedAt ? 'Owner suspended'
       // A deploy going live starts the container, undoing the stop.
       : project.stoppedAt ? 'Stopped by an admin; restart it first'

@@ -8,6 +8,8 @@ const mockPrisma = {
     ]),
     count: jest.fn<Promise<number>, [unknown]>(async () => 11),
   },
+  // The page's live deployments: p1's site serves an older deployment.
+  deployment: { findMany: jest.fn<Promise<unknown[]>, [unknown]>(async () => [{ id: 'd1', projectId: 'p1', status: 'DEPLOYED' }]) },
   // The latest-deployment-failed ids.
   $queryRaw: jest.fn<Promise<{ id: string }[]>, [TemplateStringsArray, ...unknown[]]>(async () => [{ id: 'p-failed' }]),
 };
@@ -34,13 +36,15 @@ it('answers one page of public projects, newest first, with the failed count in 
   expect(res.status).toBe(200);
   const { data } = await res.json();
   expect(data).toEqual({
-    items: [{ id: 'p1', name: 'Portfolio', slug: 'portfolio', user: { email: 's1@entri.me' }, deployments: [] }],
+    items: [{ id: 'p1', name: 'Portfolio', slug: 'portfolio', user: { email: 's1@entri.me' }, deployments: [], liveDeployment: { id: 'd1', projectId: 'p1', status: 'DEPLOYED' } }],
     total: 11, page: 2, pageSize: 10, pageCount: 2, meta: { failedCount: 1 },
   });
   const args = findManyArgs();
   expect(args).toMatchObject({ where: {}, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: 10, take: 10 });
   expect(args.include.deployments.take).toBe(1);
   expect(mockPrisma.project.count).toHaveBeenCalledWith({ where: {} });
+  // Live deployments are read for the rows on this page only.
+  expect(mockPrisma.deployment.findMany.mock.calls[0][0]).toMatchObject({ where: { status: 'DEPLOYED', subdomain: { not: null }, projectId: { in: ['p1'] } } });
   // The failed count still comes from the one failed-ids query, though no filter uses it.
   expect(mockPrisma.$queryRaw).toHaveBeenCalledTimes(1);
 });

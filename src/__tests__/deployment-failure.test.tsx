@@ -46,4 +46,21 @@ describe('the mentor batch page', () => {
     expect((await screen.findByText(/Failed while getting the code/)).closest('p')?.textContent)
       .toBe('Failed while getting the code: fatal: Remote branch dev not found in upstream origin');
   });
+
+  it.each([[null, true], ['2026-11-03T00:00:00.000Z', false]])('after a failed redeploy, links the live site unless it is stopped (stoppedAt %s)', async (stoppedAt, linked) => {
+    mockRequest.mockImplementation(async (url: string) => url.endsWith('/projects')
+      ? [{
+        id: 'p1', name: 'portfolio', slug: 'portfolio', type: 'NODEJS', isPrivate: false, stoppedAt,
+        user: { id: 's1', email: 'student@entri.me', name: null },
+        deployments: [{ id: 'd2', status: 'FAILED', containerPort: null, createdAt: '2026-11-02T00:00:00.000Z', buildStep: null, failureReason: null }],
+        liveDeployment: { id: 'd1', containerPort: null },
+      }]
+      : { cohort: { id: 'c1', name: 'FSD', program: 'Full Stack', startsAt: '2026-11-01T00:00:00.000Z', endsAt: '2027-01-01T00:00:00.000Z', archivedAt: null }, joinLink: null, students: [] });
+    await act(async () => {
+      render(<Suspense><BatchProjectsPage params={Promise.resolve({ cohortId: 'c1' })} /></Suspense>);
+    });
+    await screen.findByText('portfolio');
+    expect(!!screen.queryByRole('link', { name: /Open site/ })).toBe(linked);
+    expect(!!screen.queryByText('Previous version still live.')).toBe(linked);
+  });
 });

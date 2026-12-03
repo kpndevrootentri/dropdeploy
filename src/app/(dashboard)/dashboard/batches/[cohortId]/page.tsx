@@ -11,7 +11,7 @@ import { adminRequest } from '@/components/admin/admin-request';
 import { NoPasswordPill, batchStage, formatDay } from '@/components/admin/batch-status';
 import { AddStudentsDialog } from '@/components/features/add-students-dialog';
 import { getProjectUrl } from '@/components/ui/framework-logo';
-import { DeploymentFailure } from '@/components/features/deployment-failure';
+import { DeploymentFailure, isOlderVersionLive } from '@/components/features/deployment-failure';
 import { TITLE_SUFFIX } from '@/lib/json-ld';
 
 /** GET /api/cohorts/[cohortId]: joinLink is null while joining is closed. */
@@ -27,11 +27,14 @@ interface CohortProject {
   slug: string;
   type: string;
   isPrivate: boolean;
+  stoppedAt: string | null;
   user: { id: string; email: string; name: string | null };
   deployments: Array<{
     id: string; status: string; containerPort: number | null; createdAt: string;
     buildStep: string | null; failureReason: string | null;
   }>;
+  /** The deployment the site serves, which may be older than the latest; null when none does. */
+  liveDeployment: { id: string; containerPort: number | null } | null;
 }
 
 interface DeploymentRow {
@@ -200,6 +203,7 @@ export default function BatchProjectsPage({ params }: { params: Promise<{ cohort
             <tbody>
               {projects.map((p) => {
                 const latest = p.deployments[0];
+                const live = p.liveDeployment;
                 return (
                   <tr key={p.id} className="border-b align-top">
                     <td className="py-3 pr-4">
@@ -215,12 +219,15 @@ export default function BatchProjectsPage({ params }: { params: Promise<{ cohort
                       {latest?.status === 'FAILED' && (
                         <DeploymentFailure buildStep={latest.buildStep} failureReason={latest.failureReason} className="mt-1 max-w-xs" />
                       )}
+                      {isOlderVersionLive(latest, live, p.stoppedAt) && (
+                        <div className="mt-1 text-xs text-muted-foreground">Previous version still live.</div>
+                      )}
                     </td>
                     <td className="py-3">
                       <div className="flex items-center gap-2">
-                        {latest?.status === 'DEPLOYED' && (
+                        {live && !p.stoppedAt && (
                           <a
-                            href={getProjectUrl(p.slug, latest.containerPort)}
+                            href={getProjectUrl(p.slug, live.containerPort)}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="inline-flex items-center gap-1 px-2 py-1.5 rounded-md text-xs text-muted-foreground hover:bg-muted hover:text-foreground"

@@ -22,7 +22,8 @@ export async function GET(req: NextRequest): Promise<NextResponse<unknown>> {
       ['name', 'slug', 'owner', 'type', 'source', 'last_deploy_status', 'last_deploy_at', 'url', 'created_at', 'batch'],
       projects.map((p) => {
         const last = p.deployments[0];
-        const url = last?.status === 'DEPLOYED' ? getDeployedProjectUrl(p.slug) : '';
+        // The live deployment keeps serving when a newer one fails or is cancelled; a stopped site is not served.
+        const url = p.liveDeployment && !p.stoppedAt ? getDeployedProjectUrl(p.slug) : '';
         return [
           p.name,
           p.slug,

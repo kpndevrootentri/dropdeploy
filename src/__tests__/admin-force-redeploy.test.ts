@@ -3,7 +3,8 @@ jest.mock('@/lib/docker-ops', () => ({ dockerOps: {}, containerNameFor: jest.fn(
 jest.mock('@/services/deployment', () => ({ deploymentService: { createAdminDeployment: mockCreateAdminDeployment } }));
 // The real module reads env config on import; only its bcrypt cost is needed here.
 jest.mock('@/services/auth/auth.service', () => ({ SALT_ROUNDS: 4 }));
-jest.mock('@/lib/prisma', () => ({ prisma: {} }));
+// redeployAll's in-flight deploys: none.
+jest.mock('@/lib/prisma', () => ({ prisma: { deployment: { findMany: async () => [] } } }));
 
 import { AdminService } from '@/services/admin/admin.service';
 import { ValidationError } from '@/lib/errors';
@@ -47,5 +48,26 @@ describe('AdminService.forceRedeploy', () => {
     expect(adminActions.create).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'PROJECT_REDEPLOYED', actorId: 'admin', targetId: 'p1' }),
     );
+  });
+});
+
+describe('AdminService.redeployAll', () => {
+  it('rebuilds a project whose newest deploy failed while an older one is live, and skips one that never went live', async () => {
+    const base = { type: 'STATIC', source: 'GITHUB', githubUrl: 'https://github.com/a/b', userId: 'owner', stoppedAt: null, user: { email: 'dev@entri.me', suspendedAt: null } };
+    const failed = [{ id: 'd2', status: 'FAILED' }];
+    const findAll = jest.fn(async () => [
+      { ...base, id: 'still-live', name: 'still-live', deployments: failed, liveDeployment: { id: 'd1', status: 'DEPLOYED' } },
+      { ...base, id: 'never-live', name: 'never-live', deployments: failed, liveDeployment: null },
+    ]);
+    const service = new AdminService(
+      {} as IUserRepository,
+      { findAll } as unknown as IProjectRepository,
+      {} as IDockerOps,
+      {} as IDeploymentRepository,
+      {} as IAdminActionRepository,
+    );
+    const { eligible, skipped } = await service.redeployAll({}, true);
+    expect(eligible.map((p) => p.id)).toEqual(['still-live']);
+    expect(skipped).toEqual([{ id: 'never-live', name: 'never-live', reason: 'Never went live' }]);
   });
 });
