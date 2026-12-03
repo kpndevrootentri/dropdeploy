@@ -724,7 +724,7 @@ function AdminProjects(): React.ReactElement {
                           <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
                             Container Details — dropdeploy-{p.slug}
                           </span>
-                          <Button variant="outline" size="sm" className="ml-auto h-7 px-2 text-xs" onClick={() => setLogsTarget(p)}>
+                          <Button variant="outline" size="xs" className="ml-auto px-2" onClick={() => setLogsTarget(p)}>
                             <ScrollText /> Container logs
                           </Button>
                         </div>

@@ -296,13 +296,13 @@ export function ApiTokensCard(): React.ReactElement {
                     </div>
                     {!t.revokedAt &&
                       (confirmingId === t.id ? (
-                        <span className="flex items-center gap-1">
+                        <span className="flex items-center gap-4">
                           <span className="text-[11px] text-muted-foreground">Revoke it?</span>
                           <Button
                             type="button"
                             variant="ghost"
-                            size="sm"
-                            className="h-7 text-xs text-destructive hover:text-destructive"
+                            size="xs"
+                            className="text-destructive hover:text-destructive"
                             disabled={revokingId !== null}
                             aria-label={revokingId === t.id ? 'Revoking' : undefined}
                             onClick={() => void handleRevoke(t.id)}
@@ -312,8 +312,7 @@ export function ApiTokensCard(): React.ReactElement {
                           <Button
                             type="button"
                             variant="ghost"
-                            size="sm"
-                            className="h-7 text-xs"
+                            size="xs"
                             // The Revoke button that had focus is gone; land on the safe choice.
                             autoFocus
                             onClick={() => setConfirmingId(null)}
@@ -325,8 +324,8 @@ export function ApiTokensCard(): React.ReactElement {
                         <Button
                           type="button"
                           variant="ghost"
-                          size="sm"
-                          className="h-7 text-xs text-destructive hover:text-destructive"
+                          size="xs"
+                          className="text-destructive hover:text-destructive"
                           aria-label={`Revoke ${t.name}`}
                           onClick={() => setConfirmingId(t.id)}
                         >

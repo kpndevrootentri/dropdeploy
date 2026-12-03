@@ -34,7 +34,7 @@ export function ImpersonationBanner(): React.ReactElement | null {
       <span className="truncate">
         Viewing as <strong>{email}</strong> — read-only
       </span>
-      <Button size="sm" variant="outline" className="h-7 border-amber-950/30 bg-transparent" onClick={() => void exit()} disabled={exiting}>
+      <Button size="xs" variant="outline" className="border-amber-950/30 bg-transparent text-sm" onClick={() => void exit()} disabled={exiting}>
         {exiting ? 'Exiting…' : 'Exit'}
       </Button>
     </div>

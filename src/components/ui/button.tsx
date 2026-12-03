@@ -3,6 +3,10 @@ import { Slot } from '@radix-ui/react-slot';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '@/lib/utils';
 
+// Compact sizes keep their look; the ::after pads the tap target by 8px on each side.
+// Keep 16px (gap-4) between neighbours so their targets do not overlap.
+const hitArea = 'relative after:absolute after:-inset-2';
+
 const buttonVariants = cva(
   'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0',
   {
@@ -20,6 +24,8 @@ const buttonVariants = cva(
         sm: 'h-9 rounded-md px-3',
         lg: 'h-11 rounded-md px-8',
         icon: 'h-10 w-10',
+        xs: `${hitArea} h-7 px-3 text-xs`,
+        'icon-xs': `${hitArea} h-7 w-7`,
       },
     },
     defaultVariants: {

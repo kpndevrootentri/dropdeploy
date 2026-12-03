@@ -367,12 +367,12 @@ function DomainCard({
               : ''}
         </span>
 
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center justify-end gap-4">
           {!isLive && (
             <Button
               variant="ghost"
-              size="sm"
-              className="h-7 gap-1.5 text-xs"
+              size="xs"
+              className="gap-1.5"
               disabled={busy !== null}
               onClick={() => call('verify', () => fetch(`${base}/verify`, { method: 'POST' }))}
             >
@@ -388,8 +388,8 @@ function DomainCard({
           {isLive && !domain.isPrimary && (
             <Button
               variant="ghost"
-              size="sm"
-              className="h-7 gap-1.5 text-xs"
+              size="xs"
+              className="gap-1.5"
               disabled={busy !== null}
               onClick={() =>
                 call('primary', () =>
@@ -407,12 +407,12 @@ function DomainCard({
           )}
 
           {confirmingDelete ? (
-            <span className="flex items-center gap-1">
+            <span className="flex flex-wrap items-center justify-end gap-4">
               <span className="text-[11px] text-muted-foreground">Remove it?</span>
               <Button
                 variant="ghost"
-                size="sm"
-                className="h-7 text-xs text-destructive hover:text-destructive"
+                size="xs"
+                className="text-destructive hover:text-destructive"
                 disabled={busy !== null}
                 onClick={() => call('delete', () => fetch(base, { method: 'DELETE' }))}
               >
@@ -420,8 +420,7 @@ function DomainCard({
               </Button>
               <Button
                 variant="ghost"
-                size="sm"
-                className="h-7 text-xs"
+                size="xs"
                 onClick={() => setConfirmingDelete(false)}
               >
                 Keep
@@ -430,8 +429,8 @@ function DomainCard({
           ) : (
             <Button
               variant="ghost"
-              size="sm"
-              className="h-7 gap-1.5 text-xs text-destructive hover:text-destructive"
+              size="xs"
+              className="gap-1.5 text-destructive hover:text-destructive"
               disabled={busy !== null}
               onClick={() => setConfirmingDelete(true)}
             >

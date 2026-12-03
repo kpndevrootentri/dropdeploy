@@ -77,8 +77,8 @@ function AccessRow({
         </div>
         <Button
           variant="ghost"
-          size="icon"
-          className="h-7 w-7 text-destructive hover:text-destructive shrink-0"
+          size="icon-xs"
+          className="text-destructive hover:text-destructive shrink-0"
           onClick={handleDelete}
           disabled={deleting}
           title="Remove access"

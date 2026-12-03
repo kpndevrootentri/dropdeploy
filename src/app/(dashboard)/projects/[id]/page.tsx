@@ -537,7 +537,7 @@ function DeploymentRow({
   return (
     <div className="border rounded-lg overflow-hidden">
       {/* On a narrow row the buttons drop to their own line together, kept to the right */}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
         {isInProgress ? (
           <Loader2 className="h-4 w-4 shrink-0 animate-spin text-yellow-500" />
         ) : (
@@ -617,12 +617,12 @@ function DeploymentRow({
           )}
         </div>
         {/* empty:hidden drops the wrapper (and its gap) when no button renders */}
-        <div className="ml-auto flex shrink-0 gap-3 empty:hidden">
+        <div className="ml-auto flex shrink-0 gap-4 empty:hidden">
           {canCancel && (
             <Button
               variant="outline"
-              size="sm"
-              className="shrink-0 h-7 px-2 text-xs text-destructive border-destructive/40 hover:bg-destructive/10"
+              size="xs"
+              className="shrink-0 px-2 text-destructive border-destructive/40 hover:bg-destructive/10"
               onClick={() => { void handleCancel(); }}
               disabled={cancelling}
             >
@@ -636,8 +636,8 @@ function DeploymentRow({
           {isFailed && (
             <Button
               variant="outline"
-              size="sm"
-              className="shrink-0 h-7 px-2 text-xs"
+              size="xs"
+              className="shrink-0 px-2"
               onClick={() => { void handleRetry(); }}
               disabled={retrying}
             >
@@ -651,8 +651,8 @@ function DeploymentRow({
           {canRollback && (
             <Button
               variant="outline"
-              size="sm"
-              className="shrink-0 h-7 px-2 text-xs"
+              size="xs"
+              className="shrink-0 px-2"
               onClick={() => { void handleRollback(); }}
               disabled={rollingBack || isDeployInProgress}
               title={isDeployInProgress
@@ -671,8 +671,8 @@ function DeploymentRow({
           {canRedeploy && !isUpload && (
             <Button
               variant="outline"
-              size="sm"
-              className="shrink-0 h-7 px-2 text-xs"
+              size="xs"
+              className="shrink-0 px-2"
               onClick={() => { void handleRedeploy(); }}
               disabled={redeploying || isDeployInProgress}
               title={isDeployInProgress ? 'A deployment is already in progress' : 'Redeploy from latest commit'}
@@ -1674,7 +1674,7 @@ function AdvancedPanel({ project }: { project: ProjectDetail }): React.ReactElem
                     </code>
                     <Button
                       variant="ghost"
-                      size="icon"
+                      size="icon-xs"
                       className="h-6 w-6"
                       onClick={() => handleCopyCommand(containerName)}
                       title="Copy container name"
@@ -1699,7 +1699,7 @@ function AdvancedPanel({ project }: { project: ProjectDetail }): React.ReactElem
                     </code>
                     <Button
                       variant="ghost"
-                      size="icon"
+                      size="icon-xs"
                       className="h-6 w-6"
                       onClick={() => handleCopyCommand(imageName)}
                       title="Copy image name"
@@ -2070,11 +2070,10 @@ function OverviewPanel({
             </span>
             {project.isPrivate && <PrivateBadge />}
             <StatusBadge status={project.stoppedAt ? 'STOPPED' : project.unhealthySince ? 'DOWN' : 'DEPLOYED'} />
-            <div className="ml-auto flex shrink-0 gap-1">
+            <div className="ml-auto flex shrink-0 gap-4">
               <Button
                 variant="ghost"
-                size="icon"
-                className="h-7 w-7"
+                size="icon-xs"
                 onClick={() => handleCopyUrl(deployUrl)}
                 title="Copy URL"
                 aria-label="Copy URL"
@@ -2085,7 +2084,7 @@ function OverviewPanel({
                   <Copy className="h-3.5 w-3.5" />
                 )}
               </Button>
-              <Button variant="ghost" size="icon" className="h-7 w-7" asChild>
+              <Button variant="ghost" size="icon-xs" asChild>
                 <a href={deployUrl} target="_blank" rel="noopener noreferrer" title="Open site" aria-label="Open site">
                   <ExternalLink className="h-3.5 w-3.5" />
                 </a>
@@ -2105,10 +2104,10 @@ function OverviewPanel({
                   {localUrl}
                 </span>
               </div>
-              <div className="flex shrink-0 gap-1">
+              <div className="flex shrink-0 gap-4">
                 <Button
                   variant="ghost"
-                  size="icon"
+                  size="icon-xs"
                   className="h-6 w-6"
                   onClick={() => handleCopyUrl(localUrl)}
                   title="Copy local URL"
@@ -2120,7 +2119,7 @@ function OverviewPanel({
                     <Copy className="h-3 w-3" />
                   )}
                 </Button>
-                <Button variant="ghost" size="icon" className="h-6 w-6" asChild>
+                <Button variant="ghost" size="icon-xs" className="h-6 w-6" asChild>
                   <a href={localUrl} target="_blank" rel="noopener noreferrer" title="Open via local network" aria-label="Open via local network">
                     <ExternalLink className="h-3 w-3" />
                   </a>
