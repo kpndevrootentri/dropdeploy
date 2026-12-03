@@ -175,6 +175,7 @@ function EnvVarRow({
             className="h-7 w-7"
             onClick={() => setShowValue(!showValue)}
             title={showValue ? 'Hide indicator' : 'Show indicator'}
+            aria-label={showValue ? 'Hide indicator' : 'Show indicator'}
           >
             {showValue ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
           </Button>
@@ -201,6 +202,7 @@ function EnvVarRow({
             onClick={handleDelete}
             disabled={deleting}
             title="Delete variable"
+            aria-label={`Delete ${envVar.key}`}
           >
             {deleting ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -219,6 +221,7 @@ function EnvVarRow({
             value={newValue}
             onChange={(e) => setNewValue(e.target.value)}
             placeholder="Enter new value"
+            aria-label={`New value for ${envVar.key}`}
             className="flex-1 font-mono text-sm h-8"
             autoFocus
           />
