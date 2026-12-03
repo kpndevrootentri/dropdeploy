@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { GET } from '@/app/api/proxy/[slug]/[[...path]]/route';
+import { clearProxyCache } from '@/lib/proxy-cache';
 
 const findFirst = jest.fn();
 const mockServeStaticFile = jest.fn(async () => new NextResponse('file'));
@@ -29,6 +30,7 @@ describe.each(['STATIC_FILES', 'CONTAINER'])('executable downloads on a %s site'
 
   beforeEach(() => {
     jest.clearAllMocks();
+    clearProxyCache();
     findFirst.mockResolvedValue({
       containerPort: 4123,
       servingMethod,
@@ -96,6 +98,7 @@ describe('container responses', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    clearProxyCache();
     findFirst.mockResolvedValue({
       containerPort: 4123,
       servingMethod: 'CONTAINER',

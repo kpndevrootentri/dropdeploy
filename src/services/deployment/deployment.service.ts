@@ -5,7 +5,7 @@ import { projectRepository, type IProjectRepository } from '@/repositories/proje
 import { packageRuleRepository, type IPackageRuleRepository } from '@/repositories/package-rule.repository';
 import { deploymentQueueAdapter, type IDeploymentQueue } from '@/lib/queue';
 import { dockerService, type DockerService } from '@/services/docker';
-import { liveContainerName, candidateContainerName } from '@/services/docker/docker.service';
+import { candidateContainerName } from '@/services/docker/docker.service';
 import { PLATFORM_RESOURCE_SLUGS } from '@/lib/reserved-slugs';
 import { gitService, type IGitService, type GitCredentials } from '@/services/git';
 import { DJANGO_SETTINGS_FILE, DJANGO_WSGI_FILE, isPublicBuildEnv, WORDPRESS_CONFIG_FILE } from '@/services/docker/dockerfile.templates';
@@ -588,7 +588,7 @@ export class DeploymentService {
           deploymentCreatedAt: deployment.createdAt,
         });
         // A project that switched from a container to static hosting.
-        await this.docker.stopAndRemoveContainer(liveContainerName(project.slug));
+        await this.docker.retireLiveContainer(project.slug);
         await this.pruneRetainedImages(project.id);
 
         getRedisConnection().publish(redisChannel, '__DONE__').catch(() => {});
@@ -634,7 +634,8 @@ export class DeploymentService {
         await stopFlushing();
 
         // Traffic moves here, atomically: the proxy reads the live port from
-        // this row on every request.
+        // this row, cached for at most PROXY_CACHE_TTL_MS, which the old
+        // container's grace period in retireLiveContainer outlasts.
         await this.goLive(project, {
           deploymentId,
           projectId: project.id,

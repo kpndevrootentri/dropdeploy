@@ -6,6 +6,7 @@ import {
 import { userRepository, type IUserRepository } from '@/repositories/user.repository';
 import { projectRepository, type IProjectRepository } from '@/repositories/project.repository';
 import { NotFoundError, ConflictError, ValidationError } from '@/lib/errors';
+import { clearProxyCache } from '@/lib/proxy-cache';
 import type { GrantAccessDto } from '@/validators/project-access.validator';
 import { cohortService, type CohortService } from '@/services/cohort/cohort.service';
 
@@ -65,6 +66,7 @@ export class ProjectAccessService {
       throw err;
     }
 
+    clearProxyCache();
     // Return the freshly created entry (last by createdAt)
     const entries = await this.accessRepo.listByProject(projectId);
     return entries[entries.length - 1];
@@ -78,6 +80,7 @@ export class ProjectAccessService {
       throw new NotFoundError('Access entry');
     }
     await this.accessRepo.delete(accessId);
+    clearProxyCache();
   }
 
   /**

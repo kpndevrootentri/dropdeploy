@@ -22,6 +22,7 @@ jest.mock('@/services/project-access', () => ({ projectAccessService: { canView:
 jest.mock('@/services/auth', () => ({ authService: { verifySiteSession: (...args: unknown[]) => verifySiteSession(...args) } }));
 
 import { GET } from '@/app/api/proxy/[slug]/[[...path]]/route';
+import { clearProxyCache } from '@/lib/proxy-cache';
 
 const site = (overrides: { servingMethod?: string; containerPort?: number | null; stoppedAt?: Date | null; isPrivate?: boolean } = {}) => ({
   containerPort: overrides.containerPort === undefined ? 4123 : overrides.containerPort,
@@ -46,6 +47,7 @@ describe('proxy error responses for visitors', () => {
   afterAll(() => { global.fetch = realFetch; });
   beforeEach(() => {
     jest.clearAllMocks();
+    clearProxyCache();
     upstream.mockRejectedValue(new Error('ECONNREFUSED'));
     mockServeStaticFile.mockResolvedValue(null);
     mockConfig.NEXT_PUBLIC_APP_URL = 'https://dash.test/';

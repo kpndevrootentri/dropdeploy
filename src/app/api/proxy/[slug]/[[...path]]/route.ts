@@ -11,6 +11,7 @@ import { publicLocation } from '@/lib/upstream-location';
 import { secretMatches } from '@/lib/secret-matches';
 import { projectAccessService } from '@/services/project-access';
 import { authService } from '@/services/auth';
+import { cachedSiteAccess, cachedSiteRoute, SITE_ROUTE_SELECT } from '@/lib/proxy-cache';
 
 export const dynamic = 'force-dynamic';
 
@@ -304,7 +305,7 @@ function visitorError(request: NextRequest, status: number, error: string, headi
  *  4. Stream the upstream response back to the client.
  *
  * No nginx config file is written or reloaded on deployment — routing is
- * resolved dynamically from the database on each request.
+ * resolved dynamically from the database, memoised for a moment (src/lib/proxy-cache.ts).
  */
 async function handler(
   request: NextRequest,
@@ -324,15 +325,10 @@ async function handler(
   if (isBlockedDownload(path)) return blockedDownload();
 
   // Resolve active deployment port from DB, including project privacy flag
-  const deployment = await prisma.deployment.findFirst({
+  const deployment = await cachedSiteRoute(slug, () => prisma.deployment.findFirst({
     where: { subdomain: slug, status: 'DEPLOYED' },
-    select: {
-      containerPort: true,
-      servingMethod: true,
-      projectId: true,
-      project: { select: { id: true, isPrivate: true, userId: true, cohortId: true, stoppedAt: true, user: { select: { suspendedAt: true } } } },
-    },
-  });
+    select: SITE_ROUTE_SELECT,
+  }));
 
   if (!deployment) {
     return visitorError(request, 404, `No active deployment found for "${slug}"`,
@@ -364,19 +360,24 @@ async function handler(
 
     if (token) {
       try {
-        // verifySiteSession, not a bare JWT check: a revoked session or a removed
-        // collaborator must lose access now, not when the token expires.
-        const user = await authService.verifySiteSession(token);
-        // Someone still on an invited or admin-reset password signs in with a password
-        // they didn't choose; like every API route, the site waits until they set their own.
-        // They see the sign-in page: signing in sends them on to set their password.
-        signedIn = !user.mustResetPassword;
-        authorized = signedIn && await projectAccessService.canView(
-          { id: deployment.project.id, userId: deployment.project.userId, cohortId: deployment.project.cohortId },
-          { userId: user.userId, email: user.email, role: user.role },
-        );
+        ({ signedIn, authorized } = await cachedSiteAccess(token, deployment.project, async () => {
+          // verifySiteSession, not a bare JWT check: a revoked session or a removed
+          // collaborator must lose access now, not when the token expires.
+          const user = await authService.verifySiteSession(token);
+          // Someone still on an invited or admin-reset password signs in with a password
+          // they didn't choose; like every API route, the site waits until they set their own.
+          // They see the sign-in page: signing in sends them on to set their password.
+          const hasOwnPassword = !user.mustResetPassword;
+          return {
+            signedIn: hasOwnPassword,
+            authorized: hasOwnPassword && await projectAccessService.canView(
+              { id: deployment.project.id, userId: deployment.project.userId, cohortId: deployment.project.cohortId },
+              { userId: user.userId, email: user.email, role: user.role },
+            ),
+          };
+        }));
       } catch {
-        // Expired, tampered or revoked token — treat as unauthenticated
+        // Expired, tampered or revoked token — treat as unauthenticated. Not cached.
       }
     }
 

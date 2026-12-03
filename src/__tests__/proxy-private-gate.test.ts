@@ -5,6 +5,7 @@ import * as jose from 'jose';
 import { authService as auth } from '@/services/auth';
 import { GET, HEAD, POST } from '@/app/api/proxy/[slug]/[[...path]]/route';
 import { getConfig } from '@/lib/config';
+import { clearProxyCache } from '@/lib/proxy-cache';
 
 const findFirst = jest.fn();
 const canView = jest.fn();
@@ -73,6 +74,7 @@ describe('private site gate', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    clearProxyCache();
     mockUsers.clear();
     mockRevoked.clear();
     mockUsers.set('m1', { ...MENTOR });
@@ -264,6 +266,7 @@ describe('private site gate', () => {
     expect(priv.status).toBe(200);
     expect(priv.headers.get('cache-control')).toBe('private, no-cache');
     staticSite(false);
+    clearProxyCache(); // as saving the setting does
     expect((await open()).headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
   });
 
@@ -277,6 +280,7 @@ describe('private site gate', () => {
     expect((await open(`site-view=${site}`, etag)).status).toBe(401);
     expect(mockServeStaticFile).not.toHaveBeenCalled();
 
+    clearProxyCache(); // as granting access does
     const revalidated = await open(`site-view=${site}`, etag);
     expect(revalidated.status).toBe(304);
     expect(revalidated.headers.get('cache-control')).toBe('private, no-cache');
@@ -312,6 +316,44 @@ describe('private site gate', () => {
     const res = await open(`site-view=${site}`, edge);
     expect(res.headers.get('x-entrify-static-file')).toBe('/shop/index.html');
     expect(res.headers.get('cache-control')).toBe('private, no-cache');
+  });
+
+  it('looks a site and its access up once within the cache TTL, and again once the cache is cleared', async () => {
+    const { site } = await mentorTokens();
+    const userReads = jest.spyOn(mockUsers, 'get');
+    expect((await open(`site-view=${site}`)).status).toBe(200);
+    expect((await open(`site-view=${site}`)).status).toBe(200);
+    expect(findFirst).toHaveBeenCalledTimes(1);
+    expect(canView).toHaveBeenCalledTimes(1);
+    expect(userReads).toHaveBeenCalledTimes(1);
+
+    clearProxyCache();
+    canView.mockResolvedValue(false);
+    expect((await open(`site-view=${site}`)).status).toBe(401);
+    expect(findFirst).toHaveBeenCalledTimes(2);
+    expect(canView).toHaveBeenCalledTimes(2);
+    userReads.mockRestore();
+  });
+
+  it('remembers an unknown slug, but never a failed lookup', async () => {
+    findFirst.mockResolvedValueOnce(null);
+    expect((await open()).status).toBe(404);
+    expect((await open()).status).toBe(404);
+    expect(findFirst).toHaveBeenCalledTimes(1);
+
+    clearProxyCache();
+    findFirst.mockRejectedValueOnce(new Error('db down'));
+    await expect(open()).rejects.toThrow('db down');
+    expect((await open()).status).toBe(401);
+    expect(findFirst).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not remember a session check that failed', async () => {
+    const { site } = await mentorTokens();
+    mockUsers.delete('m1');
+    expect((await open(`site-view=${site}`)).status).toBe(401);
+    mockUsers.set('m1', { ...MENTOR });
+    expect((await open(`site-view=${site}`)).status).toBe(200);
   });
 
   it('denies a conditional request to a private container site before it reaches the container', async () => {

@@ -4,6 +4,7 @@ import { deploymentRepository, type IDeploymentRepository } from '@/repositories
 import { projectRepository, type IProjectRepository } from '@/repositories/project.repository';
 import { extractZipToDir, writeSingleHtmlToDir } from './upload.service';
 import { getConfig } from '@/lib/config';
+import { clearProxyCache } from '@/lib/proxy-cache';
 import { getDeployedProjectUrl } from '@/lib/project-url';
 import { failureReason } from '@/services/deployment/failure-reason';
 import { assertOwnerMayDeploy } from '@/services/deployment/deploy-guard';
@@ -73,6 +74,7 @@ export class UploadDeployService implements IUploadDeployService {
       completedAt: new Date(),
       buildLog: 'Uploaded and extracted successfully.',
     });
+    clearProxyCache(); // a first upload must not keep answering "not found"
     void this.notifications.deploymentFinished(deployment.id);
 
     await this.keepUpload(project, deployment.id, fileType, buffer);

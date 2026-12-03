@@ -17,6 +17,7 @@ jest.mock('@/services/project-access', () => ({ projectAccessService: {} }));
 jest.mock('@/services/auth', () => ({ authService: {} }));
 
 import { GET } from '@/app/api/proxy/[slug]/[[...path]]/route';
+import { clearProxyCache } from '@/lib/proxy-cache';
 
 describe('proxy route for a stopped project', () => {
   const realFetch = global.fetch;
@@ -24,6 +25,7 @@ describe('proxy route for a stopped project', () => {
 
   beforeAll(() => { global.fetch = upstream as unknown as typeof fetch; });
   afterAll(() => { global.fetch = realFetch; });
+  beforeEach(() => clearProxyCache());
 
   it.each([
     ['STATIC_FILES', 'whose project is stopped', new Date(), null],

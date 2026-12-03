@@ -31,6 +31,7 @@ import { adminActionRepository, type IAdminActionRepository } from '@/repositori
 import { newUserQuotas, platformSettingsService, type PlatformSettingsService } from '@/services/platform-settings/platform-settings.service';
 import { newInviteToken, unusablePasswordHash } from '@/services/invite';
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/errors';
+import { clearProxyCache } from '@/lib/proxy-cache';
 import { slugify } from '@/lib/utils';
 import { splitEmails } from '@/validators/auth.validator';
 import { createLogger } from '@/lib/logger';
@@ -152,6 +153,7 @@ export class CohortService {
       ...(dto.archived !== undefined ? { archivedAt: dto.archived ? (before.archivedAt ?? new Date()) : null } : {}),
     };
     const cohort = await this.repo.update(id, data);
+    clearProxyCache(); // archiving ends mentor access
     await this.record(actorId, 'COHORT_UPDATED', cohort, { changed: Object.keys(data) });
     return cohort;
   }
@@ -179,6 +181,7 @@ export class CohortService {
       throw new ConflictError(`${user.email} is a student in this batch. End that membership first.`);
     }
     const member = await this.repo.upsertMember(id, user.id, 'MENTOR');
+    clearProxyCache();
     await this.record(actorId, 'COHORT_MENTOR_ADDED', cohort, { userId: user.id, email: user.email });
     return member;
   }
@@ -190,6 +193,7 @@ export class CohortService {
     const member = await this.repo.findMember(id, userId);
     if (!member || member.endedAt) throw new NotFoundError('Membership');
     await this.repo.endMember(id, userId, new Date());
+    clearProxyCache();
     await this.record(actorId, 'COHORT_MEMBERSHIP_ENDED', cohort, { userId, role: member.role });
   }
 
@@ -200,6 +204,7 @@ export class CohortService {
     // Looked up only for the audit row's name; the conditional update refuses a project from another batch.
     const project = await this.projects.findById(projectId);
     if (!project || !(await this.repo.removeProject(cohortId, projectId))) throw new NotFoundError('Project');
+    clearProxyCache();
     await this.record(actorId, 'COHORT_PROJECT_REMOVED', cohort, { projectId, project: project.name });
   }
 
@@ -224,6 +229,7 @@ export class CohortService {
     }
     // ponytail: a membership ended or the target archived between these checks and the update still moves it; both states are already reachable (projects stay put when either happens).
     if (!(await this.repo.moveProject(projectId, cohortId, target.id))) throw new NotFoundError('Project');
+    clearProxyCache();
     await this.record(actorId, 'COHORT_PROJECT_MOVED', cohort, { projectId, project: project.name, from: cohortId, to: target.id, toName: target.name });
     return target;
   }
@@ -320,6 +326,7 @@ export class CohortService {
     if (!cohort) throw new ValidationError('You are not a student in an active batch');
     if (cohort.id !== cohortId) throw new ConflictError('Your batch changed. Reload the page and try again.');
     if (!(await this.repo.addProject(projectId, userId, cohort.id))) throw new ConflictError('This project is already in a batch');
+    clearProxyCache();
     await this.record(userId, 'COHORT_PROJECT_ADDED', cohort, { projectId, project: project.name });
     return cohort;
   }

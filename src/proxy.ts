@@ -101,7 +101,8 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   //
   // The rewrite target is identical to the subdomain path, which is the whole
   // point: the proxy route re-resolves the deployment, re-applies the private
-  // URL gate and records the ProxyHit from the database on every request. A
+  // URL gate and records the ProxyHit on every request (route and gate
+  // decisions memoised briefly, src/lib/proxy-cache.ts). A
   // custom domain therefore inherits all of that unchanged — it cannot become
   // a way around the privacy gate.
   if (

@@ -5,6 +5,7 @@ import {
 } from '@/repositories/platform-setting.repository';
 import type { NewUserQuotas } from '@/repositories/user.repository';
 import { getConfig } from '@/lib/config';
+import { clearProxyCache } from '@/lib/proxy-cache';
 import type { UpdatePlatformSettingsDto } from '@/validators/platform-settings.validator';
 
 export type PlatformSettings = Omit<PlatformSetting, 'id' | 'updatedAt'>;
@@ -45,7 +46,9 @@ export class PlatformSettingsService {
   }
 
   async update(dto: UpdatePlatformSettingsDto): Promise<PlatformSettings> {
-    return toSettings(await this.repo.upsert(dto));
+    const settings = toSettings(await this.repo.upsert(dto));
+    clearProxyCache(); // the batches switch turns mentor access on and off
+    return settings;
   }
 
   /**

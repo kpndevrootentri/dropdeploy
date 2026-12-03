@@ -155,6 +155,7 @@ function setup(over: { project?: Record<string, unknown>; rollbackOfId?: string 
     startContainer: jest.fn(async () => 4000),
     waitUntilReady: jest.fn(async () => undefined),
     promoteContainer: jest.fn(async () => undefined),
+    retireLiveContainer: jest.fn(async () => undefined),
     stopAndRemoveContainer: jest.fn(async () => undefined),
     removeSupersededImages: jest.fn(async () => undefined),
     removeImage: jest.fn(async () => undefined),
@@ -428,6 +429,9 @@ describe('each way a deployment fails records where and why', () => {
     await expect(service.buildAndDeploy('dep-1')).resolves.toMatchObject({ servingMethod: 'STATIC_FILES' });
     expect(mockFinished).toHaveBeenCalledWith('dep-1');
     expect(mockFinished.mock.invocationCallOrder[0]).toBeGreaterThan(deploymentRepo.activate.mock.invocationCallOrder[0]);
+    // A container from before a switch to static hosting keeps serving through its grace period.
+    expect(docker.retireLiveContainer).toHaveBeenCalledWith('shop');
+    expect(docker.stopAndRemoveContainer).not.toHaveBeenCalled();
   });
 
   it('a deployment going live that ends a Down incident tells the hooks, from both the container and the static path', async () => {
