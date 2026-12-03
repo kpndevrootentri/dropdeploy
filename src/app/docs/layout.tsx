@@ -5,7 +5,7 @@ import { DocsMobileNav, DocsSidebar } from '@/components/docs/docs-sidebar';
 import { getSessionFromCookies } from '@/lib/get-session';
 
 export const metadata: Metadata = {
-  title: 'Docs — Entrify',
+  title: 'Docs',
   description: 'Learn how to create, configure, and deploy projects on Entrify.',
 };
 
