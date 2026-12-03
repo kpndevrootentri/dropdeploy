@@ -21,6 +21,14 @@ export class ValidationError extends AppError {
   }
 }
 
+/** A dead invite or reset link; the set-password page reads its code to offer a new link. */
+export class InvalidLinkError extends AppError {
+  static readonly CODE = 'INVALID_LINK';
+  constructor(message: string) {
+    super(InvalidLinkError.CODE, message, 400);
+  }
+}
+
 export class NotFoundError extends AppError {
   constructor(resource: string) {
     super('NOT_FOUND', `${resource} not found`, 404);

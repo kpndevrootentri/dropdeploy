@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'crypto';
 import * as bcrypt from 'bcryptjs';
 import { inviteRepository, type IInviteRepository } from '@/repositories/invite.repository';
 import { userRepository, type IUserRepository } from '@/repositories/user.repository';
-import { ValidationError } from '@/lib/errors';
+import { InvalidLinkError, ValidationError } from '@/lib/errors';
 import { getConfig } from '@/lib/config';
 import { appUrl } from '@/lib/email';
 import { createLogger } from '@/lib/logger';
@@ -127,6 +127,11 @@ export class InviteService {
     }
   }
 
+  /** Whether a link still works; unknown, expired and used links all answer false. A read only: opening a link never spends it. */
+  async isLive(token: string): Promise<boolean> {
+    return this.invites.isLive(hashInviteToken(token), new Date());
+  }
+
   /**
    * Sets the user's password from an invite or reset link, once. setPassword also clears
    * mustResetPassword and signs out any other session.
@@ -135,13 +140,13 @@ export class InviteService {
     if (password.length < 8) throw new ValidationError('Password must be at least 8 characters');
     const tokenHash = hashInviteToken(token);
     // A cheap lookup before the costly hash, so a junk token costs one query, not a bcrypt round.
-    if (!(await this.invites.isLive(tokenHash, new Date()))) throw new ValidationError(INVALID_INVITE_MESSAGE);
+    if (!(await this.invites.isLive(tokenHash, new Date()))) throw new InvalidLinkError(INVALID_INVITE_MESSAGE);
     // Hash before consuming: once the token is spent, only the password write is left to fail.
     // ponytail: consume + setPassword are not one transaction; if the write fails the link is spent and the admin must send a new one.
     const passwordHash = await bcrypt.hash(password, SALT_ROUNDS);
     // consume, not isLive, enforces single use: of two simultaneous accepts only one gets a user back.
     const userId = await this.invites.consume(tokenHash, new Date());
-    if (!userId) throw new ValidationError(INVALID_INVITE_MESSAGE);
+    if (!userId) throw new InvalidLinkError(INVALID_INVITE_MESSAGE);
     await this.users.setPassword(userId, passwordHash, false);
     clearProxyCache();
   }

@@ -616,7 +616,7 @@ flowchart LR
 | `GET` | `/api/auth/github/callback` | GitHub OAuth callback |
 | `GET` | `/api/auth/gitlab/connect` | Start GitLab OAuth flow |
 | `GET` | `/api/auth/gitlab/callback` | GitLab OAuth callback |
-| `POST` | `/api/auth/invite/accept` | Public: set a password from an invite link (`{ token, password }`) |
+| `POST` | `/api/auth/invite/accept` | Public: set a password from an invite link (`{ token, password }`); an unknown, expired or used link answers 400 `INVALID_LINK`, and the invite page checks the link on load so it can offer a new one first |
 | `POST` | `/api/auth/impersonation/exit` | End "view as user" and restore the admin's own session |
 | `GET` | `/api/git-providers` | List connected providers (username + avatar) |
 | `DELETE` | `/api/git-providers/:provider` | Disconnect a provider |

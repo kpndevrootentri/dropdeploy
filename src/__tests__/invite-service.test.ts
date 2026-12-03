@@ -81,6 +81,29 @@ describe('InviteService', () => {
     expect(new Set(messages)).toEqual(new Set([INVALID_INVITE_MESSAGE]));
   });
 
+  it('isLive is true for a fresh link and false for unknown, expired and used ones, without spending it', async () => {
+    const { service, rows, users } = setup();
+    const fresh = await service.issue('u1');
+    const used = await service.issue('u2');
+    await service.accept(used, 'chosen-password');
+    const expired = await service.issue('u3');
+    rows[2].expiresAt = new Date(Date.now() - 1000);
+
+    expect(await service.isLive(fresh)).toBe(true);
+    expect(await Promise.all(['not-a-real-token-at-all', expired, used].map((t) => service.isLive(t)))).toEqual([false, false, false]);
+    await service.accept(fresh, 'chosen-password');
+    expect(users.setPassword).toHaveBeenCalledTimes(2);
+  });
+
+  it('gives a dead link its own error code, for the page to offer a new link', async () => {
+    const { service } = setup();
+    await expect(service.accept('not-a-real-token-at-all', 'chosen-password')).rejects.toMatchObject({
+      code: 'INVALID_LINK',
+      statusCode: 400,
+      message: INVALID_INVITE_MESSAGE,
+    });
+  });
+
   it('checks the link before hashing, so a junk token costs no bcrypt round', async () => {
     const { service } = setup();
     // The raw module, not an `import * as` namespace: the service reads `hash` through to it, and only it can be spied on.
