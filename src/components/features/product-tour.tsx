@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Spotlight, SPOTLIGHT_PADDING } from '@/components/features/spotlight';
 import { TOUR_STEPS, type TourStep, type TourStepId } from '@/lib/product-tour';
+import { prefersReducedMotion } from '@/lib/utils';
 import type { TourEnded } from '@/validators/onboarding.validator';
 
 // Derived from the schema the server validates against, so the two cannot
@@ -183,7 +184,7 @@ function TourSteps({
 
   useLayoutEffect(() => {
     if (!target) return;
-    const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+    const behavior = prefersReducedMotion() ? 'auto' : 'smooth';
     const { top, height } = target.getBoundingClientRect();
     const pin = needsPin(height);
     setIsPinned(pin);

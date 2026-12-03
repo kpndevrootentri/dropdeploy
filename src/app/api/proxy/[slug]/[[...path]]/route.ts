@@ -278,6 +278,10 @@ function errorPage(status: number, heading: string, message: string, link?: { hr
     background: #c4b5fd;
     text-decoration: none;
   }
+
+  @media (prefers-reduced-motion: reduce) {
+    .orb, .d { animation: none; }
+  }
 </style>
 </head>
 <body>

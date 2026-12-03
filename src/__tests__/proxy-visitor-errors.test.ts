@@ -69,6 +69,7 @@ describe('proxy error responses for visitors', () => {
     const html = await page.text();
     expect(html).toContain(`<h2>${heading}</h2>`);
     expect(html).not.toContain('Try redeploying');
+    expect(html).toContain('@media (prefers-reduced-motion: reduce) {\n    .orb, .d { animation: none; }');
 
     for (const accept of [undefined, 'application/json', '*/*']) {
       const json = await open(accept);

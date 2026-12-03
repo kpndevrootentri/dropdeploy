@@ -4,25 +4,38 @@
 import { readFileSync } from 'fs';
 import path from 'path';
 import { Profiler } from 'react';
+import { renderToString } from 'react-dom/server';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { LandingPage } from '@/components/landing/landing-page';
-import { CopyButton, ParallaxGrid } from '@/components/landing/landing-islands';
+import { AnimatedSection, CopyButton, ParallaxGrid } from '@/components/landing/landing-islands';
 import { LANDING_FAQ_COUNT } from '@/components/docs/faq-data';
 
 const writeText = jest.fn();
+const disconnect = jest.fn();
+let observerCallback: IntersectionObserverCallback | undefined;
 
 beforeAll(() => {
-  // jsdom has no IntersectionObserver or clipboard.
+  // jsdom has no IntersectionObserver, matchMedia or clipboard.
   global.IntersectionObserver = class {
+    constructor(callback: IntersectionObserverCallback) {
+      observerCallback = callback;
+    }
     observe(): void {}
-    disconnect(): void {}
+    disconnect = disconnect;
   } as unknown as typeof IntersectionObserver;
   Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
 });
 
 beforeEach(() => {
   writeText.mockReset().mockResolvedValue(undefined);
+  disconnect.mockReset();
+  observerCallback = undefined;
+  prefersReducedMotion(false);
 });
+
+function prefersReducedMotion(matches: boolean): void {
+  window.matchMedia = jest.fn().mockReturnValue({ matches }) as unknown as typeof window.matchMedia;
+}
 
 afterEach(() => {
   jest.useRealTimers();
@@ -84,6 +97,68 @@ describe('LandingPage', () => {
     expect(writeText).toHaveBeenLastCalledWith(
       '/plugin install entrify --marketplace kpndevrootentri/entrify-cli'
     );
+  });
+});
+
+describe('AnimatedSection', () => {
+  function renderSection(): HTMLElement {
+    const { container } = render(<AnimatedSection delay={80}>Hello</AnimatedSection>);
+    return container.firstElementChild as HTMLElement;
+  }
+  const belowTheFold = () =>
+    jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ top: 5000 } as DOMRect);
+  const reportInView = (isIntersecting: boolean) =>
+    act(() => observerCallback!([{ isIntersecting } as IntersectionObserverEntry], {} as IntersectionObserver));
+
+  it('is visible in the server HTML, so the page reads without JavaScript', () => {
+    expect(renderToString(<AnimatedSection className="c">Hello</AnimatedSection>)).toBe('<div class="c">Hello</div>');
+  });
+
+  it('stays visible below the fold when the visitor asks for reduced motion', () => {
+    prefersReducedMotion(true);
+    belowTheFold();
+    const section = renderSection();
+    expect(section.style.opacity).toBe('');
+    expect(section.style.transform).toBe('');
+    expect(observerCallback).toBeUndefined();
+  });
+
+  it('leaves a section that is already on screen visible instead of hiding it', () => {
+    const section = renderSection();
+    expect(section.style.opacity).toBe('');
+    expect(observerCallback).toBeUndefined();
+  });
+
+  it('hides a section below the fold and fades it in once it scrolls into view', () => {
+    belowTheFold();
+    const section = renderSection();
+    expect(section.style.opacity).toBe('0');
+    expect(section.style.transform).toBe('translateY(28px)');
+    expect(section.style.transition).toBe('opacity 0.55s ease 80ms, transform 0.55s ease 80ms');
+
+    reportInView(false);
+    expect(section.style.opacity).toBe('0');
+
+    reportInView(true);
+    expect(section.style.opacity).toBe('');
+    expect(section.style.transform).toBe('');
+    expect(disconnect).toHaveBeenCalled();
+  });
+
+  it('unhides a still-hidden section when the effect re-runs without observing again', () => {
+    const rect = belowTheFold();
+    const { container, rerender } = render(<AnimatedSection delay={80}>Hello</AnimatedSection>);
+    const section = container.firstElementChild as HTMLElement;
+    expect(section.style.opacity).toBe('0');
+
+    // Now partly on screen, so the re-run returns early and creates no observer.
+    rect.mockReturnValue({ top: 100 } as DOMRect);
+    observerCallback = undefined;
+    rerender(<AnimatedSection delay={0}>Hello</AnimatedSection>);
+    expect(disconnect).toHaveBeenCalled();
+    expect(observerCallback).toBeUndefined();
+    expect(section.style.opacity).toBe('');
+    expect(section.style.transform).toBe('');
   });
 });
 
@@ -166,6 +241,14 @@ describe('ParallaxGrid', () => {
     Object.defineProperty(window, 'scrollY', { value: 250, configurable: true });
     const { grid } = setup();
     expect(grid.style.transform).toBe('translateY(50px)');
+  });
+
+  it('stays still when the visitor asks for reduced motion', () => {
+    prefersReducedMotion(true);
+    const { grid, frames } = setup();
+    simulateScroll(500);
+    expect(frames).toHaveLength(0);
+    expect(grid.style.transform).toBe('translateY(0px)');
   });
 
   it('stops listening and cancels a pending frame on unmount', () => {

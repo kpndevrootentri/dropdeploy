@@ -137,6 +137,10 @@ export const ERROR_PAGE_CSS = `
     background: rgba(124,58,237,0.1);
     border: 1px solid rgba(167,139,250,0.25);
   }
+
+  @media (prefers-reduced-motion: reduce) {
+    .ep-orb, .ep-d { animation: none; }
+  }
 `;
 
 interface ErrorPageProps {

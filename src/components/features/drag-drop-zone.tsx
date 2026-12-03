@@ -26,7 +26,7 @@ import {
   Rocket,
   Info,
 } from 'lucide-react';
-import { cn, formatBytes } from '@/lib/utils';
+import { cn, formatBytes, prefersReducedMotion } from '@/lib/utils';
 import {
   UPLOAD_MAX_EXTRACTED_BYTES,
   UPLOAD_MAX_FILE_BYTES,
@@ -165,7 +165,7 @@ export function DragDropZone({
 
   useEffect(() => {
     if (!highlighted || !zone) return;
-    const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+    const behavior = prefersReducedMotion() ? 'auto' : 'smooth';
     zone.scrollIntoView({ block: 'center', behavior });
     // Focused so Enter opens the file browser for keyboard users.
     zone.focus({ preventScroll: true });
