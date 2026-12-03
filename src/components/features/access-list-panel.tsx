@@ -82,6 +82,7 @@ function AccessRow({
           onClick={handleDelete}
           disabled={deleting}
           title="Remove access"
+          aria-label={`Remove access for ${label}`}
         >
           {deleting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
         </Button>
@@ -156,8 +157,9 @@ function AddAccessForm({
       <CardContent className="pt-4">
         <form onSubmit={handleSubmit} className="space-y-3">
           <div className="space-y-1.5">
-            <Label className="text-xs">Grant by</Label>
+            <Label htmlFor="access-mode" className="text-xs">Grant by</Label>
             <select
+              id="access-mode"
               value={mode}
               onChange={(e) => {
                 setMode(e.target.value as GrantMode);

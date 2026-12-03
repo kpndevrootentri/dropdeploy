@@ -162,11 +162,11 @@ export function PublishPanel({
             <p className="text-xs text-muted-foreground truncate">{`${typeof window !== 'undefined' ? window.location.origin : ''}/explore/${projectSlug}`}</p>
           </div>
           <div className="flex shrink-0 gap-1">
-            <Button variant="ghost" size="icon" className="h-7 w-7" onClick={handleCopyLink} title="Copy link">
+            <Button variant="ghost" size="icon" className="h-7 w-7" onClick={handleCopyLink} title="Copy link" aria-label="Copy link">
               {copied ? <Check className="h-3.5 w-3.5 text-green-600" /> : <Copy className="h-3.5 w-3.5" />}
             </Button>
             <Button variant="ghost" size="icon" className="h-7 w-7" asChild>
-              <a href={exploreUrl} target="_blank" rel="noopener noreferrer" title="View public page">
+              <a href={exploreUrl} target="_blank" rel="noopener noreferrer" title="View public page" aria-label="View public page">
                 <ExternalLink className="h-3.5 w-3.5" />
               </a>
             </Button>
@@ -246,8 +246,9 @@ export function PublishPanel({
             <Label>Links</Label>
 
             <div className="space-y-1.5">
-              <p className="text-xs text-muted-foreground">Live URL</p>
+              <Label htmlFor="pub-live-url" className="text-xs font-normal text-muted-foreground">Live URL</Label>
               <Input
+                id="pub-live-url"
                 value={liveUrl}
                 onChange={(e) => setLiveUrl(e.target.value)}
                 placeholder="https://your-tool.domain.in"
@@ -255,8 +256,9 @@ export function PublishPanel({
             </div>
 
             <div className="space-y-1.5">
-              <p className="text-xs text-muted-foreground">Repository URL</p>
+              <Label htmlFor="pub-repo-url" className="text-xs font-normal text-muted-foreground">Repository URL</Label>
               <Input
+                id="pub-repo-url"
                 value={repoUrl}
                 onChange={(e) => setRepoUrl(e.target.value)}
                 placeholder="https://github.com/you/repo"
@@ -264,8 +266,9 @@ export function PublishPanel({
             </div>
 
             <div className="space-y-1.5">
-              <p className="text-xs text-muted-foreground">Contact / Support URL <span className="text-muted-foreground/60">(optional)</span></p>
+              <Label htmlFor="pub-contact-url" className="text-xs font-normal text-muted-foreground">Contact / Support URL <span className="text-muted-foreground/60">(optional)</span></Label>
               <Input
+                id="pub-contact-url"
                 value={contactUrl}
                 onChange={(e) => setContactUrl(e.target.value)}
                 placeholder="https://your-contact-page.com"

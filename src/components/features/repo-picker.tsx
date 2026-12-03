@@ -90,19 +90,21 @@ export function RepoPicker({ provider, onSelect, onBack }: RepoPickerProps): Rea
       </div>
 
       {/* Search */}
-      <div className="flex items-center gap-2 rounded-lg border bg-muted/30 px-3 py-1.5">
+      <div className="flex items-center gap-2 rounded-lg border bg-muted/30 px-3 py-1.5 focus-within:ring-2 focus-within:ring-ring">
         <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
         <Input
           ref={searchRef}
           value={query}
           onChange={(e) => handleQueryChange(e.target.value)}
           placeholder={`Search ${label} repositories…`}
+          aria-label={`Search ${label} repositories`}
           className="h-7 border-0 bg-transparent px-0 focus-visible:ring-0 focus-visible:ring-offset-0"
         />
         <button
           type="button"
           onClick={() => void fetchRepos(query, true)}
           title="Refresh"
+          aria-label="Refresh"
           className="shrink-0 text-muted-foreground transition-colors hover:text-foreground"
         >
           <RefreshCw className="h-3.5 w-3.5" />

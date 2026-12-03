@@ -92,17 +92,17 @@ export default function SettingsPage(): React.ReactElement {
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="space-y-1.5">
-            <Label className="text-xs text-muted-foreground">Email</Label>
+            <Label htmlFor="account-email" className="text-xs text-muted-foreground">Email</Label>
             {sessionLoading ? (
               <div className="h-9 rounded-md bg-muted animate-pulse" />
             ) : (
-              <Input value={session?.email ?? ''} disabled className="text-sm" />
+              <Input id="account-email" value={session?.email ?? ''} disabled className="text-sm" />
             )}
           </div>
           {session?.role && (
             <div className="space-y-1.5">
-              <Label className="text-xs text-muted-foreground">Role</Label>
-              <Input value={session.role === 'CONTRIBUTOR' ? 'Contributor' : 'User'} disabled className="text-sm" />
+              <Label htmlFor="account-role" className="text-xs text-muted-foreground">Role</Label>
+              <Input id="account-role" value={session.role === 'CONTRIBUTOR' ? 'Contributor' : 'User'} disabled className="text-sm" />
             </div>
           )}
         </CardContent>

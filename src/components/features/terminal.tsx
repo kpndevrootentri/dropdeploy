@@ -364,6 +364,7 @@ export function ProjectTerminal({ projectId, containerName }: ProjectTerminalPro
                     onClick={clearHistory}
                     className="text-zinc-500 hover:text-zinc-300 transition-colors p-1 rounded hover:bg-zinc-700/50"
                     title="Clear terminal"
+                    aria-label="Clear terminal"
                 >
                     <Trash2 className="h-3.5 w-3.5" />
                 </button>
@@ -418,7 +419,7 @@ export function ProjectTerminal({ projectId, containerName }: ProjectTerminalPro
                 {/* Input */}
                 <form
                     onSubmit={handleSubmit}
-                    className="flex items-center gap-0 px-4 py-2.5 border-t border-zinc-700/60 bg-[#1a1b26]"
+                    className="flex items-center gap-0 px-4 py-2.5 border-t border-zinc-700/60 bg-[#1a1b26] focus-within:ring-2 focus-within:ring-inset focus-within:ring-cyan-400/70"
                 >
                     <span className={cn('select-none font-bold font-mono text-sm shrink-0', promptArrowColor)}>➜</span>
                     <span className="text-cyan-400 font-mono text-sm ml-2 shrink-0">~</span>
@@ -433,7 +434,10 @@ export function ProjectTerminal({ projectId, containerName }: ProjectTerminalPro
                         onKeyDown={handleKeyDown}
                         disabled={isExecuting}
                         placeholder="type command or / for shortcuts…"
+                        aria-label="Terminal command"
                         autoComplete="off"
+                        autoCapitalize="none"
+                        autoCorrect="off"
                         spellCheck={false}
                         className={cn(
                             'flex-1 bg-transparent outline-hidden text-sm font-mono ml-2',

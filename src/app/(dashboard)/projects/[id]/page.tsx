@@ -10,6 +10,7 @@ import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { Switch } from '@/components/ui/switch';
 import { FrameworkLogo, FRAMEWORK_CONFIG, getProjectUrl } from '@/components/ui/framework-logo';
 import { useFetchMutation } from '@/hooks/use-fetch-mutation';
 import { toast } from 'sonner';
@@ -1347,44 +1348,32 @@ function SettingsPanel({
               type === 'NEXTJS' ? (
                 <div className="flex items-center justify-between rounded-lg border p-4">
                   <div className="space-y-0.5">
-                    <p className="text-sm font-medium">Static export</p>
-                    <p className="text-xs text-muted-foreground">
+                    <p id="settings-static-export-title" className="text-sm font-medium">Static export</p>
+                    <p id="settings-static-export-desc" className="text-xs text-muted-foreground">
                       Builds as static HTML/CSS/JS — no server, no RAM, instant load. Disable only if you need API routes or server-side rendering.
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={useStaticHosting}
-                    onClick={() => setUseStaticHosting(!useStaticHosting)}
-                    className={cn(
-                      'relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors',
-                      useStaticHosting ? 'bg-primary' : 'bg-input'
-                    )}
-                  >
-                    <span className={cn(
-                      'pointer-events-none block h-5 w-5 rounded-full bg-background shadow-lg ring-0 transition-transform',
-                      useStaticHosting ? 'translate-x-5' : 'translate-x-0'
-                    )} />
-                  </button>
+                  <Switch
+                    checked={useStaticHosting}
+                    onCheckedChange={setUseStaticHosting}
+                    aria-labelledby="settings-static-export-title"
+                    aria-describedby="settings-static-export-desc"
+                  />
                 </div>
               ) : isLockedStatic && (
                 <div className="flex items-center justify-between rounded-lg border p-4 opacity-90">
                   <div className="space-y-0.5">
-                    <p className="text-sm font-medium">Static hosting</p>
-                    <p className="text-xs text-muted-foreground">
+                    <p id="settings-static-hosting-title" className="text-sm font-medium">Static hosting</p>
+                    <p id="settings-static-hosting-desc" className="text-xs text-muted-foreground">
                       Optimized for this framework. Always enabled.
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={true}
+                  <Switch
+                    checked
                     disabled
-                    className="relative inline-flex h-6 w-11 shrink-0 cursor-not-allowed rounded-full border-2 border-transparent bg-primary opacity-70 transition-colors"
-                  >
-                    <span className="pointer-events-none block h-5 w-5 translate-x-5 rounded-full bg-background shadow-lg ring-0 transition-transform" />
-                  </button>
+                    aria-labelledby="settings-static-hosting-title"
+                    aria-describedby="settings-static-hosting-desc"
+                  />
                 </div>
               )
             )}
@@ -1435,32 +1424,21 @@ function SettingsPanel({
               <div className="flex items-center gap-2">
                 <Zap className="h-4 w-4 text-muted-foreground" />
                 <div>
-                  <p className="text-sm font-medium">Deploy on push</p>
-                  <p className="text-xs text-muted-foreground">
+                  <p id="auto-deploy-title" className="text-sm font-medium">Deploy on push</p>
+                  <p id="auto-deploy-desc" className="text-xs text-muted-foreground">
                     {autoDeploy
                       ? `Pushes to ${project.branch} will deploy automatically`
                       : 'Deployments are triggered manually'}
                   </p>
                 </div>
               </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={autoDeploy}
+              <Switch
+                checked={autoDeploy}
                 disabled={autoDeploySaving}
-                onClick={() => { void handleAutoDeployToggle(!autoDeploy); }}
-                className={cn(
-                  'relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50',
-                  autoDeploy ? 'bg-primary' : 'bg-input'
-                )}
-              >
-                <span
-                  className={cn(
-                    'pointer-events-none block h-5 w-5 rounded-full bg-background shadow-lg ring-0 transition-transform',
-                    autoDeploy ? 'translate-x-5' : 'translate-x-0'
-                  )}
-                />
-              </button>
+                onCheckedChange={(on) => { void handleAutoDeployToggle(on); }}
+                aria-labelledby="auto-deploy-title"
+                aria-describedby="auto-deploy-desc"
+              />
             </div>
             {project.source === 'GITLAB' && autoDeploy && (gitlabWebhook ? (
               <div role="status" className="mt-4 space-y-3 rounded-lg border border-green-500/30 bg-green-500/10 p-3 text-sm">
@@ -1519,31 +1497,23 @@ function SettingsPanel({
             <div className="flex items-center gap-2">
               <Lock className="h-4 w-4 text-muted-foreground" />
               <div>
-                <p className="text-sm font-medium">Private URL</p>
-                <p className="text-xs text-muted-foreground">
+                <p id="private-url-title" className="text-sm font-medium">Private URL</p>
+                <p id="private-url-desc" className="text-xs text-muted-foreground">
                   {isPrivate ? 'Only the owner and granted users can access this URL' : 'Anyone with the link can access this URL'}
                 </p>
               </div>
             </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={isPrivate}
+            <Switch
+              checked={isPrivate}
               disabled={privacySaving}
-              onClick={() => { void handlePrivacyToggle(!isPrivate); }}
-              className={cn(
-                'relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50',
-                isPrivate ? 'bg-primary' : 'bg-input'
-              )}
-            >
-              <span
-                className={cn(
-                  'pointer-events-none block h-5 w-5 rounded-full bg-background shadow-lg ring-0 transition-transform',
-                  isPrivate ? 'translate-x-5' : 'translate-x-0'
-                )}
-              />
-            </button>
+              onCheckedChange={(on) => { void handlePrivacyToggle(on); }}
+              aria-labelledby="private-url-title"
+              aria-describedby="private-url-desc"
+            />
           </div>
+          <p className="text-xs text-muted-foreground mt-3">
+            Batch mentors and admins can also open it, and every viewer must sign in to Entrify first.
+          </p>
           {privacyError && (
             <p className="text-sm text-destructive mt-3" role="alert">{privacyError}</p>
           )}
@@ -1692,6 +1662,7 @@ function AdvancedPanel({ project }: { project: ProjectDetail }): React.ReactElem
                       className="h-6 w-6"
                       onClick={() => handleCopyCommand(containerName)}
                       title="Copy container name"
+                      aria-label="Copy container name"
                     >
                       {copiedCommand === containerName ? (
                         <Check className="h-3.5 w-3.5 text-green-600" />
@@ -1716,6 +1687,7 @@ function AdvancedPanel({ project }: { project: ProjectDetail }): React.ReactElem
                       className="h-6 w-6"
                       onClick={() => handleCopyCommand(imageName)}
                       title="Copy image name"
+                      aria-label="Copy image name"
                     >
                       {copiedCommand === imageName ? (
                         <Check className="h-3.5 w-3.5 text-green-600" />
@@ -1782,6 +1754,7 @@ function AdvancedPanel({ project }: { project: ProjectDetail }): React.ReactElem
                           className="h-8 w-8 shrink-0"
                           onClick={() => handleCopyCommand(cmd.command)}
                           title="Copy command"
+                          aria-label="Copy command"
                         >
                           {copiedCommand === cmd.command ? (
                             <Check className="h-3.5 w-3.5 text-green-600" />
@@ -2080,6 +2053,7 @@ function OverviewPanel({
                 className="h-7 w-7"
                 onClick={() => handleCopyUrl(deployUrl)}
                 title="Copy URL"
+                aria-label="Copy URL"
               >
                 {copiedUrl ? (
                   <Check className="h-3.5 w-3.5 text-green-600" />
@@ -2088,7 +2062,7 @@ function OverviewPanel({
                 )}
               </Button>
               <Button variant="ghost" size="icon" className="h-7 w-7" asChild>
-                <a href={deployUrl} target="_blank" rel="noopener noreferrer" title="Open site">
+                <a href={deployUrl} target="_blank" rel="noopener noreferrer" title="Open site" aria-label="Open site">
                   <ExternalLink className="h-3.5 w-3.5" />
                 </a>
               </Button>
@@ -2114,6 +2088,7 @@ function OverviewPanel({
                   className="h-6 w-6"
                   onClick={() => handleCopyUrl(localUrl)}
                   title="Copy local URL"
+                  aria-label="Copy local URL"
                 >
                   {copiedUrl ? (
                     <Check className="h-3 w-3 text-green-600" />
@@ -2122,7 +2097,7 @@ function OverviewPanel({
                   )}
                 </Button>
                 <Button variant="ghost" size="icon" className="h-6 w-6" asChild>
-                  <a href={localUrl} target="_blank" rel="noopener noreferrer" title="Open via local network">
+                  <a href={localUrl} target="_blank" rel="noopener noreferrer" title="Open via local network" aria-label="Open via local network">
                     <ExternalLink className="h-3 w-3" />
                   </a>
                 </Button>
@@ -2355,7 +2330,7 @@ export default function ProjectDetailPage(): React.ReactElement {
       <div className="flex items-start justify-between gap-4">
         <div className="flex items-start gap-3 min-w-0">
           <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0 mt-1" asChild>
-            <Link href="/dashboard">
+            <Link href="/dashboard" aria-label="Back to dashboard">
               <ArrowLeft className="h-4 w-4" />
             </Link>
           </Button>

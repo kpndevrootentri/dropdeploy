@@ -101,6 +101,7 @@ export function DashboardNav(): React.ReactElement {
         <DropdownMenuTrigger asChild>
           <button
             data-tour="user_menu"
+            aria-label={`Account menu for ${session.email}`}
             className="flex items-center gap-1.5 rounded-md px-2 py-1 text-sm transition-colors hover:bg-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           >
             <UserAvatar email={session.email} />

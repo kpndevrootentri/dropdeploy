@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { Switch } from '@/components/ui/switch';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { FRAMEWORK_CONFIG } from '@/components/ui/framework-logo';
 import { RepoPicker } from '@/components/features/repo-picker';
@@ -314,6 +315,7 @@ export function CreateProjectForm({ onSuccess, className, embedded = false, guid
               onChange={(e) => setRepoUrl(e.target.value)}
               onBlur={() => { void handleUrlBlur(); }}
               placeholder="https://github.com/username/repo"
+              aria-label="Repository URL"
               className={cn(
                 'font-mono text-sm',
                 guide === 'url' && GUIDE_RING,
@@ -442,44 +444,32 @@ export function CreateProjectForm({ onSuccess, className, embedded = false, guid
           {type === 'NEXTJS' ? (
             <div className="flex items-center justify-between rounded-lg border p-4">
               <div className="space-y-0.5">
-                <p className="text-sm font-medium">Static export</p>
-                <p className="text-xs text-muted-foreground">
+                <p id="create-static-export-title" className="text-sm font-medium">Static export</p>
+                <p id="create-static-export-desc" className="text-xs text-muted-foreground">
                   Builds as static HTML/CSS/JS — no server, no RAM, instant load. Disable only if you need API routes or server-side rendering.
                 </p>
               </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={useStaticHosting}
-                onClick={() => setUseStaticHosting(!useStaticHosting)}
-                className={cn(
-                  'relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors',
-                  useStaticHosting ? 'bg-primary' : 'bg-input'
-                )}
-              >
-                <span className={cn(
-                  'pointer-events-none block h-5 w-5 rounded-full bg-background shadow-lg ring-0 transition-transform',
-                  useStaticHosting ? 'translate-x-5' : 'translate-x-0'
-                )} />
-              </button>
+              <Switch
+                checked={useStaticHosting}
+                onCheckedChange={setUseStaticHosting}
+                aria-labelledby="create-static-export-title"
+                aria-describedby="create-static-export-desc"
+              />
             </div>
           ) : (
             <div className="flex items-center justify-between rounded-lg border p-4 opacity-90">
               <div className="space-y-0.5">
-                <p className="text-sm font-medium">Static hosting</p>
-                <p className="text-xs text-muted-foreground">
+                <p id="create-static-hosting-title" className="text-sm font-medium">Static hosting</p>
+                <p id="create-static-hosting-desc" className="text-xs text-muted-foreground">
                   Optimized for this framework. Always enabled.
                 </p>
               </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={true}
+              <Switch
+                checked
                 disabled
-                className="relative inline-flex h-6 w-11 shrink-0 cursor-not-allowed rounded-full border-2 border-transparent bg-primary opacity-70 transition-colors"
-              >
-                <span className="pointer-events-none block h-5 w-5 translate-x-5 rounded-full bg-background shadow-lg ring-0 transition-transform" />
-              </button>
+                aria-labelledby="create-static-hosting-title"
+                aria-describedby="create-static-hosting-desc"
+              />
             </div>
           )}
         </section>

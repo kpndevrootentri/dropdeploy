@@ -102,6 +102,7 @@ export default async function ExplorePage({ searchParams }: PageProps) {
               name="q"
               defaultValue={q ?? ''}
               placeholder="Search tools…"
+              aria-label="Search tools"
               className="w-full rounded-md border bg-background pl-9 pr-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
             />
             {cohortId && <input type="hidden" name="cohortId" value={cohortId} />}
