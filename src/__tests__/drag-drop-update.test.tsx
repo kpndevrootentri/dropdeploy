@@ -66,3 +66,18 @@ describe('DragDropZone: new version of an existing site', () => {
     expect(opened).toEqual(['/api/projects/p2/upload']);
   });
 });
+
+describe('DragDropZone: site name', () => {
+  it('asks for at least 3 characters before Publish, as the server does', () => {
+    const { container } = render(<DragDropZone uploadProjects={[]} />);
+    pick(container, 'a.html');
+
+    expect(screen.getByRole('alert').textContent).toBe('Name must be at least 3 characters');
+    expect((screen.getByRole('button', { name: 'Publish' }) as HTMLButtonElement).disabled).toBe(true);
+
+    fireEvent.change(screen.getByLabelText('What do you want to call your site?'), { target: { value: 'abc' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
+    expect(opened).toEqual(['/api/projects/upload']);
+  });
+});

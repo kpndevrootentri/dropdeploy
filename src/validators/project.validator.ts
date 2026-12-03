@@ -2,22 +2,27 @@ import { z } from 'zod';
 import { parseSafeRepoUrl, hostMatchesSource } from '@/lib/git-url';
 import { PROJECT_TYPES } from '@/types/project.types';
 
+const projectNameSchema = z
+  .string()
+  .min(3, 'Name must be at least 3 characters')
+  .max(50, 'Name must be at most 50 characters');
+
 export const uploadProjectSchema = z.object({
-  name: z.string().min(3).max(50).regex(/^[a-zA-Z0-9 _-]+$/, 'Only letters, numbers, spaces, hyphens, and underscores are allowed'),
+  name: projectNameSchema.regex(/^[a-zA-Z0-9 _-]+$/, 'Only letters, numbers, spaces, hyphens, and underscores are allowed'),
 });
 
 // A git ref name we are willing to pass to `git clone -b` / `git checkout`.
 // Disallows a leading "-" (option injection), whitespace, and ".." sequences.
 const branchSchema = z
   .string()
-  .min(1)
-  .max(100)
+  .min(1, 'Enter a branch name')
+  .max(100, 'Branch name must be at most 100 characters')
   .regex(/^(?!-)(?!.*\.\.)[^\s~^:?*\\[]+$/, 'Invalid branch name');
 
 export const createProjectSchema = z
   .object({
-    name: z.string().min(3).max(50),
-    description: z.string().max(500).optional(),
+    name: projectNameSchema,
+    description: z.string().max(500, 'Description must be at most 500 characters').optional(),
     source: z.enum(['GITHUB', 'GITLAB']),
     githubUrl: z.string(),
     type: z.enum(PROJECT_TYPES).optional(),
@@ -46,8 +51,8 @@ export const createProjectSchema = z
   });
 
 export const updateProjectSchema = z.object({
-  name: z.string().min(3).max(50).optional(),
-  description: z.string().max(500).optional().nullable(),
+  name: projectNameSchema.optional(),
+  description: z.string().max(500, 'Description must be at most 500 characters').optional().nullable(),
   type: z.enum(['STATIC', 'NODEJS', 'NEXTJS', 'DJANGO', 'REACT', 'FASTAPI', 'FLASK', 'VUE', 'SVELTE', 'GO', 'RUST', 'JAVA', 'WORDPRESS']).optional(),
   branch: branchSchema.optional(),
   isPrivate: z.boolean().optional(),

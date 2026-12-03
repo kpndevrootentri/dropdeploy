@@ -37,6 +37,8 @@ test('apiErrorMessage reads the API error shape, then the older ones', () => {
   assert.equal(apiErrorMessage({ error: {} }, 'fb'), 'fb');
   const invalid = { success: false, error: { code: 'VALIDATION_ERROR', message: 'Validation failed', details: [{ message: 'Name is too short', path: ['name'] }] } };
   assert.equal(apiErrorMessage(invalid, 'fb'), 'Validation failed: Name is too short');
+  const said = { success: false, error: { code: 'VALIDATION_ERROR', message: 'Name is too short', details: [{ message: 'Name is too short', path: ['name'] }] } };
+  assert.equal(apiErrorMessage(said, 'fb'), 'Name is too short');
 });
 
 test('buildDeployUrl uses the subdomain in production and the proxy route locally', () => {
