@@ -265,7 +265,7 @@ export class DockerService {
     // The same redaction as the failure reason, so a value hidden there is hidden here too.
     const scrub = (text: string): string => redact(text, secretValues);
 
-    // Collect build output for diagnostics
+    // The last 20 lines of build output, for the failure message
     const buildLog: string[] = [];
     await new Promise<void>((resolve, reject) => {
       this.docker.modem.followProgress(
@@ -297,7 +297,7 @@ export class DockerService {
             const now = new Date();
             const ts = `[${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}:${now.getSeconds().toString().padStart(2, '0')}.${now.getMilliseconds().toString().padStart(3, '0')}]`;
             const formatted = `${ts} ${scrub(output)}`;
-            buildLog.push(formatted);
+            if (buildLog.push(formatted) > 20) buildLog.shift();
             onLog?.(formatted);
           }
         }

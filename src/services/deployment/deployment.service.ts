@@ -18,6 +18,7 @@ import { getConfig } from '@/lib/config';
 import { createLogger } from '@/lib/logger';
 import { scanPackages } from './package-scanner';
 import { failureReason, redact } from './failure-reason';
+import { capBuildLog, MAX_BUILD_LOG_CHARS } from './build-log';
 import { assertNotStoppedDuringDeploy, assertOwnerMayDeploy } from './deploy-guard';
 import { detectFromFiles } from '@/lib/type-detector';
 import { NotFoundError, ConflictError, ValidationError } from '@/lib/errors';
@@ -32,6 +33,9 @@ const STATIC_CAPABLE_TYPES = new Set(['STATIC', 'REACT', 'VUE', 'SVELTE', 'NEXTJ
 
 /** Successful deployments per project whose images are kept for rollback. */
 const RETAINED_IMAGES = 3;
+
+/** How often a running build's log is written for readers who open it mid-build. */
+const LOG_FLUSH_INTERVAL_MS = 2_000;
 
 export class DeploymentService {
   constructor (
@@ -357,25 +361,35 @@ export class DeploymentService {
     }
 
     const redisChannel = `build:${deploymentId}`;
-    const logLines: string[] = [];
+    let buildLog = '';
+    let logChanged = false;
+    let flushTimer: ReturnType<typeof setTimeout> | undefined;
+    let flushing: Promise<void> = Promise.resolve();
 
-    const flushLog = async (): Promise<void> => {
-      try {
-        await this.deploymentRepo.update(deploymentId, { buildLog: logLines.join('') });
-      } catch {
-        // Non-fatal: log flush failure shouldn't abort the build
-      }
+    // The next write is scheduled only after the last one ends, so writes never overlap.
+    const flushLater = (): void => {
+      flushTimer = setTimeout(() => {
+        if (!logChanged) return flushLater();
+        logChanged = false;
+        flushing = this.deploymentRepo.saveBuildLog(deploymentId, buildLog)
+          .catch(() => {}) // Non-fatal: log flush failure shouldn't abort the build
+          .then(() => { if (flushTimer) flushLater(); });
+      }, LOG_FLUSH_INTERVAL_MS);
+    };
+    /** Ends the periodic writes once the one in flight lands, so none can overwrite the final log. */
+    const stopFlushing = async (): Promise<void> => {
+      clearTimeout(flushTimer);
+      flushTimer = undefined;
+      await flushing;
     };
 
-    let lineCount = 0;
     const onLog = (line: string): void => {
-      logLines.push(line);
-      lineCount++;
+      buildLog += line;
+      // Cut well under the cap, so a noisy build is not copied again on every line.
+      if (buildLog.length > MAX_BUILD_LOG_CHARS) buildLog = capBuildLog(buildLog, MAX_BUILD_LOG_CHARS * 0.75);
+      logChanged = true;
       // Publish to Redis fire-and-forget (subscriber connections in SSE route)
       getRedisConnection().publish(redisChannel, line).catch(() => {});
-      if (lineCount % 30 === 0) {
-        void flushLog();
-      }
     };
 
     const addMarker = (text: string): void => {
@@ -388,6 +402,7 @@ export class DeploymentService {
     // Redacted from the failure reason and from the app's startup output in the log.
     let envValues: string[] = [];
 
+    flushLater();
     try {
       // Fails a deploy queued before a stop or suspension without cloning or building anything.
       await assertNotStoppedDuringDeploy(this.projectRepo, project.id, deployment.createdAt);
@@ -563,11 +578,12 @@ export class DeploymentService {
         addMarker('Extracting static files...');
         await this.publishStaticFiles(imageName, project.slug, deploymentId);
 
+        await stopFlushing();
         await this.goLive(project, {
           deploymentId,
           projectId: project.id,
           subdomain: project.slug,
-          data: { buildLog: logLines.join(''), containerPort: null, servingMethod: 'STATIC_FILES', completedAt: new Date() },
+          data: { buildLog, containerPort: null, servingMethod: 'STATIC_FILES', completedAt: new Date() },
           deploymentCreatedAt: deployment.createdAt,
         });
         // A project that switched from a container to static hosting.
@@ -614,6 +630,7 @@ export class DeploymentService {
           throw err;
         }
         addMarker('App is listening — switching traffic...');
+        await stopFlushing();
 
         // Traffic moves here, atomically: the proxy reads the live port from
         // this row on every request.
@@ -621,7 +638,7 @@ export class DeploymentService {
           deploymentId,
           projectId: project.id,
           subdomain: project.slug,
-          data: { buildLog: logLines.join(''), containerPort, servingMethod: 'CONTAINER', completedAt: new Date() },
+          data: { buildLog, containerPort, servingMethod: 'CONTAINER', completedAt: new Date() },
           deploymentCreatedAt: deployment.createdAt,
         });
         await this.docker.promoteContainer(project.slug, candidate);
@@ -636,12 +653,13 @@ export class DeploymentService {
         return { slug: project.slug, servingMethod: 'CONTAINER', containerPort, commitHash, projectType: project.type };
       }
     } catch (err) {
+      await stopFlushing();
       // buildStep is kept: it records where the build stopped (admin analytics groups failures by it).
       const markedFailed = await this.deploymentRepo.markFailed(deploymentId, {
         failureReason: signal?.aborted
           ? `Stopped after ${Math.round(getConfig().BULLMQ_JOB_TIMEOUT_MS / 60_000)} minutes, the longest a build may run.`
           : failureReason(err instanceof Error ? err.message : String(err), envValues),
-        buildLog: logLines.join(''),
+        buildLog,
         completedAt: new Date(),
         ...(createdTag ? { imageTag: null } : {}),
       });
@@ -654,6 +672,8 @@ export class DeploymentService {
       getRedisConnection().publish(redisChannel, '__DONE__').catch(() => {});
       void this.notifications.deploymentFinished(deploymentId);
       throw err;
+    } finally {
+      void stopFlushing();
     }
   }
   /**

@@ -33,6 +33,8 @@ export interface IDeploymentRepository {
   countByProjectId(projectId: string): Promise<number>;
   create(data: { projectId: string; status?: string; rollbackOfId?: string; commitHash?: string | null }): Promise<Deployment>;
   update(id: string, data: Partial<Pick<Deployment, 'status' | 'containerPort' | 'subdomain' | 'buildStep' | 'failureReason' | 'buildLog' | 'commitHash' | 'servingMethod' | 'startedAt' | 'completedAt' | 'imageTag'>>): Promise<Deployment>;
+  /** A running build's log so far, written only while it is BUILDING and without reading the row back. */
+  saveBuildLog(id: string, buildLog: string): Promise<void>;
   /**
    * Starts a build attempt: moves a QUEUED deployment, or a FAILED one whose project has no newer
    * deployment (restart recovery ends a build before its stalled job comes back, and also queues the
@@ -196,6 +198,10 @@ export class DeploymentRepository implements IDeploymentRepository {
       where: { id },
       data: data as Prisma.DeploymentUpdateInput,
     });
+  }
+
+  async saveBuildLog(id: string, buildLog: string): Promise<void> {
+    await prisma.deployment.updateMany({ where: { id, status: 'BUILDING' }, data: { buildLog } });
   }
 
   async claimForBuild(id: string, createdAt: Date): Promise<boolean> {
