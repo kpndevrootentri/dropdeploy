@@ -18,7 +18,7 @@ const query = <T,>(value: T) => tracked<unknown[], T>(() => value);
 const mockPrisma = {
   user: { count: query(5), findMany: query([]) },
   project: { count: query(3), groupBy: query([]), findMany: query([]) },
-  deployment: { count: query(0), findMany: query([]), groupBy: query([]) },
+  deployment: { count: query(0), findMany: query<unknown[]>([]), groupBy: query([]) },
   proxyHit: {
     count: query(4),
     groupBy: tracked((args: { by: string[] }): unknown[] =>
@@ -29,11 +29,14 @@ const mockPrisma = {
   },
   projectShowcase: { aggregate: query({ _count: { _all: 0 }, _sum: { viewCount: null } }), count: query(0), findMany: query([]) },
   platformEvent: { groupBy: query([{ event: 'signup', _count: { id: 2 } }]), count: query(1) },
-  $queryRaw: tracked<[TemplateStringsArray, ...unknown[]], unknown[]>((strings) =>
-    strings.join('').includes('proxy_hits')
-      ? [{ date: '2026-11-27', count: 3 }, { date: '2026-12-03', count: 5 }, { date: '2026-11-26', count: 99 }]
-      : [{ p50: null, p95: null, count: 0 }],
-  ),
+  $queryRaw: tracked<[TemplateStringsArray, ...unknown[]], unknown[]>((strings) => {
+    const sql = strings.join('');
+    if (sql.includes('proxy_hits')) {
+      return [{ date: '2026-11-27', count: 3 }, { date: '2026-12-03', count: 5 }, { date: '2026-11-26', count: 99 }];
+    }
+    if (sql.includes('p.type')) return [{ type: 'NEXTJS', succeeded: 1, failed: 3 }];
+    return [{ p50: null, p95: null, count: 0 }];
+  }),
 };
 jest.mock('@/lib/prisma', () => ({ prisma: mockPrisma }));
 // Platform settings live in the DB too; mocked so the route never reaches it if it reads them.
@@ -105,6 +108,23 @@ it('bounds every proxy-hit and platform-event query to the range', async () => {
 
   const hitsQuery = mockPrisma.$queryRaw.mock.calls.find(([strings]) => strings.join('').includes('proxy_hits'))!;
   expect(hitsQuery.slice(1)).toEqual(['2026-11-04', expect.objectContaining({ values: [] })]);
+});
+
+it('lists the range\'s latest failures with their reason and each framework\'s finished builds', async () => {
+  const failure = {
+    id: 'd1', createdAt: '2026-12-02T09:00:00.000Z', buildStep: 'BUILD', failureReason: 'npm ci exited 1',
+    project: { id: 'p1', name: 'Shop', user: { email: 'a@b.test' } },
+  };
+  mockPrisma.deployment.findMany.mockImplementationOnce(async () => []).mockImplementationOnce(async () => [failure]);
+  const { data } = await (await get('?days=14')).json();
+
+  expect(data.deployments.recentFailures).toEqual([failure]);
+  const failuresCall = mockPrisma.deployment.findMany.mock.calls[1][0] as { where: unknown; take: number };
+  expect(failuresCall).toMatchObject({
+    where: { status: 'FAILED', createdAt: { gte: new Date(NOW.getTime() - 14 * 24 * 60 * 60 * 1000) } },
+    take: 10,
+  });
+  expect(data.deployments.outcomesByType).toEqual([{ type: 'NEXTJS', succeeded: 1, failed: 3 }]);
 });
 
 it('keeps user, project, deploy and showcase totals all-time', async () => {
