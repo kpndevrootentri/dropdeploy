@@ -48,7 +48,9 @@ jest.mock('@/lib/prisma', () => {
   return { prisma };
 });
 
+import { NextRequest } from 'next/server';
 import { inviteService, INVALID_INVITE_MESSAGE } from '@/services/invite/invite.service';
+import { POST as acceptInvite } from '@/app/api/auth/invite/accept/route';
 import { adminService } from '@/services/admin/admin.service';
 import { AuthService } from '@/services/auth/auth.service';
 import { userRepository } from '@/repositories/user.repository';
@@ -86,5 +88,19 @@ describe('invite links are revoked by any password change', () => {
     await inviteService.accept(link, 'chosen-password');
     expect(mockDb.users[0].mustResetPassword).toBe(false);
     expect(mockDb.invites).toEqual([expect.objectContaining({ userId: 'u1', usedAt: expect.any(Date) })]);
+  });
+
+  it('reports a used link as dead on open and on submit, with the code the page looks for', async () => {
+    const link = await inviteService.issue('u1');
+    expect(await inviteService.isLive(link)).toBe(true);
+    await inviteService.accept(link, 'chosen-password');
+    expect(await inviteService.isLive(link)).toBe(false);
+
+    const res = await acceptInvite(new NextRequest('http://localhost/api/auth/invite/accept', {
+      method: 'POST',
+      body: JSON.stringify({ token: link, password: 'another-password' }),
+    }));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toEqual({ code: 'INVALID_LINK', message: INVALID_INVITE_MESSAGE });
   });
 });

@@ -6,8 +6,18 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { InvalidLinkError } from '@/lib/errors';
 
-export function InviteForm({ token }: { token: string }): React.ReactElement {
+export function InviteForm({
+  token,
+  live,
+  canRequest,
+}: {
+  token: string;
+  live: boolean;
+  canRequest: boolean;
+}): React.ReactElement {
+  const [invalid, setInvalid] = useState(!live);
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -29,6 +39,10 @@ export function InviteForm({ token }: { token: string }): React.ReactElement {
         body: JSON.stringify({ token, password }),
       });
       const body = await res.json().catch(() => ({}));
+      if (body?.error?.code === InvalidLinkError.CODE) {
+        setInvalid(true);
+        return;
+      }
       if (!res.ok) {
         setError(body?.error?.message ?? 'Could not set your password');
         return;
@@ -40,6 +54,35 @@ export function InviteForm({ token }: { token: string }): React.ReactElement {
       setLoading(false);
     }
   };
+
+  if (invalid) {
+    return (
+      <main className="min-h-screen flex flex-col items-center justify-center p-8">
+        <Card className="w-full max-w-sm">
+          <CardHeader>
+            <CardTitle className="text-center">Can&apos;t use this link</CardTitle>
+            <CardDescription className="text-center" role="alert">
+              This link is invalid, has expired or was already used.{' '}
+              {canRequest ? 'Request a new one' : 'Ask whoever sent it to you for a new one'}, or sign in if you
+              already set your password.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {canRequest && (
+              <Button asChild className="w-full">
+                <Link href="/forgot-password">Request a new link</Link>
+              </Button>
+            )}
+            <p className="text-center text-sm text-muted-foreground">
+              <Link href="/login" className="underline underline-offset-4 hover:text-foreground">
+                Back to sign in
+              </Link>
+            </p>
+          </CardContent>
+        </Card>
+      </main>
+    );
+  }
 
   return (
     <main className="min-h-screen flex flex-col items-center justify-center p-8">
