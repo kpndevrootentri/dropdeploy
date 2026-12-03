@@ -12,7 +12,7 @@ import * as tarStream from 'tar-stream';
 import type { Project } from '@prisma/client';
 import { getConfig } from '@/lib/config';
 import { createLogger } from '@/lib/logger';
-import { assertNotPlatformResource } from '@/lib/docker-ops';
+import { assertNotPlatformResource, candidatePrefixFor } from '@/lib/docker-ops';
 import { demuxLogs } from '@/lib/container-logs';
 import { buildkitTraceText } from '@/lib/buildkit-trace';
 import { diskUsageFromDf, siteDiskUsageFromDf, SITE_FOLDER, type DiskUsage, type RawDiskUsage, type SiteDiskUsage } from '@/lib/disk-usage';
@@ -83,7 +83,7 @@ export const liveContainerName = (slug: string): string => `dropdeploy-${slug}`;
 
 /** A deployment's container while it starts up next to the live one. */
 export const candidateContainerName = (slug: string, deploymentId: string): string =>
-  `dropdeploy-${slug}-next-${deploymentId.slice(-8).toLowerCase()}`;
+  `${candidatePrefixFor(slug)}${deploymentId.slice(-8).toLowerCase()}`;
 
 /**
  * Whether the app on 127.0.0.1:port answers HTTP — any status counts, a 500
@@ -777,18 +777,33 @@ export class DockerService {
    * Non-forced: an image a container still runs is kept.
    */
   async removeSupersededImages(slug: string): Promise<void> {
+    await this.removeImagesLabelled(slug, { danglingOnly: true });
+  }
+
+  /**
+   * Removes every image built for the project, the rollback images still
+   * tagged `dropdeploy/<slug>:d-<id>` included. For a project delete, after
+   * its container is gone.
+   */
+  async removeProjectImages(slug: string): Promise<void> {
+    await this.removeImagesLabelled(slug, { danglingOnly: false });
+  }
+
+  /** Images carrying the project's slug label; any other project's never match. */
+  private async removeImagesLabelled(slug: string, { danglingOnly }: { danglingOnly: boolean }): Promise<void> {
     let images: Docker.ImageInfo[];
     try {
       images = await this.docker.listImages({
-        filters: { label: [`${SLUG_LABEL}=${slug}`], dangling: ['true'] },
+        filters: { label: [`${SLUG_LABEL}=${slug}`], ...(danglingOnly && { dangling: ['true'] }) },
       });
     } catch (err) {
-      log.warn('Failed to list superseded images', { slug, error: String(err) });
+      log.warn('Failed to list project images', { slug, danglingOnly, error: String(err) });
       return;
     }
     for (const image of images) {
-      await this.docker.getImage(image.Id).remove().catch((err: unknown) => {
-        log.warn('Failed to remove superseded image', { slug, imageId: image.Id, error: String(err) });
+      // Forced on delete: a tagged image is otherwise refused while a stopped container still references it.
+      await this.docker.getImage(image.Id).remove({ force: !danglingOnly }).catch((err: unknown) => {
+        if (!isMissingOrUnchanged(err)) log.warn('Failed to remove project image', { slug, imageId: image.Id, error: String(err) });
       });
     }
   }

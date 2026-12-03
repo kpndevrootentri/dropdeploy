@@ -13,9 +13,13 @@ jest.mock('bullmq', () => ({
 }));
 const mockBuild = jest.fn();
 const mockEnqueueNext = jest.fn<Promise<void>, [string]>(async () => undefined);
+/** Startup steps in the order they ran. */
+const mockStartup: string[] = [];
 jest.mock('@/services/deployment', () => ({
   deploymentService: {
-    recoverStuckDeployments: async () => undefined,
+    recoverStuckDeployments: async () => { mockStartup.push('recover'); },
+    // Rejects: a Docker error here must not keep the worker from starting.
+    settleLeftoverCandidates: async () => { mockStartup.push('candidates'); throw new Error('docker down'); },
     clearOldBuildLogs: async () => 0,
     buildAndDeploy: (...args: unknown[]) => mockBuild(...args),
     enqueueNextForProject: (projectId: string) => mockEnqueueNext(projectId),
@@ -91,6 +95,12 @@ describe('the deployment worker starts the deploy held behind a build', () => {
     deployments().handlers.failed({ id: 'dep-1', data: { projectId: 'p1' } }, new Error('boom'));
     expect(mockEnqueueNext).not.toHaveBeenCalled();
   });
+});
+
+it('settles leftover candidate containers after stale-build recovery, starting the workers even when that fails', () => {
+  expect(mockStartup).toEqual(['recover', 'candidates']);
+  expect(mockLogError).toHaveBeenCalledWith('Settling leftover candidate containers failed', { error: 'Error: docker down' });
+  expect(deployments()).toBeDefined();
 });
 
 it("logs BullMQ's worker errors with the project's logger", () => {

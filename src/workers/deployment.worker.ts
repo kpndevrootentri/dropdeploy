@@ -110,6 +110,10 @@ function checkDisk(): void {
 
 async function main(): Promise<void> {
   await deploymentService.recoverStuckDeployments();
+  // After recovery, so a build it just failed no longer protects its candidate. A Docker error must not stop the worker.
+  await deploymentService.settleLeftoverCandidates().catch((err) =>
+    log.error('Settling leftover candidate containers failed', { error: String(err) }),
+  );
 
   const redis = getRedisConnection();
 

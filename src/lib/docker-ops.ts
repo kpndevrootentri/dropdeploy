@@ -85,6 +85,9 @@ export interface TerminalResult {
 /** Container and image names are derived from the slug the same way everywhere. */
 export const containerNameFor = (slug: string): string => `dropdeploy-${slug}`;
 
+/** Every `-next-` candidate container name of the project starts with this. */
+export const candidatePrefixFor = (slug: string): string => `${containerNameFor(slug)}-next-`;
+
 const PLATFORM_CONTAINER_NAMES = new Set(PLATFORM_RESOURCE_SLUGS.map(containerNameFor));
 
 /**

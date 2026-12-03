@@ -93,6 +93,11 @@ export interface IDeploymentRepository {
    * Returns the ids of the deployments it failed.
    */
   markBuildingAsFailed(): Promise<string[]>;
+  /**
+   * Deployments still QUEUED or BUILDING, and every live container deployment,
+   * with their project's slug: the ones whose `-next-` candidate container worker start keeps (or promotes).
+   */
+  findUnfinishedOrLive(): Promise<{ id: string; status: Deployment['status']; project: { slug: string } }[]>;
   /** Returns true if the project has at least one DEPLOYED deployment. */
   hasDeployedStatus(projectId: string): Promise<boolean>;
   /** Commit of the newest DEPLOYED deployment created before `before`, or null. */
@@ -294,6 +299,13 @@ export class DeploymentRepository implements IDeploymentRepository {
       },
     });
     return ids;
+  }
+
+  async findUnfinishedOrLive(): Promise<{ id: string; status: Deployment['status']; project: { slug: string } }[]> {
+    return prisma.deployment.findMany({
+      where: { OR: [{ status: { in: ['QUEUED', 'BUILDING'] } }, { status: 'DEPLOYED', containerPort: { not: null } }] },
+      select: { id: true, status: true, project: { select: { slug: true } } },
+    });
   }
 
   async hasDeployedStatus(projectId: string): Promise<boolean> {
