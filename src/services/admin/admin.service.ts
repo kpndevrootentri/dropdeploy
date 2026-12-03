@@ -25,6 +25,7 @@ import {
   type PasswordLinkKind,
 } from '@/services/invite';
 import { getConfig } from '@/lib/config';
+import { clearProxyCache } from '@/lib/proxy-cache';
 import type { PageQuery } from '@/lib/pagination';
 import { planRedeployAll, unbuildableReason, type RedeployCandidate, type RedeployFilters } from './redeploy-plan';
 
@@ -292,7 +293,7 @@ export class AdminService {
     write: (tx: Prisma.TransactionClient) => Promise<T>,
   ): Promise<T> {
     const { prisma } = await import('@/lib/prisma');
-    return prisma.$transaction(async (tx) => {
+    const result = await prisma.$transaction(async (tx) => {
       // Released at commit or rollback. The key only has to be unique to this lock.
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(724100)`;
       if (refusal) {
@@ -307,6 +308,9 @@ export class AdminService {
       }
       return write(tx);
     });
+    // Each of these writes can change who may view a private site, or take sites down.
+    clearProxyCache();
+    return result;
   }
 
   /**
@@ -353,6 +357,7 @@ export class AdminService {
     const user = await this.userRepo.findById(userId);
     if (!user) throw new NotFoundError('User');
     await this.userRepo.revokeSessions(userId);
+    clearProxyCache();
     await this.record(actorId, 'USER_SIGNED_OUT', userTarget(user));
   }
 
@@ -450,6 +455,7 @@ export class AdminService {
     if (!newOwner) throw new NotFoundError('User');
     const oldOwner = await this.userRepo.findById(project.userId);
     const updated = await this.projectRepo.transferOwner(projectId, newOwnerId);
+    clearProxyCache();
     await this.record(actorId, 'PROJECT_TRANSFERRED', projectTarget(project), {
       slug: project.slug,
       from: oldOwner?.email ?? project.userId,
@@ -464,6 +470,7 @@ export class AdminService {
     await this.assertNoDeployInFlight([project]);
     await this.docker.removeProjectResources(project.slug);
     await this.projectRepo.delete(projectId);
+    clearProxyCache();
     await this.record(actorId, 'PROJECT_DELETED', projectTarget(project), { slug: project.slug });
   }
 
@@ -512,6 +519,7 @@ export class AdminService {
       await this.docker.stopContainer(name);
     }
     await this.projectRepo.setStoppedAt(projectId, new Date());
+    clearProxyCache();
     await this.record(actorId, 'PROJECT_STOPPED', projectTarget(project), { slug: project.slug });
   }
 
@@ -520,6 +528,7 @@ export class AdminService {
     if (!project) throw new NotFoundError('Project');
     await this.docker.restartContainer(containerNameFor(project.slug));
     await this.projectRepo.setStoppedAt(projectId, null);
+    clearProxyCache();
     await this.record(actorId, 'PROJECT_RESTARTED', projectTarget(project), { slug: project.slug });
   }
 
@@ -569,6 +578,7 @@ export class AdminService {
     // The admin now knows this password, so the user must replace it on next
     // sign-in; setPassword also signs them out everywhere.
     await this.userRepo.setPassword(userId, passwordHash, true);
+    clearProxyCache();
     await this.record(actorId, 'USER_PASSWORD_RESET', userTarget(user));
     return newPassword === undefined ? { generatedPassword: password } : {};
   }

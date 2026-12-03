@@ -6,6 +6,7 @@ import { ValidationError } from '@/lib/errors';
 import { getConfig } from '@/lib/config';
 import { appUrl } from '@/lib/email';
 import { createLogger } from '@/lib/logger';
+import { clearProxyCache } from '@/lib/proxy-cache';
 import { sleep } from '@/lib/utils';
 import { SALT_ROUNDS } from '@/services/auth/auth.service';
 import { emailService, type EmailService } from '@/services/email';
@@ -142,6 +143,7 @@ export class InviteService {
     const userId = await this.invites.consume(tokenHash, new Date());
     if (!userId) throw new ValidationError(INVALID_INVITE_MESSAGE);
     await this.users.setPassword(userId, passwordHash, false);
+    clearProxyCache();
   }
 }
 

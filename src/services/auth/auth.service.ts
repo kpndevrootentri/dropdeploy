@@ -9,6 +9,7 @@ import type { User } from '@prisma/client';
 import { platformSettingsService, type PlatformSettingsService } from '@/services/platform-settings/platform-settings.service';
 import { redisRevokedSessions, type IRevokedSessionStore } from '@/lib/revoked-sessions';
 import { createLogger } from '@/lib/logger';
+import { clearProxyCache } from '@/lib/proxy-cache';
 
 const log = createLogger('auth');
 
@@ -118,6 +119,7 @@ export class AuthService {
     }
     // Revokes every other session; the caller gets a fresh token for this one.
     const updated = await this.userRepo.setPassword(userId, hash);
+    clearProxyCache();
     return this.issueTokens(updated);
   }
 
@@ -223,6 +225,7 @@ export class AuthService {
     if (!payload?.jti || ttl <= 0) return;
     try {
       await this.revokedSessions.add(payload.jti, ttl);
+      clearProxyCache();
     } catch (err) {
       log.error('Could not record a signed-out session; its token works until it expires', { userId: payload.sub, error: String(err) });
     }

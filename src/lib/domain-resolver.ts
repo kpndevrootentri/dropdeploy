@@ -21,7 +21,8 @@ import { PROMOTABLE_STATUSES } from '@/lib/domain-status';
  * L1 TTL is deliberately short. It is an acceptable window because the worst
  * case is a domain serving its old target, or 404ing, for up to a minute after
  * a change — never a privacy or authorisation decision, which the proxy route
- * re-evaluates from the database on every request regardless.
+ * re-evaluates from the database, memoised for at most a couple of seconds
+ * (src/lib/proxy-cache.ts).
  *
  * `prisma` and `ioredis` are imported lazily so that a request which never
  * touches a custom domain never *executes* their module initialisation — the

@@ -476,21 +476,28 @@ export class DockerService {
   }
 
   /**
-   * Retires the project's previous live container and gives the candidate the
-   * canonical name. Call after traffic has been switched to the candidate.
-   * The old container gets a short grace period for requests already in
-   * flight, then a normal `docker stop` (SIGTERM, then SIGKILL after 10s).
+   * Removes the project's live container, if it has one. Call after traffic has
+   * been switched away from it. It gets a short grace period, longer than the
+   * proxy's route cache (PROXY_CACHE_TTL_MS), for requests already in flight,
+   * then a normal `docker stop` (SIGTERM, then SIGKILL after 10s).
    */
-  async promoteContainer(slug: string, candidateName: string, graceMs = 5_000): Promise<void> {
+  async retireLiveContainer(slug: string, graceMs = 5_000): Promise<void> {
     const liveName = liveContainerName(slug);
     assertNotPlatformResource(liveName);
-    const old = this.docker.getContainer(liveName);
-    const exists = await old.inspect().then(() => true, () => false);
+    const exists = await this.docker.getContainer(liveName).inspect().then(() => true, () => false);
     if (exists) {
       await new Promise((r) => setTimeout(r, graceMs));
       await this.stopAndRemoveContainer(liveName);
     }
-    await this.docker.getContainer(candidateName).rename({ name: liveName });
+  }
+
+  /**
+   * Retires the project's previous live container and gives the candidate the
+   * canonical name. Call after traffic has been switched to the candidate.
+   */
+  async promoteContainer(slug: string, candidateName: string, graceMs = 5_000): Promise<void> {
+    await this.retireLiveContainer(slug, graceMs);
+    await this.docker.getContainer(candidateName).rename({ name: liveContainerName(slug) });
   }
 
   /** Last lines of a container's output, for failure messages. */

@@ -1,6 +1,7 @@
 import type { User } from '@prisma/client';
 import { AuthService } from '@/services/auth/auth.service';
 import type { IUserRepository } from '@/repositories/user.repository';
+import { cachedSiteRoute } from '@/lib/proxy-cache';
 
 function makeUser(overrides: Partial<User> = {}): User {
   return {
@@ -65,6 +66,19 @@ describe('AuthService.verifySession', () => {
     // Suspension bumps tokenVersion too; leaving it unchanged proves suspendedAt alone is enforced.
     stored = { ...stored!, suspendedAt: new Date() };
     await expect(auth.verifySession(tokens.accessToken)).rejects.toThrow(/revoked/);
+  });
+
+  it('drops cached private-site decisions on a password change and on a sign-out', async () => {
+    const { tokens } = await auth.login({ email: 'dev@entri.me', password: 'old-password' });
+    const reloads = async (change: () => Promise<unknown>) => {
+      await cachedSiteRoute('shop', async () => null);
+      await change();
+      const load = jest.fn(async () => null);
+      await cachedSiteRoute('shop', load);
+      return load.mock.calls.length;
+    };
+    expect(await reloads(() => auth.revokeSession(tokens.accessToken))).toBe(1);
+    expect(await reloads(() => auth.changePassword('u1', 'old-password', 'new-password-123'))).toBe(1);
   });
 
   it('refuses a password change with the wrong current password', async () => {
