@@ -282,7 +282,8 @@ function DeploymentLogs({ deployment, projectId }: { deployment: Deployment; pro
   const [open, setOpen] = useState(false);
   const [lines, setLines] = useState<string>('');
   const [loading, setLoading] = useState(false);
-  const bottomRef = useRef<HTMLDivElement>(null);
+  const logRef = useRef<HTMLDivElement>(null);
+  const followRef = useRef(true);
   const esRef = useRef<EventSource | null>(null);
 
   const isTerminal = TERMINAL_STATUSES.has(deployment.status);
@@ -345,11 +346,10 @@ function DeploymentLogs({ deployment, projectId }: { deployment: Deployment; pro
     };
   }, [open, deployment.id, deployment.status, isTerminal, projectId]);
 
-  // Auto-scroll to bottom when new lines arrive
+  // Follow new lines only while the reader is at the bottom, scrolling the log box rather than the page
   useEffect(() => {
-    if (open && bottomRef.current) {
-      bottomRef.current.scrollIntoView({ behavior: 'smooth' });
-    }
+    const el = logRef.current;
+    if (open && el && followRef.current) el.scrollTop = el.scrollHeight;
   }, [lines, open]);
 
   // Cleanup on unmount
@@ -366,7 +366,8 @@ function DeploymentLogs({ deployment, projectId }: { deployment: Deployment; pro
     <div>
       <button
         type="button"
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => { followRef.current = true; setOpen((v) => !v); }}
+        aria-expanded={open}
         className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors mt-1.5 px-4 pb-2"
       >
         {open ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
@@ -375,7 +376,18 @@ function DeploymentLogs({ deployment, projectId }: { deployment: Deployment; pro
 
       {open && (
         <div className="mx-4 mb-3 rounded-md bg-zinc-950 border border-zinc-800 overflow-hidden">
-          <div className="max-h-72 overflow-y-auto p-3 font-mono text-xs leading-relaxed text-zinc-300">
+          <div
+            ref={logRef}
+            role="log"
+            aria-live="off"
+            aria-label="Build log"
+            tabIndex={0}
+            onScroll={(e) => {
+              const el = e.currentTarget;
+              followRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+            }}
+            className="max-h-72 overflow-y-auto p-3 font-mono text-xs leading-relaxed text-zinc-300"
+          >
             {loading && lines === '' && (
               <span className="text-zinc-500">Loading logs…</span>
             )}
@@ -385,7 +397,6 @@ function DeploymentLogs({ deployment, projectId }: { deployment: Deployment; pro
               </span>
             )}
             <pre className="whitespace-pre-wrap break-all">{lines}</pre>
-            <div ref={bottomRef} />
           </div>
         </div>
       )}
@@ -1066,15 +1077,15 @@ const TABS: { key: Tab; label: string; icon: React.ReactNode }[] = [
 
 function Sidebar({ active, onSelect }: { active: Tab; onSelect: (t: Tab) => void }): React.ReactElement {
   return (
-    <nav className="flex flex-row flex-wrap gap-1 lg:flex-col lg:flex-nowrap lg:gap-0.5 lg:w-48 lg:shrink-0">
+    <nav aria-label="Project sections" className="flex flex-row flex-nowrap overflow-x-auto gap-1 lg:flex-col lg:overflow-visible lg:gap-0.5 lg:w-48 lg:shrink-0">
       {TABS.map(({ key, label, icon }) => (
         <button
           key={key}
           type="button"
           onClick={() => onSelect(key)}
-          aria-label={label}
+          aria-current={active === key ? 'page' : undefined}
           className={cn(
-            'flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition-colors text-left',
+            'flex shrink-0 items-center gap-2 whitespace-nowrap rounded-md px-3 py-2 text-sm font-medium transition-colors text-left',
             'hover:bg-muted',
             active === key
               ? 'bg-muted text-foreground'
@@ -1082,7 +1093,7 @@ function Sidebar({ active, onSelect }: { active: Tab; onSelect: (t: Tab) => void
           )}
         >
           {icon}
-          <span className="hidden sm:inline">{label}</span>
+          <span>{label}</span>
         </button>
       ))}
     </nav>

@@ -88,3 +88,17 @@ export function DocsSidebar(): React.ReactElement {
     </nav>
   );
 }
+
+export function DocsMobileNav(): React.ReactElement {
+  const pathname = usePathname();
+
+  // Keyed by path so the menu closes after a link is chosen; the docs layout stays mounted across pages.
+  return (
+    <details key={pathname} className="lg:hidden mb-8 rounded-md border">
+      <summary className="cursor-pointer px-3 py-2 text-sm font-medium">Docs menu</summary>
+      <div className="px-1 pb-3 pt-1">
+        <DocsSidebar />
+      </div>
+    </details>
+  );
+}
