@@ -3,6 +3,7 @@ import * as path from 'path';
 import * as zlib from 'zlib';
 import AdmZip from 'adm-zip';
 import { ValidationError } from '@/lib/errors';
+import { UPLOAD_MAX_EXTRACTED_BYTES, UPLOAD_MAX_FILES } from '@/lib/upload-utils';
 
 const ALLOWED_EXTENSIONS = new Set([
   '.html', '.htm', '.css', '.js', '.mjs', '.cjs',
@@ -11,8 +12,7 @@ const ALLOWED_EXTENSIONS = new Set([
   '.eot', '.xml', '.txt', '.map', '.webmanifest',
 ]);
 
-const MAX_FILES = 500;
-const MAX_TOTAL_BYTES = 100 * 1024 * 1024; // 100 MB
+const EXTRACTED_TOO_LARGE = `Extracted content exceeds ${UPLOAD_MAX_EXTRACTED_BYTES / 1024 / 1024} MB limit`;
 
 function sanitizePath(entryName: string): string | null {
   // Normalize separators and strip leading slashes
@@ -59,7 +59,7 @@ function readEntryBounded(entry: AdmZip.IZipEntry, maxBytes: number): Buffer {
     default:
       throw new ValidationError(`Unsupported zip compression method (${entry.entryName})`);
   }
-  throw new ValidationError('Extracted content exceeds 100 MB limit');
+  throw new ValidationError(EXTRACTED_TOO_LARGE);
 }
 
 /**
@@ -102,8 +102,8 @@ export async function extractZipToDir(buffer: Buffer, destDir: string): Promise<
     const fileEntries = entries.filter((e) => !e.isDirectory);
 
     if (fileEntries.length === 0) throw new ValidationError('Zip file contains no files');
-    if (fileEntries.length > MAX_FILES) {
-      throw new ValidationError(`Zip contains too many files (max ${MAX_FILES})`);
+    if (fileEntries.length > UPLOAD_MAX_FILES) {
+      throw new ValidationError(`Zip contains too many files (max ${UPLOAD_MAX_FILES})`);
     }
 
     const stripPrefix = detectSingleTopLevelFolder(entries);
@@ -113,8 +113,8 @@ export async function extractZipToDir(buffer: Buffer, destDir: string): Promise<
     // Cheap early rejection on the sizes the zip *declares*. Not a safety
     // check on its own — see readEntryBounded — just a fast path for honest zips.
     const declaredBytes = fileEntries.reduce((sum, e) => sum + e.header.size, 0);
-    if (declaredBytes > MAX_TOTAL_BYTES) {
-      throw new ValidationError('Extracted content exceeds 100 MB limit');
+    if (declaredBytes > UPLOAD_MAX_EXTRACTED_BYTES) {
+      throw new ValidationError(EXTRACTED_TOO_LARGE);
     }
 
     let totalBytes = 0;
@@ -139,7 +139,7 @@ export async function extractZipToDir(buffer: Buffer, destDir: string): Promise<
       if (!resolvedDestPath.startsWith(resolvedStagingDir + path.sep)) continue;
 
       // The budget is enforced on bytes actually produced, not declared.
-      const data = readEntryBounded(entry, MAX_TOTAL_BYTES - totalBytes);
+      const data = readEntryBounded(entry, UPLOAD_MAX_EXTRACTED_BYTES - totalBytes);
       totalBytes += data.length;
       await fs.promises.mkdir(path.dirname(destPath), { recursive: true });
       await fs.promises.writeFile(destPath, data);

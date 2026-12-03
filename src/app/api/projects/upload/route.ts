@@ -5,7 +5,7 @@ import { toPublicProject } from '@/lib/public-project';
 import { projectService } from '@/services/project';
 import { uploadDeployService } from '@/services/upload/upload.deploy.service';
 import { uploadProjectSchema } from '@/validators/project.validator';
-import { UPLOAD_MAX_FILE_BYTES, detectUploadFileType } from '@/lib/upload-utils';
+import { UPLOAD_MAX_FILE_BYTES, UPLOAD_MAX_REQUEST_BYTES, detectUploadFileType } from '@/lib/upload-utils';
 import { ValidationError } from '@/lib/errors';
 
 export async function POST(req: NextRequest): Promise<NextResponse<unknown>> {
@@ -13,7 +13,7 @@ export async function POST(req: NextRequest): Promise<NextResponse<unknown>> {
     const session = await getSession(req);
 
     const contentLength = req.headers.get('content-length');
-    if (contentLength && parseInt(contentLength, 10) > UPLOAD_MAX_FILE_BYTES) {
+    if (contentLength && parseInt(contentLength, 10) > UPLOAD_MAX_REQUEST_BYTES) {
       throw new ValidationError('File too large (max 50 MB)');
     }
 
