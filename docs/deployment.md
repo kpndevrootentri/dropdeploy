@@ -294,7 +294,7 @@ The web app (`dropdeploy-app` in PM2, or `dropdeploy-web` under systemd after th
 |---|---|---|---|
 | `DB_CONNECTION_LIMIT` | `connection_limit` | 10 | Prisma's own default is 2 × CPUs + 1, so it grows with the host. 10 per process is far more than the app needs at once (its queries take milliseconds), and three processes stay at 30 of Postgres's default `max_connections` of 100, leaving room for `psql`, backups and `prisma db push`. |
 | `DB_POOL_TIMEOUT_SECONDS` | `pool_timeout` | 10 | Prisma's default, made explicit: with every connection busy, a query waits up to 10 s for one, then fails (P2024) rather than piling up behind a stuck pool. |
-| `DB_STATEMENT_TIMEOUT_MS` | `options=-c statement_timeout=…` | 30000 | Postgres cancels a statement after 30 s, so a runaway query can't hold a pooled connection forever. The limit is per statement, not per request: an admin page or export that runs many queries is never cut off as a whole. The heaviest single statements are admin analytics over `proxy_hits` and the admin proxy-hit prune (one `DELETE`); both have plenty of room at 30 s. A cancelled query fails with `canceling statement due to statement timeout` (SQLSTATE 57014), and a cancelled write is rolled back. |
+| `DB_STATEMENT_TIMEOUT_MS` | `options=-c statement_timeout=…` | 30000 | Postgres cancels a statement after 30 s, so a runaway query can't hold a pooled connection forever. The limit is per statement, not per request: an admin page or export that runs many queries is never cut off as a whole. The heaviest single statements are admin analytics over `proxy_hits` and the proxy-hit prune (daily in the worker and from admin Maintenance, deleting 5,000 rows per statement); both have plenty of room at 30 s. A cancelled query fails with `canceling statement due to statement timeout` (SQLSTATE 57014), and a cancelled write is rolled back. |
 
 If a prune of a large backlog is ever cancelled, prune with a longer retention first.
 
@@ -687,6 +687,10 @@ Limits: responses that Caddy's `encode` compresses (HTML, CSS, JS, JSON, SVG, an
 0 3 * * 0 docker image prune -f >> /home/ubuntu/logs/docker-prune.log 2>&1
 0 3 * * 0 docker container prune -f >> /home/ubuntu/logs/docker-prune.log 2>&1
 ```
+
+### Traffic data retention (automatic)
+
+The build worker deletes proxy hits older than Admin → Settings → Traffic data (default 90 days, never under 7) when it starts and then once a day, 5,000 rows per statement, and logs `Pruned old proxy hits` with the number deleted. Raise the setting before the worker starts if you want to keep more. All-time traffic totals drop by the number deleted. The Maintenance page's "Old proxy hits" action runs the same delete on demand.
 
 ### BuildKit builds (off by default)
 

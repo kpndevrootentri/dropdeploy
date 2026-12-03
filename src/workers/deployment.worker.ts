@@ -17,6 +17,7 @@ import { DOCKER_OPS_QUEUE, type DockerOpRequest, type DockerOpResult } from '@/l
 import { processDockerOp } from './docker-ops.processor';
 import { NOTIFICATION_QUEUE, type NotificationJob } from '@/lib/queue';
 import { notificationService } from '@/services/notification';
+import { adminToolsService } from '@/services/admin/admin-tools.service';
 
 const log = createLogger('worker');
 
@@ -24,7 +25,7 @@ const QUEUE_NAME = 'deployments';
 const HEARTBEAT_KEY = 'worker:health';
 const HEARTBEAT_INTERVAL_MS = 30_000;
 const HEARTBEAT_TTL_S = 90;
-const LOG_RETENTION_INTERVAL_MS = 24 * 60 * 60 * 1000;
+const RETENTION_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
 async function processJob(job: Job<DeploymentJob>): Promise<void> {
   const { deploymentId, projectId } = job.data;
@@ -92,6 +93,17 @@ function clearOldBuildLogs(): void {
     .catch((err) => log.error('Clearing old build logs failed', { error: String(err) }));
 }
 
+function pruneProxyHits(): void {
+  adminToolsService.pruneOldProxyHits()
+    .then((deleted) => log.info('Pruned old proxy hits', { deleted }))
+    .catch((err) => log.error('Pruning old proxy hits failed', { error: String(err) }));
+}
+
+function runRetention(): void {
+  clearOldBuildLogs();
+  pruneProxyHits();
+}
+
 function checkDisk(): void {
   diskAlertService.check().catch((err) => log.error('Disk check failed', { error: String(err) }));
 }
@@ -150,8 +162,8 @@ async function main(): Promise<void> {
     containerHealthService.sweep().catch((err) => log.error('Health sweep failed', { error: String(err) }));
   }, HEALTH_SWEEP_INTERVAL_MS);
   // Once at startup, then daily; one worker process runs it (instances: 1).
-  clearOldBuildLogs();
-  const logRetentionTimer = setInterval(clearOldBuildLogs, LOG_RETENTION_INTERVAL_MS);
+  runRetention();
+  const retentionTimer = setInterval(runRetention, RETENTION_INTERVAL_MS);
   checkDisk();
   const diskTimer = setInterval(checkDisk, DISK_CHECK_INTERVAL_MS);
 
@@ -159,7 +171,7 @@ async function main(): Promise<void> {
     log.info('Shutting down...');
     clearInterval(heartbeatTimer);
     clearInterval(healthTimer);
-    clearInterval(logRetentionTimer);
+    clearInterval(retentionTimer);
     clearInterval(diskTimer);
     await redis.del(HEARTBEAT_KEY).catch(() => {});
     await Promise.all([worker.close(), dockerOpsWorker.close(), notificationWorker.close()]);

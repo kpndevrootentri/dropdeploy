@@ -4,6 +4,7 @@ import { projectService } from '@/services/project';
 import { prisma } from '@/lib/prisma';
 import { proxyHitRepository } from '@/repositories/proxy-hit.repository';
 import { handleApiError } from '@/lib/api-error';
+import { platformSettingsService } from '@/services/platform-settings/platform-settings.service';
 
 /**
  * GET /api/projects/:id/analytics
@@ -32,7 +33,7 @@ export async function GET(
     }
     const [firstHitDay] = hitDayMap.keys();
 
-    const [total, deployedCount, failedCount, latestDeployed, recentDeployments, totalHits, hitsThisWeek, hitRows, deviceRows] =
+    const [total, deployedCount, failedCount, latestDeployed, recentDeployments, totalHits, hitsThisWeek, hitRows, deviceRows, settings] =
       await Promise.all([
         prisma.deployment.count({ where: { projectId: id } }),
         prisma.deployment.count({ where: { projectId: id, status: 'DEPLOYED' } }),
@@ -55,6 +56,7 @@ export async function GET(
           where: { projectId: id },
           _count: { _all: true },
         }),
+        platformSettingsService.get(),
       ]);
 
     const terminalCount = deployedCount + failedCount;
@@ -140,6 +142,8 @@ export async function GET(
           hitsThisWeek,
           hitsByDay,
           deviceBreakdown,
+          // The worker deletes older hits, so totals cover this many days at most.
+          retentionDays: settings.proxyHitRetentionDays,
         },
       },
     });

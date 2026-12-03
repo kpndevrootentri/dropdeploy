@@ -171,6 +171,13 @@ export class AdminToolsService {
     }
     return { deleted: await this.proxyHits.deleteOlderThan(new Date(Date.now() - retentionDays * DAY_MS)) };
   }
+
+  /** The worker's daily prune: the current retention setting, never below its minimum. Returns the number deleted. */
+  async pruneOldProxyHits(): Promise<number> {
+    const { proxyHitRetentionDays } = await this.settings.get();
+    const days = Math.max(proxyHitRetentionDays, MIN_PROXY_HIT_RETENTION_DAYS);
+    return this.proxyHits.deleteOlderThan(new Date(Date.now() - days * DAY_MS));
+  }
 }
 
 export const adminToolsService = new AdminToolsService(
