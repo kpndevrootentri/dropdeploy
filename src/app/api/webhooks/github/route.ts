@@ -4,7 +4,7 @@ import { checkWebhookRateLimit, getClientIp } from '@/lib/rate-limit';
 import { verifySignature, parsePushRef, parsePushRepoFullName } from '@/lib/github-webhook';
 import { deployPushedProjects, readWebhookJson } from '@/lib/push-deploy';
 import { createLogger } from '@/lib/logger';
-import { getRedisConnection } from '@/lib/redis';
+import { getRedisConnection, withRedisTimeout } from '@/lib/redis';
 
 const log = createLogger('webhook-github');
 
@@ -77,8 +77,7 @@ export async function POST(req: NextRequest): Promise<NextResponse<unknown>> {
     );
   }
   const deliveryKey = `webhook:delivery:${deliveryId}`;
-  const firstSeen = await getRedisConnection()
-    .set(deliveryKey, '1', 'EX', DELIVERY_TTL_S, 'NX')
+  const firstSeen = await withRedisTimeout(getRedisConnection().set(deliveryKey, '1', 'EX', DELIVERY_TTL_S, 'NX'))
     .catch(() => 'OK'); // Redis down: fail open rather than drop real pushes
   if (firstSeen === null) {
     log.info('Ignoring replayed webhook delivery', { deliveryId });
@@ -90,7 +89,7 @@ export async function POST(req: NextRequest): Promise<NextResponse<unknown>> {
   // Every matching project is over a limit: say so, so the delivery shows as failed in GitHub, and
   // free the delivery ID, so redelivering it from GitHub deploys once the limit resets.
   if (triggered === 0 && refused) {
-    await getRedisConnection().del(deliveryKey).catch(() => {});
+    await withRedisTimeout(getRedisConnection().del(deliveryKey)).catch(() => {});
     return refused;
   }
   return NextResponse.json({ success: true, data: { triggered } }, { status: 202 });

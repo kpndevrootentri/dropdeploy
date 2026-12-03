@@ -17,6 +17,7 @@ const mockFinished = jest.fn<Promise<void>, [string]>(async () => undefined);
 jest.mock('@/services/notification', () => ({ notificationService: { deploymentFinished: (id: string) => mockFinished(id) } }));
 // Redis is only used for the per-project enqueue lock.
 jest.mock('@/lib/redis', () => ({
+  withRedisTimeout: jest.requireActual('@/lib/redis').withRedisTimeout,
   getRedisConnection: () => ({ set: async () => 'OK', del: async () => 1, publish: async () => 1 }),
 }));
 

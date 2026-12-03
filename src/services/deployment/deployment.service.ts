@@ -13,7 +13,7 @@ import { startsPrivate } from '@/types/project.types';
 import { envVarService, type EnvironmentVariableService } from '@/services/env-var';
 import { notificationService, type NotificationService } from '@/services/notification';
 import { gitProviderService } from '@/services/git-provider';
-import { getRedisConnection } from '@/lib/redis';
+import { getRedisConnection, withRedisTimeout } from '@/lib/redis';
 import { getConfig } from '@/lib/config';
 import { createLogger } from '@/lib/logger';
 import { scanPackages } from './package-scanner';
@@ -95,7 +95,7 @@ export class DeploymentService {
     // Redis advisory lock — prevents race from double-click / concurrent API calls
     const redis = getRedisConnection();
     const lockKey = `deploy:lock:${projectId}`;
-    const acquired = await redis.set(lockKey, '1', 'PX', 5000, 'NX').catch(() => null);
+    const acquired = await withRedisTimeout(redis.set(lockKey, '1', 'PX', 5000, 'NX')).catch(() => null);
     // acquired === 'OK' → lock acquired
     // acquired === null (from NX) → lock held by another request → conflict
     // acquired === null (from .catch) → Redis down → proceed without lock
@@ -123,10 +123,11 @@ export class DeploymentService {
       // Enqueue immediately only if no active build; otherwise hold in DB
       if (!building) {
         try {
-          await this.queue.add({ deploymentId: deployment.id, projectId });
+          await withRedisTimeout(this.queue.add({ deploymentId: deployment.id, projectId }));
         } catch (err) {
           const isConnectionError =
             (err as NodeJS.ErrnoException)?.code === 'ECONNREFUSED' ||
+            (err as NodeJS.ErrnoException)?.code === 'ETIMEDOUT' ||
             (err as Error)?.message?.includes('ECONNREFUSED') ||
             err instanceof AggregateError;
           if (isConnectionError) {
@@ -141,7 +142,7 @@ export class DeploymentService {
 
       return { deployment, queued: building !== null };
     } finally {
-      await redis.del(lockKey).catch(() => {});
+      await withRedisTimeout(redis.del(lockKey)).catch(() => {});
     }
   }
 
@@ -225,7 +226,7 @@ export class DeploymentService {
 
   /** Cleanup only: a job left behind cannot build the CANCELLED row, since claimForBuild takes only QUEUED or FAILED ones. */
   private async removeCancelledJob(deploymentId: string): Promise<void> {
-    await this.queue.remove(deploymentId).catch((err) =>
+    await withRedisTimeout(this.queue.remove(deploymentId)).catch((err) =>
       log.warn('Could not remove a cancelled deployment\'s job', { deploymentId, error: String(err) })
     );
   }

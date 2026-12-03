@@ -3,6 +3,7 @@ import { NextRequest } from 'next/server';
 
 // Redis holds the enqueue lock and the webhook's delivery IDs.
 jest.mock('@/lib/redis', () => ({
+  withRedisTimeout: jest.requireActual('@/lib/redis').withRedisTimeout,
   getRedisConnection: () => ({ set: async () => 'OK', del: async () => 1, publish: async () => 1 }),
 }));
 jest.mock('@/repositories/audit-log.repository', () => ({ auditLogRepository: { create: async () => ({}) } }));
