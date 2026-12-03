@@ -419,6 +419,12 @@ export function DragDropZone({
   const nameTooShort = projectName.trim().length < 3;
   // The drop was refused outright: there is nothing to name or publish.
   const isRefused = uploadState === 'error' && !droppedFile;
+  const progressText =
+    uploadState === 'zipping'
+      ? 'Reading your files…'
+      : uploadProgress < 100
+        ? 'Uploading your files…'
+        : 'Almost done — publishing…';
 
   // Idle only: the naming dialog (dropState 'modal') must never sit under the click-catcher.
   const isSpotlit = highlighted && !disabled && dropState === 'idle';
@@ -650,6 +656,15 @@ export function DragDropZone({
               </div>
             )}
 
+            {/* Always mounted, so screen readers hear each change; a region that mounts with its text is often skipped. The visible copies below are aria-hidden so it is read once. */}
+            <p role="status" className="sr-only">
+              {isBusy
+                ? progressText
+                : uploadState === 'success'
+                  ? 'Published successfully! Taking you to your project page…'
+                  : ''}
+            </p>
+
             {/* Progress */}
             {(uploadState === 'uploading' || uploadState === 'zipping') && (
               <div className="flex flex-col gap-2">
@@ -665,13 +680,7 @@ export function DragDropZone({
                     style={{ width: `${uploadProgress}%` }}
                   />
                 </div>
-                <p className="text-xs text-muted-foreground">
-                  {uploadState === 'zipping'
-                    ? 'Reading your files…'
-                    : uploadProgress < 100
-                      ? 'Uploading your files…'
-                      : 'Almost done — publishing…'}
-                </p>
+                <p className="text-xs text-muted-foreground" aria-hidden="true">{progressText}</p>
               </div>
             )}
 
@@ -682,7 +691,7 @@ export function DragDropZone({
                   <Rocket className="h-8 w-8 text-green-600 dark:text-green-400" />
                 </div>
                 <div className="space-y-1">
-                  <p className="font-semibold text-base">Published successfully!</p>
+                  <p className="font-semibold text-base" aria-hidden="true">Published successfully!</p>
                   {resultUrl && (
                     <a
                       href={resultUrl.startsWith('http') ? resultUrl : `https://${resultUrl}`}
@@ -694,13 +703,13 @@ export function DragDropZone({
                     </a>
                   )}
                 </div>
-                <p className="text-xs text-muted-foreground">Taking you to your project page…</p>
+                <p className="text-xs text-muted-foreground" aria-hidden="true">Taking you to your project page…</p>
               </div>
             )}
 
             {/* Error */}
             {(uploadState === 'error' || errorMessage) && (
-              <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 dark:border-red-900 dark:bg-red-950/30">
+              <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 dark:border-red-900 dark:bg-red-950/30" role="alert">
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
                 <div className="space-y-0.5">
                   <p className="text-sm font-medium text-red-700 dark:text-red-400">Something went wrong</p>
