@@ -578,7 +578,7 @@ model ProxyHit {
 
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
-  @@index([projectId])
+  @@index([projectId, createdAt])
   @@index([createdAt])
   @@map("proxy_hits")
 }
