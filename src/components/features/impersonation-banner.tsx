@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Eye } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { browser } from '@/lib/fetch-or-login';
 
 /** Shown on every dashboard page while an admin views the dashboard as another user. */
 export function ImpersonationBanner(): React.ReactElement | null {
@@ -20,9 +21,11 @@ export function ImpersonationBanner(): React.ReactElement | null {
 
   const exit = async (): Promise<void> => {
     setExiting(true);
+    // 401s from requests already in flight join this exit, not send a second one with the admin session it restores.
+    browser.leaving = new Promise<never>(() => {});
     const res = await fetch('/api/auth/impersonation/exit', { method: 'POST' }).catch(() => null);
     // A full load, so nothing from the user's session stays in memory.
-    window.location.href = res?.ok ? '/dashboard/admin/users' : '/login';
+    browser.assign(res?.ok ? '/dashboard/admin/users' : '/login');
   };
 
   return (

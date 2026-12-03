@@ -3,9 +3,12 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { Card, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { ProjectTile, type ProjectItem } from '@/components/features/project-tile';
+import { Button } from '@/components/ui/button';
+import { fetchOrLogin } from '@/lib/fetch-or-login';
 import { cn } from '@/lib/utils';
 
 const POLL_INTERVAL_MS = 2500;
+const LOAD_ERROR = 'Could not load your projects.';
 
 export type { ProjectItem };
 
@@ -30,8 +33,12 @@ export function ProjectList({
   onProjects?: (projects: ProjectItem[]) => void;
   className?: string;
 }): React.ReactElement {
-  const [projects, setProjects] = useState<ProjectItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  // null until the first successful load; a failed load never replaces a list already shown.
+  const [projects, setProjects] = useState<ProjectItem[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  // Bumped on every failed load so the alert remounts and is announced again, even with the same message.
+  const [failures, setFailures] = useState(0);
+  const [retrying, setRetrying] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const onQuotaRef = useRef(onQuota);
@@ -41,22 +48,29 @@ export function ProjectList({
   const onProjectsRef = useRef(onProjects);
   onProjectsRef.current = onProjects;
 
-  const applyResponse = useCallback((data: { success: boolean; data: ProjectItem[]; quota?: ProjectQuota }) => {
-    if (data?.success && Array.isArray(data.data)) {
-      setProjects(data.data);
-      if (data.quota) onQuotaRef.current?.(data.quota);
-      onLiveRef.current?.(data.data.some((p) => !!p.liveDeployment));
-      onProjectsRef.current?.(data.data);
-    }
+  const applyResponse = useCallback((data: { success: boolean; data: ProjectItem[]; quota?: ProjectQuota }): boolean => {
+    if (!data?.success || !Array.isArray(data.data)) return false;
+    setProjects(data.data);
+    setError(null);
+    if (data.quota) onQuotaRef.current?.(data.quota);
+    onLiveRef.current?.(data.data.some((p) => !!p.liveDeployment));
+    onProjectsRef.current?.(data.data);
+    return true;
   }, []);
 
-  const fetchProjects = useCallback((): void => {
-    setLoading(true);
-    fetch('/api/projects')
+  const fetchProjects = useCallback((isCurrent: () => boolean = () => true): Promise<void> => {
+    const fail = (message: string): void => {
+      setError(message);
+      setFailures((n) => n + 1);
+    };
+    return fetchOrLogin('/api/projects')
       .then((res) => res.json())
-      .then(applyResponse)
-      .catch(() => setProjects([]))
-      .finally(() => setLoading(false));
+      .then((data) => {
+        if (isCurrent() && !applyResponse(data)) fail(data?.error?.message ?? LOAD_ERROR);
+      })
+      .catch(() => {
+        if (isCurrent()) fail(LOAD_ERROR);
+      });
   }, [applyResponse]);
 
   const hasInProgressDeployment = useCallback((list: ProjectItem[]): boolean => {
@@ -68,25 +82,14 @@ export function ProjectList({
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
-    fetch('/api/projects')
-      .then((res) => res.json())
-      .then((data) => {
-        if (!cancelled) applyResponse(data);
-      })
-      .catch(() => {
-        if (!cancelled) setProjects([]);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
+    fetchProjects(() => !cancelled);
     return () => {
       cancelled = true;
     };
-  }, [onRefresh, applyResponse]);
+  }, [onRefresh, fetchProjects]);
 
   useEffect(() => {
-    if (!hasInProgressDeployment(projects)) {
+    if (!hasInProgressDeployment(projects ?? [])) {
       if (pollRef.current) {
         clearInterval(pollRef.current);
         pollRef.current = null;
@@ -94,10 +97,10 @@ export function ProjectList({
       return;
     }
     if (pollRef.current) return;
-    // Hidden tabs skip the tick and catch up once when shown again.
+    // Hidden tabs skip the tick and catch up once when shown again. A failed tick keeps the list as it is.
     const poll = (): void => {
       if (document.hidden) return;
-      fetch('/api/projects')
+      fetchOrLogin('/api/projects')
         .then((res) => res.json())
         .then(applyResponse)
         .catch(() => {});
@@ -120,23 +123,35 @@ export function ProjectList({
     });
   };
 
-  if (loading) {
-    return (
-      <Card className={cn(className)}>
-        <CardHeader>
-          <CardTitle>Your projects</CardTitle>
-          <CardDescription>Loading…</CardDescription>
-        </CardHeader>
-      </Card>
-    );
-  }
+  const errorNotice = error && (
+    <div className="flex flex-wrap items-center gap-2">
+      <p key={failures} role="alert" className="text-sm text-destructive">{error}</p>
+      {/* The notice stays up while retrying so keyboard focus stays on this button; aria-disabled, not disabled, keeps it focusable. */}
+      <Button
+        variant="outline"
+        size="sm"
+        aria-disabled={retrying}
+        onClick={() => {
+          if (retrying) return;
+          setRetrying(true);
+          void fetchProjects().finally(() => setRetrying(false));
+        }}
+      >
+        {retrying ? 'Retrying…' : 'Retry'}
+      </Button>
+    </div>
+  );
 
-  if (projects.length === 0) {
+  if (projects === null || projects.length === 0) {
     return (
       <Card className={cn(className)}>
         <CardHeader>
           <CardTitle>Your projects</CardTitle>
-          <CardDescription>No projects yet. Create one above to get started.</CardDescription>
+          {errorNotice || (
+            <CardDescription>
+              {projects ? 'No projects yet. Create one above to get started.' : 'Loading…'}
+            </CardDescription>
+          )}
         </CardHeader>
       </Card>
     );
@@ -150,6 +165,7 @@ export function ProjectList({
           {projects.length} project{projects.length === 1 ? '' : 's'}
         </p>
       </div>
+      {errorNotice}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {projects.map((project) => (
           <ProjectTile
