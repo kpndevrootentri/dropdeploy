@@ -28,6 +28,8 @@ export interface IDomainRepository {
   listByProject(projectId: string): Promise<CustomDomain[]>;
   /** Every domain belonging to any project owned by `userId` — for quota. */
   countByUser(userId: string): Promise<number>;
+  /** Domain count per owner, for `userIds` or every user. Owners with no domains are absent. */
+  countByUsers(userIds?: string[]): Promise<Map<string, number>>;
   create(data: { hostname: string; projectId: string; verificationToken: string }): Promise<CustomDomain>;
   update(id: string, data: Prisma.CustomDomainUpdateInput): Promise<CustomDomain>;
   delete(id: string): Promise<void>;
@@ -81,6 +83,17 @@ export class DomainRepository implements IDomainRepository {
 
   async countByUser(userId: string): Promise<number> {
     return prisma.customDomain.count({ where: { project: { userId } } });
+  }
+
+  async countByUsers(userIds?: string[]): Promise<Map<string, number>> {
+    // A domain has no owner column, so the database counts per project and only projects with domains come back.
+    const projects = await prisma.project.findMany({
+      where: { userId: userIds ? { in: userIds } : undefined, customDomains: { some: {} } },
+      select: { userId: true, _count: { select: { customDomains: true } } },
+    });
+    const counts = new Map<string, number>();
+    for (const { userId, _count } of projects) counts.set(userId, (counts.get(userId) ?? 0) + _count.customDomains);
+    return counts;
   }
 
   async create(data: { hostname: string; projectId: string; verificationToken: string }): Promise<CustomDomain> {

@@ -22,16 +22,21 @@ jest.mock('next/navigation', () => {
 });
 jest.mock('sonner', () => ({ toast: { error: jest.fn(), success: jest.fn() } }));
 
-const project = (id: string, name: string, status: string) => ({
-  id, name, slug: name, type: 'STATIC', source: 'GITHUB', autoDeploy: false, stoppedAt: null,
-  createdAt: '2026-11-01T00:00:00.000Z',
-  user: { id: 'u1', email: 'dev@entri.me', role: 'USER' },
-  deployments: [{
+const project = (id: string, name: string, status: string) => {
+  const deployment = {
     id: `d-${id}`, status, createdAt: '2026-11-01T00:00:00.000Z', containerPort: null,
     buildStep: status === 'FAILED' ? 'BUILDING_IMAGE' : null,
     failureReason: status === 'FAILED' ? 'npm error Missing script: "build"' : null,
-  }],
-});
+  };
+  return {
+    id, name, slug: name, type: 'STATIC', source: 'GITHUB', autoDeploy: false, stoppedAt: null,
+    createdAt: '2026-11-01T00:00:00.000Z',
+    user: { id: 'u1', email: 'dev@entri.me', role: 'USER' },
+    deployments: [deployment],
+    // As the API sends it: the deployment being served, if any.
+    liveDeployment: status === 'DEPLOYED' ? deployment : undefined,
+  };
+};
 
 let rows: Array<ReturnType<typeof project> & { liveDeployment?: ReturnType<typeof project>['deployments'][number] }>;
 // The total the fake endpoint reports, so a test can pretend more pages exist.
@@ -70,7 +75,16 @@ beforeEach(() => {
   });
   global.fetch = fetchMock as unknown as typeof fetch;
 });
-afterEach(() => jest.useRealTimers());
+afterEach(() => {
+  jest.useRealTimers();
+  // Drop the per-test override so jsdom's own `document.hidden` getter answers again.
+  delete (document as { hidden?: boolean }).hidden;
+});
+
+const setHidden = (hidden: boolean): void => {
+  Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+  document.dispatchEvent(new Event('visibilitychange'));
+};
 
 it('opens filtered to projects whose latest deploy failed, filtered on the server', async () => {
   render(<AdminProjectsPage />);
@@ -141,9 +155,103 @@ it('polls only the current page while one of its projects is building', async ()
   await screen.findByText('busy-site');
   const before = listUrls().length;
 
-  await act(async () => { jest.advanceTimersByTime(3000); });
+  // Every 10 s, not every 3 s.
+  await act(async () => { jest.advanceTimersByTime(9999); });
+  expect(listUrls().length).toBe(before);
+  await act(async () => { jest.advanceTimersByTime(1); });
   expect(listUrls().length).toBe(before + 1);
   expect(listUrls().at(-1)).toBe('/api/admin/projects?page=2&pageSize=25&q=');
+});
+
+it('skips the poll while the tab is hidden and refetches once when it is shown again', async () => {
+  jest.useFakeTimers();
+  rows = [project('p-build', 'busy-site', 'BUILDING')];
+  mockQuery = '';
+  render(<AdminProjectsPage />);
+  await screen.findByText('busy-site');
+  const before = listUrls().length;
+
+  act(() => setHidden(true));
+  await act(async () => { jest.advanceTimersByTime(30_000); });
+  expect(listUrls().length).toBe(before);
+
+  await act(async () => { setHidden(false); });
+  expect(listUrls().length).toBe(before + 1);
+  // The table stays as it is: a poll never dims it.
+  expect(screen.getByRole('table').getAttribute('aria-busy')).toBe('false');
+});
+
+it('does not poll at all when nothing on the page is building, even when the tab is shown', async () => {
+  jest.useFakeTimers();
+  mockQuery = '';
+  render(<AdminProjectsPage />);
+  await screen.findByText('ok-site');
+  const before = listUrls().length;
+
+  await act(async () => { jest.advanceTimersByTime(30_000); setHidden(false); });
+  expect(listUrls().length).toBe(before);
+});
+
+it.each([
+  ['Stop', 'POST', '/api/admin/projects/p-live/stop'],
+  ['Restart', 'POST', '/api/admin/projects/p-live/restart'],
+  ['Redeploy', 'POST', '/api/admin/projects/p-live/deploy'],
+  ['Delete', 'DELETE', '/api/admin/projects/p-live'],
+])('reloads the list silently after %s, keeping the row busy until the fresh rows arrive', async (label, method, actionUrl) => {
+  mockQuery = '';
+  const server = fetchMock.getMockImplementation()!;
+  let releaseList: (() => void) | null = null;
+  fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (url === actionUrl) return { ok: true, json: async () => ({ success: true }) };
+    // Hold the reload that follows the action, so the in-between state can be checked.
+    if (releaseList === null && url.startsWith('/api/admin/projects?') && init?.method === undefined && listUrls().length > 1) {
+      await new Promise<void>((resolve) => { releaseList = resolve; });
+    }
+    return server(url, init);
+  });
+  render(<AdminProjectsPage />);
+  const row = (await screen.findByText('ok-site')).closest('tr')!;
+  const before = listUrls().length;
+
+  fireEvent.click(within(row).getByRole('button', { name: label }));
+  await waitFor(() => expect(listUrls().length).toBe(before + 1));
+  expect(fetchMock).toHaveBeenCalledWith(actionUrl, { method });
+  expect(screen.getByRole('table').getAttribute('aria-busy')).toBe('false');
+  expect(screen.getByText('ok-site')).toBeTruthy();
+  expect(within(row).getByRole('button', { name: label }).hasAttribute('disabled')).toBe(true);
+
+  await act(async () => { releaseList!(); });
+  await waitFor(() => expect(within(row).getByRole('button', { name: 'Restart' }).hasAttribute('disabled')).toBe(false));
+  expect(screen.getByRole('table').getAttribute('aria-busy')).toBe('false');
+});
+
+it('pauses the poll during a row action, so a tick cannot cut its reload short and free the row early', async () => {
+  mockQuery = '';
+  rows = [project('p-build', 'busy-site', 'BUILDING'), project('p-live', 'ok-site', 'DEPLOYED')];
+  const server = fetchMock.getMockImplementation()!;
+  let releaseList: (() => void) | null = null;
+  fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (url === '/api/admin/projects/p-live/restart') return { ok: true, json: async () => ({ success: true }) };
+    if (releaseList === null && url.startsWith('/api/admin/projects?') && listUrls().length > 1) {
+      await new Promise<void>((resolve) => { releaseList = resolve; });
+    }
+    return server(url, init);
+  });
+  render(<AdminProjectsPage />);
+  const row = (await screen.findByText('ok-site')).closest('tr')!;
+  fireEvent.click(within(row).getByRole('button', { name: 'Restart' }));
+  await waitFor(() => expect(releaseList).not.toBeNull());
+  const before = listUrls().length;
+
+  // Showing the tab polls; mid-action it must not.
+  act(() => setHidden(false));
+  expect(listUrls().length).toBe(before);
+  expect(within(row).getByRole('button', { name: 'Restart' }).hasAttribute('disabled')).toBe(true);
+
+  await act(async () => { releaseList!(); });
+  await waitFor(() => expect(within(row).getByRole('button', { name: 'Restart' }).hasAttribute('disabled')).toBe(false));
+  await act(async () => { setHidden(false); });
+  expect(listUrls().length).toBe(before + 1);
 });
 
 it('says why the list is empty: the Failed filter, or no projects at all', async () => {

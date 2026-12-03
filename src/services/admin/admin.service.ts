@@ -6,6 +6,7 @@ import { userRepository } from '@/repositories/user.repository';
 import type { IProjectRepository, ProjectWithOwner } from '@/repositories/project.repository';
 import { projectRepository } from '@/repositories/project.repository';
 import { deploymentRepository, type IDeploymentRepository } from '@/repositories/deployment.repository';
+import { domainRepository, type IDomainRepository } from '@/repositories/domain.repository';
 import { dockerOps, containerNameFor, type IDockerOps, type ContainerInfo } from '@/lib/docker-ops';
 import { deploymentService } from '@/services/deployment';
 import { AppError, NotFoundError, ValidationError, ConflictError } from '@/lib/errors';
@@ -77,15 +78,11 @@ const adminUserSelect = {
   _count: { select: { projects: true } },
 } satisfies Prisma.UserSelect;
 
-/** Adds each user's custom-domain count, tallied from their domains' projects. */
+/** Adds each user's custom-domain count. */
 function withDomainCounts(
   users: Prisma.UserGetPayload<{ select: typeof adminUserSelect }>[],
-  domains: { project: { userId: string } }[],
+  domainsPerUser: Map<string, number>,
 ): AdminUserRow[] {
-  const domainsPerUser = new Map<string, number>();
-  for (const { project } of domains) {
-    domainsPerUser.set(project.userId, (domainsPerUser.get(project.userId) ?? 0) + 1);
-  }
   return users.map((user) => ({
     ...user,
     _count: { projects: user._count.projects, customDomains: domainsPerUser.get(user.id) ?? 0 },
@@ -137,6 +134,7 @@ export class AdminService {
     private readonly adminActions: IAdminActionRepository,
     private readonly settings: Pick<PlatformSettingsService, 'get'> = platformSettingsService,
     private readonly invites: Pick<InviteService, 'issue'> = inviteService,
+    private readonly domains: Pick<IDomainRepository, 'countByUsers'> = domainRepository,
   ) {}
 
   /** Quotas for accounts created now, from the admin-editable platform settings. */
@@ -189,23 +187,22 @@ export class AdminService {
    * Security Assessment finding #23; the select is what prevents it, so do not
    * replace it with `include` for convenience.
    *
-   * Custom domains hang off Project, not User, so Prisma's `_count` cannot
-   * reach them in one query. At this scale a second query and a tally is
-   * cheaper and clearer than the join gymnastics that would avoid it.
+   * Custom domains hang off Project, not User, so Prisma's `_count` on User
+   * cannot reach them; a second query counts them per owner.
    */
   async listAllUsers({ cohortId }: { cohortId?: string } = {}): Promise<AdminUserRow[]> {
     const { prisma } = await import('@/lib/prisma');
 
-    const [users, domains] = await Promise.all([
+    const [users, domainsPerUser] = await Promise.all([
       prisma.user.findMany({
         where: cohortId ? { cohortMemberships: { some: { cohortId, ...currentMembership } } } : undefined,
         orderBy: { createdAt: 'asc' },
         select: adminUserSelect,
       }),
-      prisma.customDomain.findMany({ select: { project: { select: { userId: true } } } }),
+      this.domains.countByUsers(),
     ]);
 
-    return withDomainCounts(users, domains);
+    return withDomainCounts(users, domainsPerUser);
   }
 
   /** One page of the admin user table, searched by email or name. Same rows as listAllUsers. */
@@ -220,12 +217,9 @@ export class AdminService {
       prisma.user.findMany({ where, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], skip, take, select: adminUserSelect }),
       prisma.user.count({ where }),
     ]);
-    const domains = await prisma.customDomain.findMany({
-      where: { project: { userId: { in: users.map((u) => u.id) } } },
-      select: { project: { select: { userId: true } } },
-    });
+    const domainsPerUser = await this.domains.countByUsers(users.map((u) => u.id));
 
-    return { rows: withDomainCounts(users, domains), total };
+    return { rows: withDomainCounts(users, domainsPerUser), total };
   }
 
   async changeUserRole(userId: string, role: UserRole, actorId: string): Promise<PublicUser> {
@@ -656,4 +650,5 @@ export const adminService = new AdminService(
   adminActionRepository,
   platformSettingsService,
   inviteService,
+  domainRepository,
 );

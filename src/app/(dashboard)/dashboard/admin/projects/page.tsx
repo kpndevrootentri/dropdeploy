@@ -451,6 +451,7 @@ function TransferDialog({
 
 // A project whose latest deploy is in one of these is still moving, so the page polls.
 const TRANSITIONAL_STATUSES = ['QUEUED', 'BUILDING'];
+const POLL_INTERVAL_MS = 10_000;
 
 function AdminProjects(): React.ReactElement {
   const router = useRouter();
@@ -477,13 +478,22 @@ function AdminProjects(): React.ReactElement {
     setSelected(new Set());
   }
 
-  // Poll the current page every 3 s while one of its projects is queued or building.
+  // Poll the current page while one of its projects is queued or building.
+  // Hidden tabs skip the tick and catch up once when shown again.
+  // Paused during a row action: a tick would abort the action's reload and free the row before its new state arrives.
   const hasTransitional = projects.some((p) => TRANSITIONAL_STATUSES.includes(p.deployments[0]?.status ?? ''));
   useEffect(() => {
-    if (!hasTransitional) return;
-    const id = setInterval(() => { void reload({ silent: true }); }, 3000);
-    return () => clearInterval(id);
-  }, [hasTransitional, reload]);
+    if (!hasTransitional || acting) return;
+    const poll = (): void => {
+      if (!document.hidden) void reload({ silent: true });
+    };
+    const id = setInterval(poll, POLL_INTERVAL_MS);
+    document.addEventListener('visibilitychange', poll);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener('visibilitychange', poll);
+    };
+  }, [hasTransitional, acting, reload]);
 
   const toggleFailed = (): void => {
     const next = new URLSearchParams(searchParams.toString());
@@ -511,7 +521,8 @@ function AdminProjects(): React.ReactElement {
         toast.error(body?.error?.message ?? body?.error ?? 'Action failed');
         return;
       }
-      void reload();
+      // Silent keeps the table as it is; the row's spinner stays until its new state arrives.
+      await reload({ silent: true });
     } catch {
       toast.error('Network error');
     } finally {

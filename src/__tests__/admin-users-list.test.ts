@@ -7,7 +7,7 @@ jest.mock('@/services/admin', () => ({ adminService: { listAllUsers: mockListAll
 jest.mock('@/services/invite', () => ({ invitePath: jest.fn(), inviteService: {} }));
 const mockPrisma = {
   user: { findMany: jest.fn(), count: jest.fn() },
-  customDomain: { findMany: jest.fn() },
+  project: { findMany: jest.fn() },
 };
 jest.mock('@/lib/prisma', () => ({ prisma: mockPrisma }));
 jest.mock('@/lib/docker-ops', () => ({ dockerOps: {}, containerNameFor: jest.fn() }));
@@ -18,6 +18,7 @@ jest.mock('@/services/auth/auth.service', () => ({ SALT_ROUNDS: 4, authService: 
 import { NextRequest } from 'next/server';
 import { GET } from '@/app/api/admin/users/route';
 import { AdminService } from '@/services/admin/admin.service';
+import { DomainRepository } from '@/repositories/domain.repository';
 
 const get = async (path: string) => {
   const res = await GET(new NextRequest(`http://localhost${path}`));
@@ -68,7 +69,8 @@ describe('AdminService.listUsersPage', () => {
   beforeEach(() => {
     mockPrisma.user.findMany.mockResolvedValue([user('u1'), user('u2')]);
     mockPrisma.user.count.mockResolvedValue(42);
-    mockPrisma.customDomain.findMany.mockResolvedValue([{ project: { userId: 'u1' } }, { project: { userId: 'u1' } }]);
+    // u1 owns two domains, both on one project.
+    mockPrisma.project.findMany.mockResolvedValue([{ userId: 'u1', _count: { customDomains: 2 } }]);
   });
 
   it('reads one stable page, searching email or name case-insensitively, never the password hash', async () => {
@@ -89,13 +91,63 @@ describe('AdminService.listUsersPage', () => {
     const { rows } = await service.listUsersPage({ skip: 0, take: 25, q: '' });
 
     expect(mockPrisma.user.findMany.mock.calls[0][0].where).toEqual({});
-    expect(mockPrisma.customDomain.findMany).toHaveBeenCalledWith({
-      where: { project: { userId: { in: ['u1', 'u2'] } } },
-      select: { project: { select: { userId: true } } },
+    expect(mockPrisma.project.findMany).toHaveBeenCalledWith({
+      where: { userId: { in: ['u1', 'u2'] }, customDomains: { some: {} } },
+      select: { userId: true, _count: { select: { customDomains: true } } },
     });
     expect(rows.map((r) => r._count)).toEqual([
       { projects: 1, customDomains: 2 },
       { projects: 1, customDomains: 0 },
     ]);
+  });
+});
+
+describe('DomainRepository.countByUsers', () => {
+  // Each domain with its project and that project's owner, as the old per-domain tally read them.
+  const domains = [
+    { projectId: 'p1', userId: 'u1' },
+    { projectId: 'p1', userId: 'u1' },
+    { projectId: 'p2', userId: 'u1' },
+    { projectId: 'p3', userId: 'u2' },
+  ];
+  const oldTally = (): Map<string, number> => {
+    const counts = new Map<string, number>();
+    for (const { userId } of domains) counts.set(userId, (counts.get(userId) ?? 0) + 1);
+    return counts;
+  };
+
+  beforeEach(() => {
+    // What the database answers: one row per project that has domains, with its domain count.
+    const perProject = new Map<string, { userId: string; _count: { customDomains: number } }>();
+    for (const { projectId, userId } of domains) {
+      const row = perProject.get(projectId) ?? { userId, _count: { customDomains: 0 } };
+      row._count.customDomains += 1;
+      perProject.set(projectId, row);
+    }
+    mockPrisma.project.findMany.mockResolvedValue([...perProject.values()]);
+  });
+
+  it('matches the old per-domain tally, summing an owner across projects', async () => {
+    const counts = await new DomainRepository().countByUsers();
+    expect(counts).toEqual(oldTally());
+    expect(counts.get('u1')).toBe(3);
+    expect(counts.get('nobody')).toBeUndefined();
+  });
+
+  it('counts in the database, never reading domain rows, for everyone or only the users asked about', async () => {
+    const repo = new DomainRepository();
+    await repo.countByUsers();
+    await repo.countByUsers(['u2']);
+    const [all, some] = mockPrisma.project.findMany.mock.calls.map(([args]) => args);
+    expect(all).toEqual({
+      where: { userId: undefined, customDomains: { some: {} } },
+      select: { userId: true, _count: { select: { customDomains: true } } },
+    });
+    expect(some.where.userId).toEqual({ in: ['u2'] });
+  });
+
+  it('answers an empty map when no one has a domain', async () => {
+    mockPrisma.project.findMany.mockResolvedValue([]);
+    expect(await new DomainRepository().countByUsers([])).toEqual(new Map());
   });
 });

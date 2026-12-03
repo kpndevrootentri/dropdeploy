@@ -83,6 +83,7 @@ function harness(opts: {
     ),
     listByProject: jest.fn(async (pid) => [...store.values()].filter((d) => d.projectId === pid)),
     countByUser: jest.fn<Promise<number>, [string]>(async () => store.size),
+    countByUsers: jest.fn(async () => new Map()),
     create: jest.fn(async (data) => {
       const created = makeDomain({ id: `domain-${store.size + 1}`, ...data });
       store.set(created.id, created);
