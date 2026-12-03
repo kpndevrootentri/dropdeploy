@@ -84,7 +84,7 @@ export interface IDeploymentRepository {
   findQueuedDeploymentForProject(projectId: string): Promise<Deployment | null>;
   /**
    * Returns one QUEUED deployment per project that has no BUILDING deployment (oldest first).
-   * Used by recoverStuckDeployments() on worker startup.
+   * Used by requeueOrphanedDeployments() on worker startup and every minute.
    */
   findAllOrphanedQueuedDeployments(): Promise<Deployment[]>;
   /**
