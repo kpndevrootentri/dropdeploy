@@ -373,6 +373,19 @@ describe('each way a deployment fails records where and why', () => {
     expect(row).toMatchObject({ buildStep: 'BUILDING_IMAGE', failureReason: 'Stopped after 15 minutes, the longest a build may run.' });
   });
 
+  it('timeout: an abort that lands after the image is built starts no container and removes the tag', async () => {
+    const { service, row, docker } = setup();
+    const controller = new AbortController();
+    docker.imageSize.mockImplementationOnce(async () => {
+      controller.abort();
+      return 100 * 1024 * 1024;
+    });
+    await expect(service.buildAndDeploy('dep-1', controller.signal)).rejects.toThrow();
+    expect(row).toMatchObject({ status: 'FAILED', buildStep: 'BUILDING_IMAGE', failureReason: 'Stopped after 15 minutes, the longest a build may run.' });
+    expect(docker.startContainer).not.toHaveBeenCalled();
+    expect(docker.removeImage).toHaveBeenCalledWith('dropdeploy/shop:d-dep-1');
+  });
+
   it('a platform slug, and a project with no repository', async () => {
     const reserved = setup({ project: { slug: 'caddy' } });
     await expect(reserved.service.buildAndDeploy('dep-1')).resolves.toBeNull();
