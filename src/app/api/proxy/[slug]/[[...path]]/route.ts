@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma';
 import * as nodePath from 'path';
 import { serveStaticFile, STATIC_FILE_HEADER, STATIC_SIZE_HEADER } from '@/lib/static-serve';
 import { isOverDailyLimit, mayHandOff, meterResponse, secondsUntilUtcMidnight } from '@/lib/site-bandwidth';
+import { recordProxyHit } from '@/lib/proxy-hits';
 import { getSiteToken, isAuthSetCookie, withoutAuthCookie } from '@/lib/auth-cookie';
 import { getConfig } from '@/lib/config';
 import { isPlatformHost, mayServeTenant } from '@/lib/platform-host';
@@ -24,6 +25,21 @@ function detectDevice(ua: string): 'mobile' | 'desktop' | 'bot' | 'unknown' {
   if (l.includes('mobile') || l.includes('android') || l.includes('iphone') || l.includes('ipad'))
     return 'mobile';
   return 'desktop';
+}
+
+/**
+ * Counts a page load: a GET the browser navigates to, or any GET from a client that sends no
+ * Sec-Fetch-Mode (bots, curl). fetch/XHR calls, preflights and Next.js RSC requests are not views.
+ */
+function recordPageView(request: NextRequest, projectId: string, path: string): void {
+  if (request.method !== 'GET' || request.headers.has('rsc')) return;
+  if ((request.headers.get('sec-fetch-mode') ?? 'navigate') !== 'navigate') return;
+  recordProxyHit({
+    projectId,
+    path,
+    referer: request.headers.get('referer') ?? null,
+    device: detectDevice(request.headers.get('user-agent') ?? ''),
+  });
 }
 
 /**
@@ -427,16 +443,7 @@ async function handler(
         'Page not found', 'This site has nothing to show yet. Try again later.');
     }
     if (deployment.project.isPrivate) response.headers.set('Cache-Control', PRIVATE_CACHE_CONTROL);
-    if (!targetPath.startsWith('/_next') && targetPath !== '/favicon.ico') {
-      prisma.proxyHit.create({
-        data: {
-          projectId: deployment.projectId,
-          path: targetPath,
-          referer: request.headers.get('referer') ?? null,
-          device: detectDevice(request.headers.get('user-agent') ?? ''),
-        },
-      }).catch(() => {});
-    }
+    recordPageView(request, deployment.projectId, targetPath);
     return meterResponse(deployment.projectId, request, response);
   }
 
@@ -535,17 +542,7 @@ async function handler(
     );
   }
 
-  // Record hit async — skip internal Next.js asset paths
-  if (!targetPath.startsWith('/_next') && targetPath !== '/favicon.ico') {
-    prisma.proxyHit.create({
-      data: {
-        projectId: deployment.projectId,
-        path: targetPath,
-        referer: request.headers.get('referer') ?? null,
-        device: detectDevice(request.headers.get('user-agent') ?? ''),
-      },
-    }).catch(() => {});
-  }
+  recordPageView(request, deployment.projectId, targetPath);
 
   return meterResponse(deployment.projectId, request, new NextResponse(upstream.body, {
     status: upstream.status,

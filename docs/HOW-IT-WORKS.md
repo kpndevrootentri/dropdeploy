@@ -694,7 +694,7 @@ JSON-LD is XSS-safe: serialized with `.replace(/</g, '\\u003c')`. Metadata is fe
 
 ### Traffic Analytics (per project)
 
-Every proxied request through `/api/proxy/:slug/[...path]` records a `ProxyHit` row (fire-and-forget — never blocks the response). Static assets (`/_next/*`, `/favicon.ico`) are excluded.
+Every page request through `/api/proxy/:slug/[...path]` records a `ProxyHit` row. Hits are held in memory and written with one `createMany` every 5 s or per 500 hits (`src/lib/proxy-hits.ts`), so no response waits on the database. Only GET page loads count: static assets (`/_next/*`, scripts, styles, images, fonts, media), fetch/XHR calls, preflights and Next.js RSC requests do not, so the numbers are page views.
 
 ```
 ProxyHit fields: projectId, path, referer, device (mobile | desktop | bot | unknown)
