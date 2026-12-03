@@ -141,9 +141,9 @@ function EnvVarRow({
 
   return (
     <div className="group border rounded-lg px-4 py-3 space-y-2">
-      <div className="flex items-center gap-3">
-        {/* Key */}
-        <div className="flex items-center gap-2 min-w-0 flex-1">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        {/* Key: takes its own line when the row is too narrow for it and the actions */}
+        <div className="flex items-center gap-2 min-w-0 grow basis-56">
           <code className="text-sm font-mono font-medium truncate">{envVar.key}</code>
           {isPublic ? (
             <Badge variant="outline" className="shrink-0 text-xs gap-1 text-blue-600 border-blue-300">
@@ -164,10 +164,10 @@ function EnvVarRow({
         </div>
 
         {/* Values are write-only: they can be replaced but never read back */}
-        <span className="text-sm text-muted-foreground font-mono">••••••••</span>
+        <span className="hidden sm:inline text-sm text-muted-foreground font-mono">••••••••</span>
 
         {/* Actions */}
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="ml-auto flex items-center gap-1 shrink-0">
           <Button
             variant="ghost"
             size="sm"

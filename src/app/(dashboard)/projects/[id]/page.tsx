@@ -241,14 +241,14 @@ function BuildProgress({ currentStep }: { currentStep: string | null }): React.R
   const currentIdx = BUILD_STEPS.findIndex((s) => s.key === currentStep);
 
   return (
-    <div className="flex items-center gap-1.5 mt-2">
+    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 mt-2">
       {BUILD_STEPS.map((step, i) => {
         const isDone = currentIdx > i;
         const isActive = currentIdx === i;
         return (
           <div key={step.key} className="flex items-center gap-1.5">
             {i > 0 && (
-              <div className={cn('h-px w-4', isDone || isActive ? 'bg-yellow-500' : 'bg-muted-foreground/30')} />
+              <div className={cn('hidden h-px w-4 sm:block', isDone || isActive ? 'bg-yellow-500' : 'bg-muted-foreground/30')} />
             )}
             <div className="flex items-center gap-1">
               {isDone ? (
@@ -535,14 +535,15 @@ function DeploymentRow({
 
   return (
     <div className="border rounded-lg overflow-hidden">
-      <div className="flex items-center gap-3 px-4 py-3">
+      {/* On a narrow row the buttons drop to their own line together, kept to the right */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
         {isInProgress ? (
           <Loader2 className="h-4 w-4 shrink-0 animate-spin text-yellow-500" />
         ) : (
           <StatusIcon status={deployment.status} />
         )}
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
+        <div className="min-w-0 grow basis-40">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
             <span className="text-sm font-medium truncate">
               {deployment.id.slice(0, 8)}
             </span>
@@ -614,72 +615,75 @@ function DeploymentRow({
             <p className="text-xs text-destructive mt-1">{rollbackError}</p>
           )}
         </div>
-        {canCancel && (
-          <Button
-            variant="outline"
-            size="sm"
-            className="shrink-0 h-7 px-2 text-xs text-destructive border-destructive/40 hover:bg-destructive/10"
-            onClick={() => { void handleCancel(); }}
-            disabled={cancelling}
-          >
-            {cancelling ? (
-              <Loader2 className="h-3 w-3 animate-spin" />
-            ) : (
-              'Cancel'
-            )}
-          </Button>
-        )}
-        {isFailed && (
-          <Button
-            variant="outline"
-            size="sm"
-            className="shrink-0 h-7 px-2 text-xs"
-            onClick={() => { void handleRetry(); }}
-            disabled={retrying}
-          >
-            {retrying ? (
-              <Loader2 className="h-3 w-3 animate-spin" />
-            ) : (
-              'Retry'
-            )}
-          </Button>
-        )}
-        {canRollback && (
-          <Button
-            variant="outline"
-            size="sm"
-            className="shrink-0 h-7 px-2 text-xs"
-            onClick={() => { void handleRollback(); }}
-            disabled={rollingBack || isDeployInProgress}
-            title={isDeployInProgress
-              ? 'A deployment is already in progress'
-              : isUpload
-                ? 'Publish this uploaded version again'
-                : 'Run this deployment again (same build, current environment variables)'}
-          >
-            {rollingBack ? (
-              <Loader2 className="h-3 w-3 animate-spin" />
-            ) : (
-              'Roll back'
-            )}
-          </Button>
-        )}
-        {canRedeploy && !isUpload && (
-          <Button
-            variant="outline"
-            size="sm"
-            className="shrink-0 h-7 px-2 text-xs"
-            onClick={() => { void handleRedeploy(); }}
-            disabled={redeploying || isDeployInProgress}
-            title={isDeployInProgress ? 'A deployment is already in progress' : 'Redeploy from latest commit'}
-          >
-            {redeploying ? (
-              <Loader2 className="h-3 w-3 animate-spin" />
-            ) : (
-              'Redeploy'
-            )}
-          </Button>
-        )}
+        {/* empty:hidden drops the wrapper (and its gap) when no button renders */}
+        <div className="ml-auto flex shrink-0 gap-3 empty:hidden">
+          {canCancel && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="shrink-0 h-7 px-2 text-xs text-destructive border-destructive/40 hover:bg-destructive/10"
+              onClick={() => { void handleCancel(); }}
+              disabled={cancelling}
+            >
+              {cancelling ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : (
+                'Cancel'
+              )}
+            </Button>
+          )}
+          {isFailed && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="shrink-0 h-7 px-2 text-xs"
+              onClick={() => { void handleRetry(); }}
+              disabled={retrying}
+            >
+              {retrying ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : (
+                'Retry'
+              )}
+            </Button>
+          )}
+          {canRollback && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="shrink-0 h-7 px-2 text-xs"
+              onClick={() => { void handleRollback(); }}
+              disabled={rollingBack || isDeployInProgress}
+              title={isDeployInProgress
+                ? 'A deployment is already in progress'
+                : isUpload
+                  ? 'Publish this uploaded version again'
+                  : 'Run this deployment again (same build, current environment variables)'}
+            >
+              {rollingBack ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : (
+                'Roll back'
+              )}
+            </Button>
+          )}
+          {canRedeploy && !isUpload && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="shrink-0 h-7 px-2 text-xs"
+              onClick={() => { void handleRedeploy(); }}
+              disabled={redeploying || isDeployInProgress}
+              title={isDeployInProgress ? 'A deployment is already in progress' : 'Redeploy from latest commit'}
+            >
+              {redeploying ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : (
+                'Redeploy'
+              )}
+            </Button>
+          )}
+        </div>
       </div>
       <DeploymentLogs deployment={deployment} projectId={projectId} />
     </div>
@@ -2058,14 +2062,14 @@ function OverviewPanel({
       {/* Live URL banner */}
       {isDeployed && (
         <div className="space-y-2">
-          <div className="flex items-center gap-3 rounded-lg border bg-muted/50 px-4 py-3">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border bg-muted/50 px-4 py-3">
             <Globe className="h-4 w-4 shrink-0 text-green-500" />
-            <span className="text-sm font-medium truncate flex-1" title={deployUrl}>
+            <span className="text-sm font-medium truncate grow basis-48" title={deployUrl}>
               {deployUrl}
             </span>
             {project.isPrivate && <PrivateBadge />}
             <StatusBadge status={project.stoppedAt ? 'STOPPED' : project.unhealthySince ? 'DOWN' : 'DEPLOYED'} />
-            <div className="flex shrink-0 gap-1">
+            <div className="ml-auto flex shrink-0 gap-1">
               <Button
                 variant="ghost"
                 size="icon"
