@@ -2,7 +2,22 @@
  * @jest-environment jsdom
  */
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { toast } from 'sonner';
 import AdminUsersPage from '@/app/(dashboard)/dashboard/admin/users/page';
+import { CreateUserDialog, ImportUsersDialog, QuotaDialog, ResetPasswordDialog } from '@/app/(dashboard)/dashboard/admin/users/user-dialogs';
+
+// Counts renders of a per-row component, to see whether typing in a dialog re-renders the table.
+let mockRowRenders = 0;
+jest.mock('@/components/admin/bulk-actions', () => {
+  const actual = jest.requireActual('@/components/admin/bulk-actions');
+  return {
+    ...actual,
+    RowCheckbox: (props: Parameters<typeof actual.RowCheckbox>[0]) => {
+      mockRowRenders++;
+      return actual.RowCheckbox(props);
+    },
+  };
+});
 
 // A tiny router: replace() changes only the query and re-renders without remounting, as in Next.
 let mockQuery = '';
@@ -31,7 +46,9 @@ const user = (email: string) => ({
 const listUrls: string[] = [];
 
 beforeEach(() => {
+  jest.clearAllMocks();
   mockQuery = '';
+  mockRowRenders = 0;
   listUrls.length = 0;
   jest.spyOn(window, 'confirm').mockReturnValue(true);
   global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
@@ -94,4 +111,245 @@ it('reloads the current page after an action', async () => {
   fireEvent.click(within(row).getByRole('button', { name: /Delete/ }));
   await waitFor(() => expect(listUrls).toHaveLength(2));
   expect(listUrls[1]).toBe('/api/admin/users?page=2&pageSize=25&q=');
+});
+
+it('reloads in place after a row action, keeping the row spinner until the fresh rows arrive', async () => {
+  render(<AdminUsersPage />);
+  const row = (await screen.findByText('user-1@entri.me')).closest('tr') as HTMLElement;
+
+  // Hold the reload open to look at the table while it runs.
+  const listFetch = global.fetch as jest.Mock;
+  const base = listFetch.getMockImplementation()!;
+  let finishReload: () => void = () => {};
+  listFetch.mockImplementation((url: string, init?: RequestInit) => {
+    if (init?.method) return base(url, init);
+    listUrls.push(url);
+    return new Promise((resolve) => { finishReload = () => resolve(base(url)); });
+  });
+
+  fireEvent.click(within(row).getByRole('button', { name: /Sign out/ }));
+  await waitFor(() => expect(listUrls).toHaveLength(2));
+  expect(screen.getByRole('table').getAttribute('aria-busy')).toBe('false');
+  expect(screen.getByText('user-1@entri.me')).toBeTruthy();
+  expect(within(row).getByRole('button', { name: /Sign out/ }).hasAttribute('disabled')).toBe(true);
+  finishReload();
+  await waitFor(() => expect(within(row).getByRole('button', { name: /Sign out/ }).hasAttribute('disabled')).toBe(false));
+});
+
+it('keeps each row busy until its own action finishes', async () => {
+  const listFetch = global.fetch as jest.Mock;
+  const base = listFetch.getMockImplementation()!;
+  const held: Record<string, () => void> = {};
+  listFetch.mockImplementation((url: string, init?: RequestInit) => {
+    if (init?.method) return new Promise((resolve) => { held[url] = () => resolve(base(url, init)); });
+    listUrls.push(url);
+    const items = [user('a@entri.me'), user('b@entri.me')];
+    return Promise.resolve({ ok: true, json: async () => ({ success: true, data: { items, total: 2, page: 1, pageSize: 25, pageCount: 1 } }) });
+  });
+  render(<AdminUsersPage />);
+  const signOut = (email: string) =>
+    within(screen.getByText(email).closest('tr') as HTMLElement).getByRole('button', { name: /Sign out/ });
+  await screen.findByText('a@entri.me');
+
+  fireEvent.click(signOut('a@entri.me'));
+  fireEvent.click(signOut('b@entri.me'));
+  expect(signOut('a@entri.me').hasAttribute('disabled')).toBe(true);
+  expect(signOut('b@entri.me').hasAttribute('disabled')).toBe(true);
+
+  held['/api/admin/users/a@entri.me/sign-out']();
+  await waitFor(() => expect(signOut('a@entri.me').hasAttribute('disabled')).toBe(false));
+  expect(signOut('b@entri.me').hasAttribute('disabled')).toBe(true);
+  held['/api/admin/users/b@entri.me/sign-out']();
+  await waitFor(() => expect(signOut('b@entri.me').hasAttribute('disabled')).toBe(false));
+});
+
+it('refreshes the search on screen when a slow action finishes after the search changed', async () => {
+  const listFetch = global.fetch as jest.Mock;
+  const base = listFetch.getMockImplementation()!;
+  let finishAction: () => void = () => {};
+  listFetch.mockImplementation((url: string, init?: RequestInit) =>
+    init?.method ? new Promise((resolve) => { finishAction = () => resolve(base(url, init)); }) : base(url, init));
+  render(<AdminUsersPage />);
+  const row = (await screen.findByText('user-1@entri.me')).closest('tr') as HTMLElement;
+
+  fireEvent.click(within(row).getByRole('button', { name: /Sign out/ }));
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Search users' }), { target: { value: 'ann' } });
+  await screen.findByText('ann-1@entri.me');
+  const fetched = listUrls.length;
+
+  finishAction();
+  await waitFor(() => expect(listUrls).toHaveLength(fetched + 1));
+  expect(listUrls.at(-1)).toBe('/api/admin/users?page=1&pageSize=25&q=ann');
+  await waitFor(() => expect(screen.getByRole('table').getAttribute('aria-busy')).toBe('false'));
+  expect(screen.getByText('ann-1@entri.me')).toBeTruthy();
+  expect(screen.queryByText('user-1@entri.me')).toBeNull();
+});
+
+it('shows a failed row action as a toast, not an alert', async () => {
+  const alert = jest.spyOn(window, 'alert').mockImplementation(() => {});
+  render(<AdminUsersPage />);
+  const row = (await screen.findByText('user-1@entri.me')).closest('tr') as HTMLElement;
+  const base = (global.fetch as jest.Mock).getMockImplementation()!;
+  (global.fetch as jest.Mock).mockImplementation((url: string, init?: RequestInit) =>
+    init?.method
+      ? Promise.resolve({ ok: false, json: async () => ({ error: { message: 'Could not sign out' } }) })
+      : base(url, init));
+
+  fireEvent.click(within(row).getByRole('button', { name: /Sign out/ }));
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Could not sign out'));
+
+  (global.fetch as jest.Mock).mockImplementation(() => Promise.reject(new Error('offline')));
+  fireEvent.click(within(row).getByRole('button', { name: /Suspend/ }));
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Network error'));
+  expect(alert).not.toHaveBeenCalled();
+  expect(listUrls).toHaveLength(1);
+});
+
+it('shows a dropped connection on a new invite link as a network error toast', async () => {
+  (global.fetch as jest.Mock).mockImplementation((_url: string, init?: RequestInit) => {
+    if (init?.method) return Promise.reject(new TypeError('Failed to fetch'));
+    const items = [{ ...user('new@entri.me'), mustResetPassword: true }];
+    return Promise.resolve({ ok: true, json: async () => ({ success: true, data: { items, total: 1, page: 1, pageSize: 25, pageCount: 1 } }) });
+  });
+  render(<AdminUsersPage />);
+  const row = (await screen.findByText('new@entri.me')).closest('tr') as HTMLElement;
+
+  fireEvent.click(within(row).getByRole('button', { name: /Invite link/ }));
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Network error'));
+});
+
+it('typing in a dialog does not re-render the user rows', async () => {
+  render(<AdminUsersPage />);
+  await screen.findByText('user-1@entri.me');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Create User' }));
+  const email = await screen.findByLabelText('Email');
+  const before = mockRowRenders;
+  for (const value of ['a', 'ad', 'ada@entri.me']) fireEvent.change(email, { target: { value } });
+  expect((email as HTMLInputElement).value).toBe('ada@entri.me');
+  expect(mockRowRenders).toBe(before);
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+  fireEvent.click(screen.getByRole('button', { name: 'Import Users' }));
+  const emails = await screen.findByLabelText('Emails');
+  const opened = mockRowRenders; // opening a dialog is a page change, so it may render rows; typing is not
+  fireEvent.change(emails, { target: { value: 'one@entri.me\ntwo@entri.me' } });
+  expect(screen.getByText('2 emails found')).toBeTruthy();
+  expect(mockRowRenders).toBe(opened);
+});
+
+it('opens the quota dialog with the row values each time, and saves without the busy state', async () => {
+  render(<AdminUsersPage />);
+  const row = (await screen.findByText('user-1@entri.me')).closest('tr') as HTMLElement;
+
+  fireEvent.click(within(row).getByRole('button', { name: /Quota/ }));
+  const projects = (await screen.findByLabelText('Max projects')) as HTMLInputElement;
+  expect(projects.value).toBe('5');
+  fireEvent.change(projects, { target: { value: '9' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(screen.queryByLabelText('Max projects')).toBeNull());
+
+  // A fresh form on reopen: the edit that was cancelled is gone.
+  fireEvent.click(within(row).getByRole('button', { name: /Quota/ }));
+  expect(((await screen.findByLabelText('Max projects')) as HTMLInputElement).value).toBe('5');
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(listUrls).toHaveLength(2));
+  expect(global.fetch).toHaveBeenCalledWith('/api/admin/users/user-1@entri.me/quota', expect.objectContaining({
+    method: 'PATCH', body: JSON.stringify({ projectQuota: 5, domainQuota: 1 }),
+  }));
+  expect(screen.getByRole('table').getAttribute('aria-busy')).toBe('false');
+});
+
+describe('user dialogs on their own', () => {
+  const quotaUser = { id: 'u1', email: 'ada@entri.me', projectQuota: 5, domainQuota: 2 };
+
+  it('QuotaDialog rejects a negative quota, then saves and closes', async () => {
+    const onOpenChange = jest.fn();
+    const onSaved = jest.fn();
+    render(<QuotaDialog open onOpenChange={onOpenChange} user={quotaUser} onSaved={onSaved} />);
+
+    fireEvent.change(screen.getByLabelText('Max custom domains'), { target: { value: '-1' } });
+    fireEvent.submit(screen.getByLabelText('Max projects').closest('form') as HTMLFormElement);
+    expect((await screen.findByRole('alert')).textContent).toBe('Max custom domains must be a whole number, 0 or more');
+    expect(global.fetch).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText('Max custom domains'), { target: { value: '0' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(global.fetch).toHaveBeenCalledWith('/api/admin/users/u1/quota', expect.objectContaining({
+      body: JSON.stringify({ projectQuota: 5, domainQuota: 0 }),
+    }));
+  });
+
+  it('QuotaDialog keeps the dialog open and shows the server error', async () => {
+    (global.fetch as jest.Mock).mockResolvedValueOnce({ ok: false, json: async () => ({ error: { message: 'Quota too high' } }) });
+    const onOpenChange = jest.fn();
+    const onSaved = jest.fn();
+    render(<QuotaDialog open onOpenChange={onOpenChange} user={quotaUser} onSaved={onSaved} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Quota too high');
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it('CreateUserDialog shows the API message, else its own fallback, else a network error', async () => {
+    (global.fetch as jest.Mock)
+      .mockResolvedValueOnce({ ok: false, status: 409, json: async () => ({ error: { message: 'User already exists' } }) })
+      .mockResolvedValueOnce({ ok: false, status: 500, json: async () => { throw new SyntaxError('not JSON'); } })
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    const onCreated = jest.fn();
+    render(<CreateUserDialog open onOpenChange={jest.fn()} onCreated={onCreated} />);
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'ada@entri.me' } });
+
+    for (const message of ['User already exists', 'Failed to create user', 'Network error']) {
+      fireEvent.click(screen.getByRole('button', { name: 'Create User' }));
+      await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(message));
+    }
+    expect(onCreated).not.toHaveBeenCalled();
+  });
+
+  it('ResetPasswordDialog refreshes the row after it sets a generated password', async () => {
+    (global.fetch as jest.Mock).mockResolvedValueOnce({ ok: true, json: async () => ({ success: true, data: { generatedPassword: 'pw-1234567' } }) });
+    const onReset = jest.fn();
+    render(<ResetPasswordDialog open onOpenChange={jest.fn()} user={quotaUser} onReset={onReset} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Generate password' }));
+    await waitFor(() => expect(onReset).toHaveBeenCalledTimes(1));
+    expect(global.fetch).toHaveBeenCalledWith('/api/admin/users/u1/reset-password', expect.objectContaining({ method: 'PATCH' }));
+  });
+
+  it('ResetPasswordDialog shows its own fallback, else a network error, when a reset link fails', async () => {
+    (global.fetch as jest.Mock)
+      .mockResolvedValueOnce({ ok: false, status: 500, json: async () => { throw new SyntaxError('not JSON'); } })
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    render(<ResetPasswordDialog open onOpenChange={jest.fn()} user={quotaUser} onReset={jest.fn()} />);
+
+    for (const message of ['Failed to create a reset link', 'Network error']) {
+      fireEvent.click(screen.getByRole('button', { name: 'Email them a reset link' }));
+      await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(message));
+    }
+  });
+
+  it('ImportUsersDialog sends each address once and shows what happened', async () => {
+    (global.fetch as jest.Mock).mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ success: true, data: { created: [{ email: 'one@entri.me', invitePath: '/invite/t1' }], skipped: ['two@entri.me'], invalid: [], emailing: true } }),
+    });
+    const onImported = jest.fn();
+    render(<ImportUsersDialog open onOpenChange={jest.fn()} onImported={onImported} />);
+
+    expect(screen.getByRole('button', { name: /Import\s+Users/ }).hasAttribute('disabled')).toBe(true);
+    fireEvent.change(screen.getByLabelText('Emails'), { target: { value: 'email\nOne@entri.me\none@entri.me, two@entri.me' } });
+    expect(screen.getByText('2 emails found')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Import 2 Users' }));
+
+    expect(await screen.findByText('Already existed, not changed')).toBeTruthy();
+    expect(screen.getByText('two@entri.me')).toBeTruthy();
+    expect(onImported).toHaveBeenCalledTimes(1);
+    expect(global.fetch).toHaveBeenCalledWith('/api/admin/users/bulk', expect.objectContaining({
+      body: JSON.stringify({ emails: ['one@entri.me', 'two@entri.me'] }),
+    }));
+  });
 });

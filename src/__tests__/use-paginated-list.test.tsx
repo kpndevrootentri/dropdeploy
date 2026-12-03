@@ -204,6 +204,40 @@ it('changes viewKey when the fetched view changes, not on a reload or a keystrok
   expect(result.current.viewKey).not.toBe(key);
 });
 
+it('reloads the view on screen, even when called from an older render', async () => {
+  const { result } = renderHook(() => usePaginatedList<string>('/api/list'));
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  const staleReload = result.current.reload;
+  act(() => result.current.setPage(2));
+  await waitFor(() => expect(result.current.items).toEqual(['-2']));
+
+  await act(() => staleReload({ silent: true }));
+  expect(lastUrl()).toBe('/api/list?page=2&pageSize=25&q=');
+  expect(result.current).toMatchObject({ items: ['-2'], loading: false });
+});
+
+it('a reload cancelled by a newer one resolves only once the newer rows land', async () => {
+  const { result } = renderHook(() => usePaginatedList<string>('/api/list'));
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  const answers: Array<() => void> = [];
+  fetchMock.mockImplementation(
+    (url: string, init: RequestInit) =>
+      new Promise((resolve, reject) => {
+        init.signal!.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+        answers.push(() => resolve(ok({ ...pageOf(url), items: ['fresh'] })));
+      }),
+  );
+  let firstDone = false;
+  act(() => void result.current.reload({ silent: true }).then(() => (firstDone = true)));
+  act(() => void result.current.reload({ silent: true }));
+  await act(() => new Promise((r) => setTimeout(r, 0)));
+  expect(firstDone).toBe(false);
+
+  act(() => answers[1]());
+  await waitFor(() => expect(firstDone).toBe(true));
+  expect(result.current.items).toEqual(['fresh']);
+});
+
 it('moves to the last page when the page asked for is past the end', async () => {
   mockQuery = 'q=x&page=5';
   const { result } = renderHook(() => usePaginatedList<string>('/api/list'));
