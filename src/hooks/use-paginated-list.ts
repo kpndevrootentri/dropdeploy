@@ -136,6 +136,8 @@ export function usePaginatedList<T, M = undefined>(
   const [doneUrl, setDoneUrl] = useState<string | null>(null);
   const [reloading, setReloading] = useState(false);
   const inFlight = useRef<AbortController | null>(null);
+  // The newest load: one it cancels resolves with it, so `await reload()` ends only once fresh rows are on screen.
+  const latest = useRef<Promise<void>>(Promise.resolve());
 
   const load = useCallback((): Promise<void> => {
     inFlight.current?.abort();
@@ -146,7 +148,7 @@ export function usePaginatedList<T, M = undefined>(
       // Keep the last good page only for this same view (a failed poll); another view's rows must not show under new controls.
       setLoaded((prev) => (prev?.url === url ? prev : null));
     };
-    return fetch(url, { signal: ctrl.signal })
+    const done: Promise<void> = fetch(url, { signal: ctrl.signal })
       .then(async (res) => {
         const body: Body<T, M> = await res.json().catch(() => null);
         // A newer request started: its answer wins, even if this one arrives later.
@@ -167,10 +169,16 @@ export function usePaginatedList<T, M = undefined>(
         inFlight.current = null;
         setDoneUrl(url);
         setReloading(false);
-      });
+      })
+      .then(() => (latest.current === done ? undefined : latest.current));
+    latest.current = done;
+    return done;
   }, [url]);
 
+  // reload goes through this ref, so a reload from an older render's closure fetches the view on screen now.
+  const loadRef = useRef(load);
   useEffect(() => {
+    loadRef.current = load;
     void load();
     return () => inFlight.current?.abort();
   }, [load]);
@@ -185,9 +193,9 @@ export function usePaginatedList<T, M = undefined>(
   const reload = useCallback(
     (reloadOpts?: { silent?: boolean }) => {
       if (!reloadOpts?.silent) setReloading(true);
-      return load();
+      return loadRef.current();
     },
-    [load],
+    [],
   );
 
   return {
