@@ -98,9 +98,6 @@ graph LR
 - [ ] **`src/lib/get-session.ts`** -- `getSession(req)` extracts JWT from cookie, verifies it, returns `{ userId }`. Throws `UnauthorizedError` if missing or invalid.
   - **Learn:** Session extraction pattern, request authentication
 
-- [ ] **`src/lib/local-ip.ts`** -- Client-side: uses WebRTC ICE candidates to detect local IP. Exports `useLocalIP()` React hook.
-  - **Learn:** WebRTC trick for IP detection, client-side hooks
-
 **Checkpoint:** *Trace the path: user sends a request → how does the server know who they are?*
 
 ---

@@ -11,7 +11,6 @@ jest.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(mockTab ? `tab=${mockTab}` : ''),
 }));
 jest.mock('sonner', () => ({ toast: { error: jest.fn(), success: jest.fn() } }));
-jest.mock('@/lib/local-ip', () => ({ getLocalIP: async () => null }));
 jest.mock('@/components/features/terminal', () => ({ ProjectTerminal: () => <div>Terminal session</div> }));
 
 import ProjectDetailPage from '@/app/(dashboard)/projects/[id]/page';
@@ -88,7 +87,27 @@ describe('project page live state', () => {
     serve([deployment('d2', 'FAILED'), live], live);
     render(<ProjectDetailPage />);
     expect(await screen.findByText('Terminal session')).toBeTruthy();
-    expect(screen.getByText('4001')).toBeTruthy();
+  });
+
+  it('lists no host Docker commands and no host port on Advanced', async () => {
+    mockTab = 'advanced';
+    serve([live], live);
+    render(<ProjectDetailPage />);
+    expect(await screen.findByText('Terminal session')).toBeTruthy();
+    expect(screen.queryByText('Docker Commands')).toBeNull();
+    expect(screen.queryByText(/docker (exec|restart|stop)/)).toBeNull();
+    expect(screen.queryByText('Host Port')).toBeNull();
+    expect(screen.queryByText('Container Details')).toBeNull();
+    expect(screen.queryByText(/dropdeploy\/shop/)).toBeNull();
+    expect(screen.queryByText('4001')).toBeNull();
+  });
+
+  it('shows no port in Project Details', async () => {
+    serve([live], live);
+    render(<ProjectDetailPage />);
+    expect(await screen.findByText('Live')).toBeTruthy();
+    expect(screen.queryByText('Port')).toBeNull();
+    expect(screen.queryByText('4001')).toBeNull();
   });
 
   it('has no terminal when nothing is live', async () => {

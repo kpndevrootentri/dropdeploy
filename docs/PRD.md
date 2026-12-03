@@ -33,7 +33,6 @@ graph LR
 - Build status tracking with step-by-step progress
 - Configurable deploy branch per project
 - Interactive terminal for deployed containers
-- Local network access URLs
 - Secure execution environment
 - CLI tool (`entrify-deploy`) for terminal and CI/CD deployments
 - In-app documentation with per-framework guides
@@ -68,7 +67,7 @@ As a user, I want to paste a GitHub repository URL and deploy it automatically.
 As a user, I want to see build progress with step-by-step indicators (cloning, building, starting) in real time.
 
 ### US-3: Access Deployed App
-As a user, I want a stable URL to access my deployed project, plus a local network URL for testing on other devices.
+As a user, I want a stable URL to access my deployed project.
 
 ### US-4: Choose Deploy Branch
 As a user, I want to select which git branch to deploy and switch branches between deploys.
@@ -202,7 +201,6 @@ stateDiagram-v2
 
 - Auto-generated subdomain: `https://{slug}.domain.in`
 - Nginx routes subdomain traffic to the correct container port
-- Local network URL: `http://<local-ip>:<port>` for same-network access
 
 ### 5.7 Branch Management
 
