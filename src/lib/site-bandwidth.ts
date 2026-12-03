@@ -20,6 +20,11 @@ const FLUSH_MS = 5_000;
 const READ_TTL_MS = 10_000;
 const KEY_TTL_SECONDS = 2 * 24 * 60 * 60;
 const ERROR_LOG_GAP_MS = 60_000;
+/**
+ * How long one bandwidth read may keep scanning. The keyspace is shared with the job queues, and the
+ * admin page stops waiting at 2 s: a read past that throws instead of scanning on unseen.
+ */
+const SCAN_BUDGET_MS = 1_500;
 /** One plain range, `bytes=a-b`, `bytes=a-` or `bytes=-n`, with numbers short enough that the edge never rejects them. */
 const PLAIN_RANGE = /^bytes=(?:(\d{1,15})-(\d{0,15})|-(\d{1,15}))$/;
 /** Headers the edge's file server answers with 304 or 412 and no body. */
@@ -36,7 +41,8 @@ let today = '';
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 let lastErrorLog = 0;
 
-function limitBytes(): number {
+/** Each site's daily cap in bytes; 0 while the cap is off, and then nothing is counted. */
+export function limitBytes(): number {
   return getConfig().SITE_BANDWIDTH_GB_PER_DAY * 1024 ** 3;
 }
 
@@ -109,6 +115,27 @@ function record(key: string, bytes: number): void {
     flushTimer = setTimeout(() => void flushBandwidth(), FLUSH_MS);
     flushTimer.unref?.();
   }
+}
+
+/** Today's bytes per site as Redis has them (up to a few seconds behind), largest first. */
+export async function bandwidthToday(limit = 10): Promise<{ projectId: string; bytes: number }[]> {
+  const redis = getRedisConnection();
+  const day = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+  const keys: string[] = [];
+  const giveUpAt = Date.now() + SCAN_BUDGET_MS;
+  let cursor = '0';
+  do {
+    if (Date.now() > giveUpAt) throw new Error(`Bandwidth scan took over ${SCAN_BUDGET_MS} ms`);
+    const [next, batch] = await redis.scan(cursor, 'MATCH', `bw:*:${day}`, 'COUNT', 1000);
+    cursor = next;
+    keys.push(...batch);
+  } while (cursor !== '0');
+  if (keys.length === 0) return [];
+  const values = await redis.mget(keys);
+  return keys
+    .map((key, i) => ({ projectId: key.split(':')[1], bytes: Number(values[i] ?? 0) }))
+    .sort((a, b) => b.bytes - a.bytes)
+    .slice(0, limit);
 }
 
 /** Whether the site has used up today's bandwidth. Never waits on Redis. */

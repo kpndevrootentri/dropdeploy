@@ -9,6 +9,13 @@ export interface IProxyHitRepository {
   createMany(rows: Prisma.ProxyHitCreateManyInput[]): Promise<void>;
   /** Hits per UTC day from `sinceDay` (YYYY-MM-DD) on, for one project or all; days with no hits are left out. */
   countByDay(sinceDay: string, projectId?: string): Promise<{ date: string; count: number }[]>;
+  /**
+   * The 10 hosts that sent the most hits from `sinceDay` on, null for hits with no referrer.
+   * A site's own pages (its subdomain under `baseDomain` or its custom domains) are left out.
+   */
+  topReferrers(sinceDay: string, baseDomain: string): Promise<{ host: string | null; count: number }[]>;
+  /** The 10 most-hit paths from `sinceDay` on, with their site. */
+  topPages(sinceDay: string): Promise<{ name: string; slug: string; path: string; count: number }[]>;
   countOlderThan(cutoff: Date): Promise<number>;
   deleteOlderThan(cutoff: Date): Promise<number>;
 }
@@ -39,6 +46,28 @@ export class ProxyHitRepository implements IProxyHitRepository {
       WHERE created_at >= ${sinceDay}::timestamp
         ${projectId === undefined ? Prisma.empty : Prisma.sql`AND project_id = ${projectId}`}
       GROUP BY 1`;
+  }
+
+  // Only the host is kept: a full referrer URL can carry another site's query string.
+  async topReferrers(sinceDay: string, baseDomain: string): Promise<{ host: string | null; count: number }[]> {
+    return prisma.$queryRaw<{ host: string | null; count: number }[]>`
+      SELECT r.host, COUNT(*)::int AS count
+      FROM (
+        SELECT project_id, NULLIF(lower(split_part(split_part(referer, '/', 3), ':', 1)), '') AS host
+        FROM proxy_hits WHERE created_at >= ${sinceDay}::timestamp
+      ) r JOIN projects p ON p.id = r.project_id
+      WHERE r.host IS NULL OR (
+        r.host <> p.slug || '.' || ${baseDomain}
+        AND NOT EXISTS (SELECT 1 FROM custom_domains c WHERE c.project_id = r.project_id AND c.hostname = r.host))
+      GROUP BY r.host ORDER BY count DESC LIMIT 10`;
+  }
+
+  async topPages(sinceDay: string): Promise<{ name: string; slug: string; path: string; count: number }[]> {
+    return prisma.$queryRaw<{ name: string; slug: string; path: string; count: number }[]>`
+      SELECT p.name, p.slug, h.path, COUNT(*)::int AS count
+      FROM proxy_hits h JOIN projects p ON p.id = h.project_id
+      WHERE h.created_at >= ${sinceDay}::timestamp
+      GROUP BY p.id, h.path ORDER BY count DESC LIMIT 10`;
   }
 
   async countOlderThan(cutoff: Date): Promise<number> {

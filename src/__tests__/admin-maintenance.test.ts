@@ -33,7 +33,7 @@ describe('AdminToolsService cleanup', () => {
       listTenantContainers: async () => [c('dropdeploy-gone', 'gone'), c('dropdeploy-live', 'live')],
       removeProjectResources: jest.fn(async () => undefined),
     };
-    const proxyHits = { createMany: jest.fn(), countByDay: jest.fn(), countOlderThan: jest.fn(), deleteOlderThan: jest.fn(async () => 42) };
+    const proxyHits = { createMany: jest.fn(), countByDay: jest.fn(), topReferrers: jest.fn(), topPages: jest.fn(), countOlderThan: jest.fn(), deleteOlderThan: jest.fn(async () => 42) };
     const projects = new Set(opts.slugs ?? ['live']);
     const service = new AdminToolsService(
       {
