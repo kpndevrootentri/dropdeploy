@@ -544,8 +544,8 @@ export function DragDropZone({
                 <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
                 <div className="space-y-0.5">
                   <p className="text-xs font-medium text-amber-800 dark:text-amber-300">Drop built output only — not source code</p>
-                  <p className="text-xs text-amber-700/80 dark:text-amber-400/70">
-                    React / Vite → zip <code className="font-mono">dist/</code> &nbsp;·&nbsp; Next.js → zip <code className="font-mono">out/</code> <span className="opacity-70">(not <code className="font-mono">.next/</code>)</span> &nbsp;·&nbsp; AI tools → drop as-is
+                  <p className="text-xs text-warning">
+                    React / Vite → zip <code className="font-mono">dist/</code> &nbsp;·&nbsp; Next.js → zip <code className="font-mono">out/</code> (not <code className="font-mono">.next/</code>) &nbsp;·&nbsp; AI tools → drop as-is
                   </p>
                 </div>
               </div>

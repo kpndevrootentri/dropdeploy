@@ -263,7 +263,7 @@ export function LandingPage() {
 
           {/* CLI hint */}
           <div className="flex items-center justify-center gap-2.5 mb-14">
-            <span className="text-xs text-muted-foreground/60">or via CLI</span>
+            <span className="text-xs text-muted-foreground">or via CLI</span>
             <CopyButton
               text="npm install -g entrify-deploy"
               label="Copy CLI install command"
@@ -388,7 +388,7 @@ export function LandingPage() {
                         <div className="text-xs font-mono text-blue-500 mb-1">Step {item.step}</div>
                         <h3 className="font-semibold text-xl mb-2">{item.title}</h3>
                         <p className="text-muted-foreground leading-relaxed mb-2 text-sm">{item.desc}</p>
-                        <p className="text-xs text-muted-foreground/60 border-l-2 border-blue-500/20 pl-3">
+                        <p className="text-xs text-muted-foreground border-l-2 border-blue-500/20 pl-3">
                           {item.detail}
                         </p>
                       </div>
@@ -405,7 +405,7 @@ export function LandingPage() {
                     <p className="text-sm font-medium">my-portfolio</p>
                     <p className="text-xs text-muted-foreground mt-0.5">github.com/you/my-portfolio</p>
                   </div>
-                  <span className="text-xs text-green-500 bg-green-500/10 px-2.5 py-0.5 rounded-full font-medium">
+                  <span className="text-xs text-success bg-green-500/10 px-2.5 py-0.5 rounded-full font-medium">
                     ● Live
                   </span>
                 </div>
@@ -574,15 +574,15 @@ export function LandingPage() {
                   <div className="w-3 h-3 rounded-full bg-red-500/80" />
                   <div className="w-3 h-3 rounded-full bg-yellow-500/80" />
                   <div className="w-3 h-3 rounded-full bg-green-500/80" />
-                  <span className="ml-2 text-xs text-zinc-500 font-mono">terminal</span>
+                  <span className="ml-2 text-xs text-zinc-400 font-mono">terminal</span>
                 </div>
                 <div className="p-5 font-mono text-sm space-y-1 leading-relaxed">
-                  <p className="text-zinc-500"># install once</p>
+                  <p className="text-zinc-400"># install once</p>
                   <p>
                     <span className="text-blue-400">$</span>
                     <span className="text-zinc-200"> npm install -g entrify-deploy</span>
                   </p>
-                  <p className="text-zinc-500 pt-2"># log in</p>
+                  <p className="text-zinc-400 pt-2"># log in</p>
                   <p>
                     <span className="text-blue-400">$</span>
                     <span className="text-zinc-200"> entrify auth login</span>
@@ -590,7 +590,7 @@ export function LandingPage() {
                   <p className="text-zinc-400 pl-2">Email: you@example.com</p>
                   <p className="text-zinc-400 pl-2">Password: ••••••••</p>
                   <p className="text-green-400 pl-2">✓ Logged in</p>
-                  <p className="text-zinc-500 pt-2"># deploy from any repo</p>
+                  <p className="text-zinc-400 pt-2"># deploy from any repo</p>
                   <p>
                     <span className="text-blue-400">$</span>
                     <span className="text-zinc-200"> entrify deploy</span>
@@ -605,7 +605,7 @@ export function LandingPage() {
                     <p className="text-green-400 pt-1 font-semibold">✓ Deployed successfully</p>
                     <p className="text-zinc-400">  Live URL → <span className="text-blue-400">https://my-app.entrify.site</span></p>
                   </div>
-                  <p className="text-zinc-500 pt-2"># check, debug and undo</p>
+                  <p className="text-zinc-400 pt-2"># check, debug and undo</p>
                   <p>
                     <span className="text-blue-400">$</span>
                     <span className="text-zinc-200"> entrify logs --follow</span>
@@ -779,7 +779,7 @@ export function LandingPage() {
                   <div className="w-3 h-3 rounded-full bg-yellow-500/80" />
                   <div className="w-3 h-3 rounded-full bg-green-500/80" />
                   <Bot className="ml-2 h-3.5 w-3.5 text-violet-400" aria-hidden="true" />
-                  <span className="text-xs text-zinc-500 font-mono">Claude Code</span>
+                  <span className="text-xs text-zinc-400 font-mono">Claude Code</span>
                 </div>
                 <div className="p-5 font-mono text-sm space-y-3 leading-relaxed">
                   {/* Chat bubble — user */}
@@ -798,9 +798,9 @@ export function LandingPage() {
                       <p className="text-zinc-400">Auth status… <span className="text-green-400">✓ logged in</span></p>
                       <p className="text-zinc-400">Running deployment…</p>
                       <div className="pl-2 space-y-0.5 border-l border-zinc-700 mt-2">
-                        <p className="text-zinc-500">  › Cloning repository</p>
-                        <p className="text-zinc-500">  › Building Docker image</p>
-                        <p className="text-zinc-500">  › Starting container</p>
+                        <p className="text-zinc-400">  › Cloning repository</p>
+                        <p className="text-zinc-400">  › Building Docker image</p>
+                        <p className="text-zinc-400">  › Starting container</p>
                       </div>
                       <p className="text-green-400 font-semibold pt-1">✓ Deployed successfully</p>
                       <p className="text-zinc-400">Live at → <span className="text-violet-400">https://my-app.{BASE_DOMAIN}</span></p>
@@ -811,12 +811,12 @@ export function LandingPage() {
 
               {/* Install hint below mockup */}
               <div className="mt-4 rounded-lg border border-border bg-muted/30 p-4 text-xs font-mono text-muted-foreground space-y-1">
-                <p className="text-muted-foreground/60"># one-time setup, in Claude Code</p>
-                <p className="break-all">{CLAUDE_PLUGIN_INSTALL}</p>
-                <p className="text-muted-foreground/60 pt-1"># then just ask</p>
-                <p className="text-violet-400">deploy this</p>
-                <p className="text-muted-foreground/60 pt-1"># no plugins? save the skill as a command:</p>
-                <p className="break-all">curl -o ~/.claude/commands/deploy.md {APP_URL}/deploy.md</p>
+                <p># one-time setup, in Claude Code</p>
+                <p className="break-all text-foreground">{CLAUDE_PLUGIN_INSTALL}</p>
+                <p className="pt-1"># then just ask</p>
+                <p className="text-violet-700 dark:text-violet-400">deploy this</p>
+                <p className="pt-1"># no plugins? save the skill as a command:</p>
+                <p className="break-all text-foreground">curl -o ~/.claude/commands/deploy.md {APP_URL}/deploy.md</p>
               </div>
             </AnimatedSection>
 
@@ -902,7 +902,7 @@ export function LandingPage() {
                   <div className="w-3 h-3 rounded-full bg-yellow-500/80" />
                   <div className="w-3 h-3 rounded-full bg-green-500/80" />
                   <MessageSquare className="ml-2 h-3.5 w-3.5 text-orange-400" aria-hidden="true" />
-                  <span className="text-xs text-zinc-500">Claude</span>
+                  <span className="text-xs text-zinc-400">Claude</span>
                 </div>
                 <div className="p-5 text-sm space-y-3 leading-relaxed">
                   <div className="flex justify-end">
@@ -921,7 +921,7 @@ export function LandingPage() {
               </div>
 
               <div className="mt-4 rounded-lg border border-border bg-background p-4 text-xs text-muted-foreground space-y-1.5">
-                <p className="text-muted-foreground/70">What Claude can do with the extension</p>
+                <p className="font-medium text-foreground">What Claude can do with the extension</p>
                 <p><code className="font-mono text-foreground">deploy_to_entrify</code> publishes a page and returns its URL</p>
                 <p><code className="font-mono text-foreground">list_my_sites</code> lists your sites before it updates one</p>
               </div>

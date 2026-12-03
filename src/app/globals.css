@@ -154,6 +154,9 @@
     --accent-foreground: 222.2 47.4% 11.2%;
     --destructive: 0 73.7% 41.8%;
     --destructive-foreground: 210 40% 98%;
+    /* Status text (v3 green-700 / amber-700): 4.5:1 or more on white and the 10% tints. */
+    --success: 142.4 71.8% 29.2%;
+    --warning: 26 90.5% 37.1%;
     --border: 214.3 31.8% 91.4%;
     --input: 214.3 31.8% 91.4%;
     --ring: 222.2 84% 4.9%;
@@ -177,6 +180,9 @@
     --accent-foreground: 210 40% 98%;
     --destructive: 0 84.2% 60.2%;
     --destructive-foreground: 222.2 84% 4.9%;
+    /* v3 green-400 / amber-400 */
+    --success: 141.9 69.2% 58%;
+    --warning: 43.3 96.4% 56.3%;
     --border: 217.2 32.6% 17.5%;
     --input: 217.2 32.6% 17.5%;
     --ring: 212.7 26.8% 83.9%;

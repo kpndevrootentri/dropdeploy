@@ -27,7 +27,7 @@ function QuotaBar({ quota }: { quota: ProjectQuota }): React.ReactElement {
     <div className="flex flex-col gap-1.5 min-w-[180px]">
       <div className="flex items-center justify-between text-xs text-muted-foreground">
         <span>Projects</span>
-        <span className={atLimit ? 'text-red-500 font-semibold' : nearLimit ? 'text-amber-500 font-medium' : ''}>
+        <span className={atLimit ? 'text-destructive font-semibold' : nearLimit ? 'text-warning font-medium' : ''}>
           {used} / {limit}
           {available > 0 && (
             <span className="ml-1.5 text-muted-foreground font-normal">
@@ -49,7 +49,7 @@ function QuotaBar({ quota }: { quota: ProjectQuota }): React.ReactElement {
         />
       </div>
       {atLimit && (
-        <p className="text-xs text-red-500">
+        <p className="text-xs text-destructive">
           Quota reached — contact an admin to increase your limit.
         </p>
       )}

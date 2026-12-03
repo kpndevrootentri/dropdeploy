@@ -265,7 +265,7 @@ function BuildProgress({ currentStep }: { currentStep: string | null }): React.R
               <span
                 className={cn(
                   'text-xs',
-                  isActive ? 'text-foreground font-medium' : isDone ? 'text-muted-foreground' : 'text-muted-foreground/50'
+                  isActive ? 'text-foreground font-medium' : 'text-muted-foreground'
                 )}
               >
                 {step.label}
@@ -395,10 +395,10 @@ function DeploymentLogs({ deployment, projectId }: { deployment: Deployment; pro
             className="max-h-72 overflow-y-auto p-3 font-mono text-xs leading-relaxed text-zinc-300"
           >
             {loading && lines === '' && (
-              <span className="text-zinc-500">Loading logs…</span>
+              <span className="text-zinc-400">Loading logs…</span>
             )}
             {lines === '' && !loading && (
-              <span className="text-zinc-500">
+              <span className="text-zinc-400">
                 {isTerminal ? emptyBuildLogText(deployment.completedAt ?? deployment.createdAt) : 'No log output yet.'}
               </span>
             )}
@@ -553,7 +553,7 @@ function DeploymentRow({
             </span>
             <StatusBadge status={deployment.status} />
             {isLive && (
-              <span className="text-[10px] font-medium uppercase tracking-wide text-green-600">Live</span>
+              <span className="text-[10px] font-medium uppercase tracking-wide text-success">Live</span>
             )}
             {deployment.rollbackOfId && (
               <span className="text-xs text-muted-foreground" title={`Re-ran deployment ${deployment.rollbackOfId}`}>
@@ -566,7 +566,7 @@ function DeploymentRow({
               {formatRelative(deployment.createdAt)} &middot; {formatDate(deployment.createdAt)}
             </p>
             {isInProgress && deployment.startedAt && (
-              <span className="text-xs text-yellow-600 font-medium">
+              <span className="text-xs text-warning font-medium">
                 <ElapsedTimer since={deployment.startedAt} />
               </span>
             )}
@@ -756,7 +756,7 @@ function FrequencyChart({
                 <div className="absolute bottom-full mb-1.5 left-1/2 -translate-x-1/2 hidden group-hover:flex flex-col items-center z-10 bg-popover border rounded px-2 py-1 text-xs whitespace-nowrap shadow-sm pointer-events-none">
                   <span className="font-medium">{formatShortDate(day.date)}</span>
                   <span>{day.total} deploy{day.total !== 1 ? 's' : ''}</span>
-                  {day.succeeded > 0 && <span className="text-green-600">{day.succeeded} ok</span>}
+                  {day.succeeded > 0 && <span className="text-success">{day.succeeded} ok</span>}
                   {day.failed > 0 && <span className="text-destructive">{day.failed} failed</span>}
                 </div>
               )}
@@ -799,7 +799,7 @@ function BuildTimeChart({
             />
             <div className="absolute bottom-full mb-1.5 left-1/2 -translate-x-1/2 hidden group-hover:flex flex-col items-center z-10 bg-popover border rounded px-2 py-1 text-xs whitespace-nowrap shadow-sm pointer-events-none">
               <span className="font-medium">{formatDuration(build.durationMs)}</span>
-              <span className={isOk ? 'text-green-600' : 'text-destructive'}>
+              <span className={isOk ? 'text-success' : 'text-destructive'}>
                 {build.status.toLowerCase()}
               </span>
             </div>
@@ -1794,7 +1794,7 @@ function AdvancedPanel({ project }: { project: ProjectDetail }): React.ReactElem
           {/* Warning */}
           <Card className="border-yellow-500/50">
             <CardHeader>
-              <CardTitle className="text-base text-yellow-600 dark:text-yellow-500">
+              <CardTitle className="text-base text-warning">
                 ⚠️ Important Notes
               </CardTitle>
             </CardHeader>
@@ -2002,7 +2002,7 @@ function DeploymentsPanel({
 
 function PrivateBadge(): React.ReactElement {
   return (
-    <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-600 dark:text-amber-400">
+    <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-warning">
       <Lock className="h-3 w-3" />
       Private
     </span>

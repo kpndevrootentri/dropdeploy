@@ -89,7 +89,7 @@ export default function GettingStartedPage(): React.ReactElement {
               </span>
             </li>
           </ul>
-          <p className="mt-2 text-xs text-muted-foreground/70 italic">
+          <p className="mt-2 text-xs text-muted-foreground italic">
             Tip: after you pick a repo Entrify auto-detects the framework — the framework selector updates automatically.
           </p>
         </Step>

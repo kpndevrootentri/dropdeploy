@@ -204,7 +204,7 @@ export function PublishPanel({
               placeholder="A one-liner that tells visitors what your tool does…"
               maxLength={140}
             />
-            <p className={cn('text-xs', shortDescription.length >= 130 ? 'text-yellow-500' : 'text-muted-foreground')}>
+            <p className={cn('text-xs', shortDescription.length >= 130 ? 'text-warning' : 'text-muted-foreground')}>
               {shortDescription.length}/140
             </p>
           </div>
@@ -268,7 +268,7 @@ export function PublishPanel({
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="pub-contact-url" className="text-xs font-normal text-muted-foreground">Contact / Support URL <span className="text-muted-foreground/60">(optional)</span></Label>
+              <Label htmlFor="pub-contact-url" className="text-xs font-normal text-muted-foreground">Contact / Support URL (optional)</Label>
               <Input
                 id="pub-contact-url"
                 {...CODE_FIELD_PROPS}

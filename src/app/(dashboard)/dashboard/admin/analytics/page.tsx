@@ -127,7 +127,7 @@ function DeployBarChart({ days }: { days: DeployDay[] }): React.ReactElement {
                 <div className="absolute bottom-full mb-1 left-1/2 -translate-x-1/2 hidden group-hover:flex flex-col items-center z-10 bg-popover border rounded px-2 py-1 text-xs whitespace-nowrap shadow-sm pointer-events-none">
                   <span className="font-medium">{formatShortDate(day.date)}</span>
                   <span>{day.total} deploys</span>
-                  {day.succeeded > 0 && <span className="text-green-600">{day.succeeded} ok</span>}
+                  {day.succeeded > 0 && <span className="text-success">{day.succeeded} ok</span>}
                   {day.failed > 0 && <span className="text-destructive">{day.failed} failed</span>}
                 </div>
               )}
@@ -383,7 +383,7 @@ export default function AdminAnalyticsPage(): React.ReactElement {
           label="Succeeded"
           value={data.deployments.succeeded.toLocaleString()}
           icon={<TrendingUp className="h-3.5 w-3.5" />}
-          accent="text-green-600"
+          accent="text-success"
         />
         <StatCard
           label="Failed"
