@@ -13,6 +13,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
 import { FrameworkLogo, FRAMEWORK_CONFIG, getProjectUrl } from '@/components/ui/framework-logo';
 import { useFetchMutation } from '@/hooks/use-fetch-mutation';
+import { fetchOrLogin } from '@/lib/fetch-or-login';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { TITLE_SUFFIX } from '@/lib/json-ld';
@@ -2234,7 +2235,7 @@ export default function ProjectDetailPage(): React.ReactElement {
   const [deployMessage, setDeployMessage] = useState<string | null>(null);
 
   const fetchProject = useCallback(() => {
-    fetch(`/api/projects/${params.id}`)
+    fetchOrLogin(`/api/projects/${params.id}`)
       .then((res) => res.json())
       .then((data) => {
         if (data?.success && data.data) {
@@ -2270,7 +2271,7 @@ export default function ProjectDetailPage(): React.ReactElement {
 
     const poll = (): void => {
       if (document.hidden) return;
-      fetch(`/api/projects/${params.id}`)
+      fetchOrLogin(`/api/projects/${params.id}`)
         .then((res) => res.json())
         .then((data) => {
           if (data?.success && data.data) {

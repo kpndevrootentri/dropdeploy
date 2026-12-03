@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useState } from 'react';
+import { fetchOrLogin } from '@/lib/fetch-or-login';
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
@@ -26,6 +27,7 @@ const DEFAULT_ERROR = 'Request failed';
 /**
  * Reusable hook for fetch mutations (POST, PUT, PATCH, DELETE).
  * Handles loading state, error from response body, and optional JSON body or FormData.
+ * A 401 sends the browser to the login page (see fetchOrLogin), so this is not for credential checks.
  */
 export function useFetchMutation<TData = unknown>(): FetchMutationResult<TData> {
   const [loading, setLoading] = useState(false);
@@ -51,7 +53,7 @@ export function useFetchMutation<TData = unknown>(): FetchMutationResult<TData> 
         if (Object.keys(customHeaders).length > 0) {
           init.headers = customHeaders;
         }
-        const res = await fetch(url, init);
+        const res = await fetchOrLogin(url, init);
         const json = await res.json().catch(() => ({}));
         if (!res.ok) {
           const message = json?.error?.message ?? DEFAULT_ERROR;
