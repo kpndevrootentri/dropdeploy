@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import type JSZip from 'jszip';
 import { Button } from '@/components/ui/button';
 import { Spotlight } from '@/components/features/spotlight';
-import { Input } from '@/components/ui/input';
+import { Input, CODE_FIELD_PROPS } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
   Dialog,
@@ -612,7 +612,7 @@ export function DragDropZone({
                   onChange={(e) => setTargetId(e.target.value || null)}
                   disabled={isBusy}
                   className={cn(
-                    'flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm',
+                    'flex h-10 w-full rounded-md border border-input bg-background px-3 text-base md:text-sm',
                     'ring-offset-background focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
                     'disabled:cursor-not-allowed disabled:opacity-50',
                   )}
@@ -635,6 +635,7 @@ export function DragDropZone({
                 </Label>
                 <Input
                   id="ddz-name"
+                  {...CODE_FIELD_PROPS}
                   value={projectName}
                   onChange={(e) => setProjectName(e.target.value)}
                   placeholder="e.g. my-portfolio"

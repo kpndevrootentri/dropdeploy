@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { Input, CODE_FIELD_PROPS } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
@@ -512,10 +512,11 @@ function AddDomainForm({
           </Label>
           <Input
             id="domain-hostname"
+            {...CODE_FIELD_PROPS}
             value={hostname}
             onChange={(e) => setHostname(e.target.value)}
             placeholder="app.yourdomain.com"
-            className="h-9 font-mono text-sm"
+            className="h-9 font-mono"
             autoFocus
             required
           />

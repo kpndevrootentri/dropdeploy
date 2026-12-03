@@ -224,7 +224,7 @@ export function ApiTokensCard(): React.ReactElement {
                 value={expiry}
                 onChange={(e) => setExpiry(e.target.value)}
                 className={cn(
-                  'flex h-9 w-full max-w-[220px] rounded-md border border-input bg-background px-3 text-sm',
+                  'flex h-9 w-full max-w-[220px] rounded-md border border-input bg-background px-3 text-base md:text-sm',
                   'ring-offset-background focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
                 )}
               >

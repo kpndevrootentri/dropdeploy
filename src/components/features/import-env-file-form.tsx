@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { Input, CODE_FIELD_PROPS } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
@@ -86,18 +86,18 @@ export function ImportEnvFileForm({
           <Label htmlFor="env-file-content" className="text-xs">Paste a .env file</Label>
           <Textarea
             id="env-file-content"
+            {...CODE_FIELD_PROPS}
             value={content}
             onChange={(e) => setContent(e.target.value)}
             rows={8}
             placeholder={'DATABASE_URL=postgres://...\nAPI_KEY="secret"'}
-            className="font-mono text-xs"
-            spellCheck={false}
+            className="font-mono md:text-xs"
             autoFocus
           />
           <Input
             type="file"
             aria-label="Load a .env file"
-            className="max-w-xs text-xs h-8"
+            className="max-w-xs md:text-xs h-8"
             onChange={handleFile}
           />
         </div>

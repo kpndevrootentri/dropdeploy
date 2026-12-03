@@ -7,7 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { Accordion, AccordionItem, AccordionTrigger, AccordionContent } from '@/components/ui/accordion';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Input } from '@/components/ui/input';
+import { Input, CODE_FIELD_PROPS } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
@@ -1292,6 +1292,7 @@ function SettingsPanel({
               <Label htmlFor="settings-name">Project name</Label>
               <Input
                 id="settings-name"
+                {...CODE_FIELD_PROPS}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 minLength={3}
@@ -1319,6 +1320,7 @@ function SettingsPanel({
                 <GitBranch className="h-4 w-4 text-muted-foreground shrink-0" />
                 <Input
                   id="settings-branch"
+                  {...CODE_FIELD_PROPS}
                   value={branch}
                   onChange={(e) => setBranch(e.target.value)}
                   placeholder="main"
@@ -1559,6 +1561,7 @@ function SettingsPanel({
             </Label>
             <Input
               id="delete-confirm"
+              {...CODE_FIELD_PROPS}
               value={deleteConfirm}
               onChange={(e) => setDeleteConfirm(e.target.value)}
               placeholder={project.name}

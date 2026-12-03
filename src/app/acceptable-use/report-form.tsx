@@ -68,7 +68,7 @@ export function ReportForm(): React.ReactElement {
         <Label htmlFor="report-reason">Reason</Label>
         <select
           id="report-reason"
-          className="h-9 w-full rounded-md border bg-background px-2 text-sm text-foreground"
+          className="h-9 w-full rounded-md border bg-background px-2 text-base md:text-sm text-foreground"
           value={reason}
           // The options are the keys of ABUSE_REASONS, so the value is always an AbuseReason.
           onChange={(e) => setReason(e.target.value as AbuseReason)}
