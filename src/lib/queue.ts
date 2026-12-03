@@ -42,6 +42,8 @@ export interface IDeploymentQueue {
    * worker already holds it: the row's claim (claimForBuild) then decides whether it builds.
    */
   remove(deploymentId: string): Promise<void>;
+  /** Whether a job of the deployment is waiting or running, so a worker may still build it. */
+  isPending(deploymentId: string): Promise<boolean>;
 }
 
 export const deploymentQueueAdapter: IDeploymentQueue = {
@@ -56,6 +58,10 @@ export const deploymentQueueAdapter: IDeploymentQueue = {
   async remove(deploymentId: string): Promise<void> {
     // Queue.remove returns 0 for a job a worker has locked, where job.remove() would throw.
     await getDeploymentQueue().remove(deploymentId);
+  },
+  async isPending(deploymentId: string): Promise<boolean> {
+    const state = await getDeploymentQueue().getJobState(deploymentId);
+    return state !== 'completed' && state !== 'failed' && state !== 'unknown';
   },
 };
 

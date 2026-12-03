@@ -1,6 +1,6 @@
-import { capBuildLog } from '@/services/deployment/build-log';
+import { capBuildLog, logAfter, loggedChars } from '@/services/deployment/build-log';
 
-const MARKER = /^… earlier output truncated \(log over 1 MB\) …\n/;
+const MARKER = /^… \d+ characters of earlier output truncated \(log over 1 MB\) …\n/;
 /** True when every surrogate is half of a pair: a lone one is a code point of its own under the u flag. */
 const wellFormed = (s: string): boolean => !/\p{Cs}/u.test(s);
 
@@ -15,7 +15,7 @@ describe('capBuildLog', () => {
     const capped = capBuildLog(log, 200);
     expect(capped.length).toBeLessThanOrEqual(200);
     expect(capped.length).toBeGreaterThan(190);
-    expect(capped).toMatch(/^… earlier output truncated \(log over 1 MB\) …\nline \d+\n/);
+    expect(capped).toMatch(new RegExp(MARKER.source + /line \d+\n/.source));
     expect(capped.endsWith('line 48\nline 49\n')).toBe(true);
     expect(capped).not.toContain('line 0\n');
   });
@@ -61,5 +61,26 @@ describe('capBuildLog', () => {
         expect(capped.endsWith(log.slice(-100))).toBe(true);
       }
     }
+  });
+});
+
+describe('loggedChars and logAfter', () => {
+  it('say where in the output a log ends, through any number of caps, and what follows an offset', () => {
+    let output = '';
+    let log = '';
+    for (let i = 0; i < 300; i++) {
+      const line = `line ${i} 🚀\n`;
+      output += line;
+      log = capBuildLog(log + line, 200);
+      expect(loggedChars(log)).toBe(output.length);
+    }
+    expect(log).toMatch(MARKER);
+    const last = 'line 299 🚀\n';
+    expect(logAfter(log, output.length - last.length)).toBe(last);
+    expect(logAfter(log, output.length)).toBe('');
+    // Output a cap cut is gone: an offset before what the log kept gives all it kept, and no part of the marker.
+    expect(logAfter(log, 0)).toBe(log.replace(MARKER, ''));
+    expect(loggedChars('a\nb\n')).toBe(4);
+    expect(logAfter('a\nb\n', 2)).toBe('b\n');
   });
 });
