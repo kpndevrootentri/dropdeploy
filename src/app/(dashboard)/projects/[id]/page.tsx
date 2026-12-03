@@ -604,16 +604,16 @@ function DeploymentRow({
             <DeploymentFailure buildStep={deployment.buildStep} failureReason={deployment.failureReason} className="mt-1" />
           )}
           {cancelError && (
-            <p className="text-xs text-destructive mt-1">{cancelError}</p>
+            <p className="text-xs text-destructive mt-1" role="alert">{cancelError}</p>
           )}
           {retryError && (
-            <p className="text-xs text-destructive mt-1">{retryError}</p>
+            <p className="text-xs text-destructive mt-1" role="alert">{retryError}</p>
           )}
           {redeployError && (
-            <p className="text-xs text-destructive mt-1">{redeployError}</p>
+            <p className="text-xs text-destructive mt-1" role="alert">{redeployError}</p>
           )}
           {rollbackError && (
-            <p className="text-xs text-destructive mt-1">{rollbackError}</p>
+            <p className="text-xs text-destructive mt-1" role="alert">{rollbackError}</p>
           )}
         </div>
         {/* empty:hidden drops the wrapper (and its gap) when no button renders */}
@@ -627,7 +627,7 @@ function DeploymentRow({
               disabled={cancelling}
             >
               {cancelling ? (
-                <Loader2 className="h-3 w-3 animate-spin" />
+                <><Loader2 className="h-3 w-3 animate-spin" /><span className="sr-only">Cancelling…</span></>
               ) : (
                 'Cancel'
               )}
@@ -642,7 +642,7 @@ function DeploymentRow({
               disabled={retrying}
             >
               {retrying ? (
-                <Loader2 className="h-3 w-3 animate-spin" />
+                <><Loader2 className="h-3 w-3 animate-spin" /><span className="sr-only">Retrying…</span></>
               ) : (
                 'Retry'
               )}
@@ -662,7 +662,7 @@ function DeploymentRow({
                   : 'Run this deployment again (same build, current environment variables)'}
             >
               {rollingBack ? (
-                <Loader2 className="h-3 w-3 animate-spin" />
+                <><Loader2 className="h-3 w-3 animate-spin" /><span className="sr-only">Rolling back…</span></>
               ) : (
                 'Roll back'
               )}
@@ -678,7 +678,7 @@ function DeploymentRow({
               title={isDeployInProgress ? 'A deployment is already in progress' : 'Redeploy from latest commit'}
             >
               {redeploying ? (
-                <Loader2 className="h-3 w-3 animate-spin" />
+                <><Loader2 className="h-3 w-3 animate-spin" /><span className="sr-only">Redeploying…</span></>
               ) : (
                 'Redeploy'
               )}
@@ -1925,8 +1925,10 @@ function DeploymentsPanel({
                   <p className="max-w-xs text-right text-xs text-destructive" role="alert">{deployError}</p>
                 )}
                 {deployMessage && (
-                  <p className="text-xs text-muted-foreground">{deployMessage}</p>
+                  <p className="text-xs text-muted-foreground" aria-hidden="true">{deployMessage}</p>
                 )}
+                {/* Always mounted, so screen readers hear the message when it fills in; the visible copy is hidden from them so it is read once. */}
+                <p role="status" className="sr-only">{deployMessage}</p>
               </div>
             )}
           </div>
@@ -1965,7 +1967,7 @@ function DeploymentsPanel({
             {hasMoreDeployments && (
               <div className="pt-1">
                 {loadMoreError && (
-                  <p className="text-xs text-destructive mb-1">{loadMoreError}</p>
+                  <p className="text-xs text-destructive mb-1" role="alert">{loadMoreError}</p>
                 )}
                 <Button
                   variant="ghost"

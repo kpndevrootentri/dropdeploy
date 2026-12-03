@@ -76,6 +76,8 @@ export function CopyValue({
           <Copy className="h-3.5 w-3.5 shrink-0 text-muted-foreground/60 group-hover:text-foreground" />
         )}
       </button>
+      {/* Always mounted, so screen readers hear the change when it fills in. */}
+      <span role="status" className="sr-only">{copied ? 'Copied' : ''}</span>
     </div>
   );
 }
