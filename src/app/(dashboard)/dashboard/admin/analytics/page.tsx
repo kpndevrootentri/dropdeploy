@@ -261,7 +261,7 @@ export default function AdminAnalyticsPage(): React.ReactElement {
       {/* ── Range picker ── */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-muted-foreground">
-          Charts and range stats cover the last {data.range} days (UTC). Totals are all-time.
+          Charts, traffic and events cover the last {data.range} days (UTC). User, project, deploy and showcase totals are all-time.
         </p>
         <div className="flex items-center gap-2">
           {loading && <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" aria-label="Loading" />}
@@ -305,7 +305,7 @@ export default function AdminAnalyticsPage(): React.ReactElement {
           icon={<Rocket className="h-3.5 w-3.5" />}
         />
         <StatCard
-          label="Proxy traffic"
+          label={`Proxy traffic (${data.range}d)`}
           value={data.traffic.totalHits.toLocaleString()}
           sub={`+${data.traffic.hitsThisWeek} this week`}
           icon={<Wifi className="h-3.5 w-3.5" />}
@@ -481,11 +481,11 @@ export default function AdminAnalyticsPage(): React.ReactElement {
         <Card>
           <CardHeader className="pb-3">
             <CardTitle className="text-sm">Traffic by device</CardTitle>
-            <CardDescription className="text-xs">All-time proxy requests by device type</CardDescription>
+            <CardDescription className="text-xs">Proxy requests in the last {data.range} days by device type</CardDescription>
           </CardHeader>
           <CardContent className="space-y-2">
             {data.traffic.totalHits === 0 ? (
-              <p className="text-xs text-muted-foreground">No traffic recorded yet.</p>
+              <p className="text-xs text-muted-foreground">No traffic in this range.</p>
             ) : (
               (Object.entries(data.traffic.deviceBreakdown) as [keyof DeviceBreakdown, number][])
                 .filter(([, count]) => count > 0)
@@ -564,7 +564,7 @@ export default function AdminAnalyticsPage(): React.ReactElement {
               <CardTitle className="text-sm">Platform events</CardTitle>
               <span className="text-xs text-muted-foreground">{data.platformEvents.thisWeek} this week</span>
             </div>
-            <CardDescription className="text-xs">All-time funnel event counts</CardDescription>
+            <CardDescription className="text-xs">Funnel event counts in the last {data.range} days</CardDescription>
           </CardHeader>
           <CardContent>
             <div className="divide-y">
