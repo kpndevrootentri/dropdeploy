@@ -726,7 +726,7 @@ Events are stored in `PlatformEvent` with optional `userId` and `meta` JSON. The
 
 ### Admin Analytics Dashboard
 
-`/dashboard/admin/analytics` is a contributor-only page showing platform-wide metrics sourced from `GET /api/admin/analytics`. A range picker (7 / 14 / 30 / 90 days, whitelisted server-side) sets the window for the per-day charts and the range-only stats; totals stay all-time.
+`/dashboard/admin/analytics` is a contributor-only page showing platform-wide metrics sourced from `GET /api/admin/analytics`. A range picker (7 / 14 / 30 / 90 days, whitelisted server-side) sets the window for the per-day charts and the range-only stats; totals stay all-time. The user, project, deploy and traffic cards also show the change from the range before (traffic only while that range is inside the proxy-hit retention).
 
 | Section | Metrics |
 |---------|---------|
@@ -735,7 +735,7 @@ Events are stored in `PlatformEvent` with optional `userId` and `meta` JSON. The
 | **Deployments** | Total, succeeded, failed, success rate, deploys this week, per-day frequency chart (total / success / failed), build time p50/p95 (successful builds, rollbacks and uploads excluded), failed deploys grouped by `buildStep`, the last 10 failed deploys in the range with step and `failureReason` (click opens the project drawer), build success rate per project type in the range |
 | **Traffic** | Total proxy hits, hits this week, per-day hits chart, device breakdown, top 10 projects by hits in the range |
 | **Showcase** | Total showcases, published count, total views, top 5 by view count |
-| **Platform Events** | Event counts by type, events this week |
+| **Activation** | Of the users who signed up in the range: how many created a project, had a deploy go live, and got a visit to a site; plus how many owners deployed in the range. Read from the tables, not `PlatformEvent` |
 
 ---
 

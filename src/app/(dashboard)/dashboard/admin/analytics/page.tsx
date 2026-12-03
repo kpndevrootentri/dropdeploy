@@ -23,23 +23,29 @@ interface RecentFailure {
 
 interface AdminAnalytics {
   range: number;
-  users: { total: number; thisWeek: number; byDay: DayCount[] };
-  projects: { total: number; thisWeek: number; byType: { type: string; count: number }[]; byDay: DayCount[] };
+  users: { total: number; thisWeek: number; inRange: number; previous: number; byDay: DayCount[] };
+  projects: {
+    total: number; thisWeek: number; inRange: number; previous: number;
+    byType: { type: string; count: number }[]; byDay: DayCount[];
+  };
   deployments: {
     total: number; succeeded: number; failed: number;
-    thisWeek: number; successRate: number | null; byDay: DeployDay[];
+    thisWeek: number; inRange: number; previous: number; successRate: number | null; byDay: DeployDay[];
     buildTimes: { p50Seconds: number | null; p95Seconds: number | null; count: number };
     failuresByStep: { step: string | null; count: number }[];
     recentFailures: RecentFailure[];
     outcomesByType: { type: string; succeeded: number; failed: number }[];
   };
   traffic: {
-    totalHits: number; hitsThisWeek: number; byDay: DayCount[]; deviceBreakdown: DeviceBreakdown;
+    totalHits: number; previous: number | null; hitsThisWeek: number; byDay: DayCount[]; deviceBreakdown: DeviceBreakdown;
     topProjects: { name: string; slug: string; hits: number }[];
     retentionDays: number;
   };
   showcase: { total: number; published: number; totalViews: number; topByViews: { name: string; slug: string; viewCount: number }[] };
-  platformEvents: { byEvent: { event: string; count: number }[]; thisWeek: number };
+  activation: {
+    funnel: { signedUp: number; createdProject: number; wentLive: number; gotTraffic: number };
+    activeUsers: number;
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -168,7 +174,7 @@ function StatCard({
 }: {
   label: string;
   value: string | number;
-  sub?: string;
+  sub?: React.ReactNode;
   icon: React.ReactNode;
   accent?: string;
 }): React.ReactElement {
@@ -183,6 +189,20 @@ function StatCard({
         {sub && <p className="text-xs text-muted-foreground mt-0.5">{sub}</p>}
       </CardContent>
     </Card>
+  );
+}
+
+/** This range's count against the one before it; nothing when there is no earlier range to compare. */
+function Change({ current, previous, range }: { current: number; previous: number | null; range: number }): React.ReactElement | null {
+  if (previous === null || (previous === 0 && current === 0)) return null;
+  if (previous === 0) return <span className="text-green-600">up from 0</span>;
+  const pct = Math.round(((current - previous) / previous) * 100);
+  if (pct === 0) return <span>same as the {range}d before</span>;
+  return (
+    <span className={pct > 0 ? 'text-green-600' : 'text-destructive'}>
+      <span aria-hidden="true">{pct > 0 ? '▲' : '▼'}</span> {Math.abs(pct)}%
+      <span className="sr-only"> {pct > 0 ? 'more' : 'fewer'} than the {range} days before</span>
+    </span>
   );
 }
 
@@ -286,8 +306,9 @@ export default function AdminAnalyticsPage(): React.ReactElement {
       {/* ── Range picker ── */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-muted-foreground">
-          Charts, traffic and events cover the last {data.range} days (UTC), and proxy traffic is kept for{' '}
-          {data.traffic.retentionDays} days. User, project, deploy and showcase totals are all-time.
+          Charts, traffic, builds and activation cover the last {data.range} days (UTC), with the change from the {data.range} days
+          before, and proxy traffic is kept for {data.traffic.retentionDays} days. User, project, deploy and showcase totals are
+          all-time.
         </p>
         <div className="flex items-center gap-2">
           {loading && <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" aria-label="Loading" />}
@@ -315,25 +336,25 @@ export default function AdminAnalyticsPage(): React.ReactElement {
         <StatCard
           label="Total users"
           value={data.users.total.toLocaleString()}
-          sub={`+${data.users.thisWeek} this week`}
+          sub={<>+{data.users.inRange} in {data.range}d <Change current={data.users.inRange} previous={data.users.previous} range={data.range} /></>}
           icon={<Users className="h-3.5 w-3.5" />}
         />
         <StatCard
           label="Total projects"
           value={data.projects.total.toLocaleString()}
-          sub={`+${data.projects.thisWeek} this week`}
+          sub={<>+{data.projects.inRange} in {data.range}d <Change current={data.projects.inRange} previous={data.projects.previous} range={data.range} /></>}
           icon={<FolderGit2 className="h-3.5 w-3.5" />}
         />
         <StatCard
           label="Total deploys"
           value={data.deployments.total.toLocaleString()}
-          sub={`${successPct} success rate`}
+          sub={<>{data.deployments.inRange} in {data.range}d <Change current={data.deployments.inRange} previous={data.deployments.previous} range={data.range} /></>}
           icon={<Rocket className="h-3.5 w-3.5" />}
         />
         <StatCard
           label={`Proxy traffic (${data.range}d)`}
           value={data.traffic.totalHits.toLocaleString()}
-          sub={`+${data.traffic.hitsThisWeek} this week`}
+          sub={<>{data.traffic.hitsThisWeek.toLocaleString()} this week <Change current={data.traffic.totalHits} previous={data.traffic.previous} range={data.range} /></>}
           icon={<Wifi className="h-3.5 w-3.5" />}
         />
       </div>
@@ -400,6 +421,40 @@ export default function AdminAnalyticsPage(): React.ReactElement {
           </CardContent>
         </Card>
       </div>
+
+      {/* ── Activation funnel ── */}
+      <Card>
+        <CardHeader className="pb-3">
+          <div className="flex items-center justify-between gap-2">
+            <CardTitle className="text-sm">Activation</CardTitle>
+            <span className="text-xs text-muted-foreground">{data.activation.activeUsers.toLocaleString()} owners deployed in this range</span>
+          </div>
+          <CardDescription className="text-xs">
+            How far the people who signed up in the last {data.range} days got, counted from their projects and deploys
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-2">
+          {data.activation.funnel.signedUp === 0 ? (
+            <p className="text-xs text-muted-foreground">No signups in this range.</p>
+          ) : (
+            ([
+              ['Signed up', data.activation.funnel.signedUp],
+              ['Has a project', data.activation.funnel.createdProject],
+              ['Went live', data.activation.funnel.wentLive],
+              ['Site got visits', data.activation.funnel.gotTraffic],
+            ] as const).map(([label, count]) => (
+              <HorizBar
+                key={label}
+                label={label}
+                count={count}
+                max={data.activation.funnel.signedUp}
+                color="bg-violet-500"
+                text={`${count.toLocaleString()} · ${Math.round((count / data.activation.funnel.signedUp) * 100)}%`}
+              />
+            ))
+          )}
+        </CardContent>
+      </Card>
 
       {/* ── Deployment health ── */}
       <div className="grid grid-cols-3 gap-3">
@@ -648,29 +703,6 @@ export default function AdminAnalyticsPage(): React.ReactElement {
           </CardContent>
         </Card>
       </div>
-
-      {/* ── Platform events ── */}
-      {data.platformEvents.byEvent.length > 0 && (
-        <Card>
-          <CardHeader className="pb-3">
-            <div className="flex items-center justify-between">
-              <CardTitle className="text-sm">Platform events</CardTitle>
-              <span className="text-xs text-muted-foreground">{data.platformEvents.thisWeek} this week</span>
-            </div>
-            <CardDescription className="text-xs">Funnel event counts in the last {data.range} days</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="divide-y">
-              {data.platformEvents.byEvent.map(({ event, count }) => (
-                <div key={event} className="flex items-center justify-between py-2">
-                  <code className="text-xs font-mono text-foreground">{event}</code>
-                  <span className="text-xs tabular-nums text-muted-foreground">{count.toLocaleString()}</span>
-                </div>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-      )}
 
       <ProjectDetailsDrawer key={detailsFor?.id} project={detailsFor} onClose={() => setDetailsFor(null)} />
     </div>

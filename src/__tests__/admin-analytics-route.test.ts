@@ -28,10 +28,11 @@ const mockPrisma = {
     ),
   },
   projectShowcase: { aggregate: query({ _count: { _all: 0 }, _sum: { viewCount: null } }), count: query(0), findMany: query([]) },
-  platformEvent: { groupBy: query([{ event: 'signup', _count: { id: 2 } }]), count: query(1) },
   $queryRaw: tracked<[TemplateStringsArray, ...unknown[]], unknown[]>((strings) => {
     const sql = strings.join('');
-    if (sql.includes('proxy_hits')) {
+    if (sql.includes('"signedUp"')) return [{ signedUp: 4, createdProject: 3, wentLive: 2, gotTraffic: 1 }];
+    if (sql.includes('COUNT(DISTINCT')) return [{ count: 2 }];
+    if (sql.includes('to_char')) {
       return [{ date: '2026-11-27', count: 3 }, { date: '2026-12-03', count: 5 }, { date: '2026-11-26', count: 99 }];
     }
     if (sql.includes('p.type')) return [{ type: 'NEXTJS', succeeded: 1, failed: 3 }];
@@ -79,7 +80,7 @@ it('counts traffic for the range from the day buckets, filling days without hits
   expect(data.traffic.totalHits).toBe(8);
   expect(data.traffic.hitsThisWeek).toBe(8);
   expect(data.traffic.deviceBreakdown).toEqual({ mobile: 2, desktop: 5, bot: 0, unknown: 1 });
-  expect(data.platformEvents).toEqual({ byEvent: [{ event: 'signup', count: 2 }], thisWeek: 1 });
+  expect(data.activation).toEqual({ funnel: { signedUp: 4, createdProject: 3, wentLive: 2, gotTraffic: 1 }, activeUsers: 2 });
   expect(data.users).toMatchObject({ total: 5, thisWeek: 5 });
   expect(data.users.byDay).toHaveLength(7);
   expect(data.deployments.byDay).toHaveLength(7);
@@ -91,11 +92,11 @@ it('takes this week\'s hits from the last 7 buckets, so they never exceed the ra
   expect(data.traffic.hitsThisWeek).toBe(8);
 });
 
-it('bounds every proxy-hit and platform-event query to the range', async () => {
+it('bounds every proxy-hit query to the range', async () => {
   await get('?days=30');
-  const since = new Date(NOW.getTime() - 30 * 24 * 60 * 60 * 1000);
 
-  // No separate hit counts: the total and this week both come from the day buckets.
+  // The total and this week come from the day buckets; the range before reaches past the
+  // 30-day retention, so it is not counted either.
   expect(mockPrisma.proxyHit.count).not.toHaveBeenCalled();
 
   // Devices and top projects start at the first bucket's midnight, the same start as the day buckets and the total.
@@ -104,9 +105,8 @@ it('bounds every proxy-hit and platform-event query to the range', async () => {
   expect(gteOf(deviceCall)).toEqual(firstBucket);
   const projectCall = mockPrisma.proxyHit.groupBy.mock.calls.find(([args]) => args.by[0] === 'projectId')!;
   expect(gteOf(projectCall)).toEqual(firstBucket);
-  expect(gteOf(mockPrisma.platformEvent.groupBy.mock.calls[0])).toEqual(since);
 
-  const hitsQuery = mockPrisma.$queryRaw.mock.calls.find(([strings]) => strings.join('').includes('proxy_hits'))!;
+  const hitsQuery = mockPrisma.$queryRaw.mock.calls.find(([strings]) => strings.join('').includes('to_char'))!;
   expect(hitsQuery.slice(1)).toEqual(['2026-11-04', expect.objectContaining({ values: [] })]);
 });
 
@@ -125,6 +125,27 @@ it('lists the range\'s latest failures with their reason and each framework\'s f
     take: 10,
   });
   expect(data.deployments.outcomesByType).toEqual([{ type: 'NEXTJS', succeeded: 1, failed: 3 }]);
+});
+
+it('counts the range before this one for each stat card, and hits only while it is inside the retention', async () => {
+  const { data } = await (await get('?days=14')).json();
+  const since = new Date(NOW.getTime() - 14 * 24 * 60 * 60 * 1000);
+  const prevSince = new Date(since.getTime() - 14 * 24 * 60 * 60 * 1000);
+  const previousWindow = { where: { createdAt: { gte: prevSince, lt: since } } };
+  expect(mockPrisma.user.count).toHaveBeenCalledWith(previousWindow);
+  expect(mockPrisma.project.count).toHaveBeenCalledWith(previousWindow);
+  expect(mockPrisma.deployment.count).toHaveBeenCalledWith(previousWindow);
+  // Hits start 14 days before the first bucket's midnight and run as long as this range does
+  // (13 days and 10 hours, to now), so flat traffic reads as no change.
+  expect(mockPrisma.proxyHit.count).toHaveBeenCalledWith({
+    where: { createdAt: { gte: new Date('2026-11-06T00:00:00.000Z'), lt: since } },
+  });
+  expect(since.getTime() - new Date('2026-11-06T00:00:00.000Z').getTime())
+    .toBe(NOW.getTime() - new Date('2026-11-20T00:00:00.000Z').getTime());
+  expect(data.traffic.previous).toBe(4);
+  expect(data.users).toMatchObject({ inRange: 0, previous: 5 });
+
+  expect((await (await get('?days=30')).json()).data.traffic.previous).toBeNull();
 });
 
 it('keeps user, project, deploy and showcase totals all-time', async () => {
