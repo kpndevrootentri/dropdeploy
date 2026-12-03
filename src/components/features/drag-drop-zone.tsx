@@ -26,8 +26,14 @@ import {
   Rocket,
   Info,
 } from 'lucide-react';
-import { cn } from '@/lib/utils';
-import { detectUploadFileType, matchUploadProject } from '@/lib/upload-utils';
+import { cn, formatBytes } from '@/lib/utils';
+import {
+  UPLOAD_MAX_EXTRACTED_BYTES,
+  UPLOAD_MAX_FILE_BYTES,
+  UPLOAD_MAX_FILES,
+  detectUploadFileType,
+  matchUploadProject,
+} from '@/lib/upload-utils';
 import { getProjectUrl } from '@/components/ui/framework-logo';
 
 function nameFromFilename(filename: string): string {
@@ -78,27 +84,46 @@ async function readAllDirectoryEntries(reader: FileSystemDirectoryReader): Promi
   return all;
 }
 
-async function readAllFilesFromEntry(
-  entry: FileSystemEntry,
-  zip: JSZip,
-  basePath = ''
-): Promise<void> {
+const BUILD_OUTPUT_HINT = 'Drop your build output folder (dist, build or out) instead.';
+
+/** A dropped folder that cannot be published as it is; the message says why. */
+class UnpublishableFolderError extends Error {}
+
+/** The zip being built for one drop, with running totals checked against the server's limits. */
+interface SiteZip {
+  zip: JSZip;
+  /** The zip folder the server publishes from: the dropped folder, or '' for several dropped items. */
+  root: string;
+  bytes: number;
+  files: number;
+}
+
+/** Adds the entry's files to the site zip, stopping as soon as the server would refuse it. */
+async function readAllFilesFromEntry(entry: FileSystemEntry, site: SiteZip, basePath = ''): Promise<void> {
   if (entry.isFile) {
-    const fileEntry = entry as FileSystemFileEntry;
-    await new Promise<void>((resolve, reject) => {
-      fileEntry.file((f) => {
-        const zipPath = basePath ? `${basePath}/${entry.name}` : entry.name;
-        zip.file(zipPath, f);
-        resolve();
-      }, reject);
-    });
-  } else if (entry.isDirectory) {
-    const dirEntry = entry as FileSystemDirectoryEntry;
-    const dirPath = basePath ? `${basePath}/${entry.name}` : entry.name;
-    const children = await readAllDirectoryEntries(dirEntry.createReader());
-    for (const child of children) {
-      await readAllFilesFromEntry(child, zip, dirPath);
+    site.files += 1;
+    if (site.files > UPLOAD_MAX_FILES) {
+      throw new UnpublishableFolderError(`Your site has more than ${UPLOAD_MAX_FILES} files. ${BUILD_OUTPUT_HINT}`);
     }
+    const file = await new Promise<File>((resolve, reject) => (entry as FileSystemFileEntry).file(resolve, reject));
+    site.bytes += file.size;
+    if (site.bytes > UPLOAD_MAX_EXTRACTED_BYTES) {
+      throw new UnpublishableFolderError(`Your site is over ${formatBytes(UPLOAD_MAX_EXTRACTED_BYTES)}. ${BUILD_OUTPUT_HINT}`);
+    }
+    site.zip.file(basePath ? `${basePath}/${entry.name}` : entry.name, file);
+    return;
+  }
+  // Never part of a static site.
+  if (!entry.isDirectory || entry.name === '.git') return;
+  // At the site root it marks a project folder; skipping it would publish the unbuilt source index.html
+  // as a blank site. Deeper ones are site files (an Expo web export keeps fonts in assets/node_modules).
+  if (entry.name === 'node_modules' && basePath === site.root) {
+    throw new UnpublishableFolderError(`This looks like your project folder, not its build output. ${BUILD_OUTPUT_HINT}`);
+  }
+  const dirPath = basePath ? `${basePath}/${entry.name}` : entry.name;
+  const children = await readAllDirectoryEntries((entry as FileSystemDirectoryEntry).createReader());
+  for (const child of children) {
+    await readAllFilesFromEntry(child, site, dirPath);
   }
 }
 
@@ -132,8 +157,8 @@ export function DragDropZone({
   const onDismissRef = useRef(onDismissHighlight);
   onDismissRef.current = onDismissHighlight;
   const dragCounterRef = useRef(0);
-  // Holds the dropped FileSystemEntry for folder uploads — avoids the window global slot.
-  const entryRef = useRef<FileSystemEntry | null>(null);
+  // The dropped folder, or several dropped items, to zip as one site — avoids the window global slot.
+  const entriesRef = useRef<FileSystemEntry[]>([]);
   // XHR ref for aborting in-flight uploads on unmount.
   const xhrRef = useRef<XMLHttpRequest | null>(null);
   const mountedRef = useRef(true);
@@ -194,63 +219,68 @@ export function DragDropZone({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [disabled]);
 
+  const showDropError = useCallback((message: string): void => {
+    setDroppedFile(null);
+    setErrorMessage(message);
+    setDropState('modal');
+    setUploadState('error');
+  }, []);
+
+  /** `name` suggests the site name and the site to replace; null (several items) suggests neither. */
+  const showDropped = useCallback((dropped: DroppedFile, name: string | null): void => {
+    setDroppedFile(dropped);
+    setProjectName(nameFromFilename(name ?? ''));
+    setTargetId(name ? matchUploadProject(name, uploadProjectsRef.current)?.id ?? null : null);
+    setDropState('modal');
+    setUploadState('idle');
+    setErrorMessage(null);
+  }, []);
+
+  const openFile = useCallback((file: File, unsupportedMessage: string): void => {
+    if (!detectUploadFileType(file)) {
+      showDropError(unsupportedMessage);
+    } else if (file.size > UPLOAD_MAX_FILE_BYTES) {
+      showDropError(`This file is over ${formatBytes(UPLOAD_MAX_FILE_BYTES)}, the upload limit.`);
+    } else {
+      showDropped({ file, folderName: null, isFolder: false }, file.name);
+    }
+  }, [showDropError, showDropped]);
+
   const handleDrop = useCallback((dataTransfer: DataTransfer | null): void => {
     if (!dataTransfer) return;
-    const items = dataTransfer.items;
-    if (!items || items.length === 0) return;
+    // Entries are only readable during the drop event, so take them all now.
+    const entries = Array.from(dataTransfer.items ?? [])
+      .map((item) => item.webkitGetAsEntry?.())
+      .filter((entry): entry is FileSystemEntry => !!entry);
 
-    const firstItem = items[0];
-    const entry = firstItem.webkitGetAsEntry?.();
-
-    if (entry?.isDirectory) {
-      setDroppedFile({ file: null, folderName: entry.name, isFolder: true });
-      setProjectName(nameFromFilename(entry.name));
-      setTargetId(matchUploadProject(entry.name, uploadProjectsRef.current)?.id ?? null);
-      entryRef.current = entry;
-      setDropState('modal');
-      setUploadState('idle');
-      setErrorMessage(null);
+    if (entries.length > 1 || entries[0]?.isDirectory) {
+      const isSeveral = entries.length > 1;
+      // A zip inside the zip would not be unpacked, so its site would be lost. Case-insensitive: entries have no MIME type.
+      if (isSeveral && entries.some((entry) => entry.isFile && /\.zip$/i.test(entry.name))) {
+        showDropError('Drop a ZIP file on its own, not together with other files.');
+        return;
+      }
+      // Several items go at the zip root, where the server needs index.html; only a lone page is renamed to it.
+      if (isSeveral && !entries.some((entry) => entry.isFile && entry.name === 'index.html')) {
+        showDropError('Include an index.html (your home page) when you drop several files, or drop one HTML page on its own.');
+        return;
+      }
+      entriesRef.current = entries;
+      showDropped(
+        { file: null, folderName: isSeveral ? `${entries[0].name} and ${entries.length - 1} more` : entries[0].name, isFolder: true },
+        isSeveral ? null : entries[0].name,
+      );
       return;
     }
 
     const file = dataTransfer.files[0];
-    if (!file) return;
-
-    if (!detectUploadFileType(file)) {
-      setDroppedFile(null);
-      setErrorMessage('Only ZIP files, HTML files, or folders are supported');
-      setDropState('modal');
-      setUploadState('error');
-      return;
-    }
-
-    setDroppedFile({ file, folderName: null, isFolder: false });
-    setProjectName(nameFromFilename(file.name));
-    setTargetId(matchUploadProject(file.name, uploadProjectsRef.current)?.id ?? null);
-    setDropState('modal');
-    setUploadState('idle');
-    setErrorMessage(null);
-  }, []);
+    if (file) openFile(file, 'Only ZIP files, HTML files, or folders are supported');
+  }, [openFile, showDropError, showDropped]);
 
   const handleFileInputChange = useCallback((e: React.ChangeEvent<HTMLInputElement>): void => {
     const file = e.target.files?.[0];
-    if (!file) return;
-
-    if (!detectUploadFileType(file)) {
-      setDroppedFile(null);
-      setErrorMessage('Only ZIP files and HTML files are supported');
-      setDropState('modal');
-      setUploadState('error');
-      return;
-    }
-
-    setDroppedFile({ file, folderName: null, isFolder: false });
-    setProjectName(nameFromFilename(file.name));
-    setTargetId(matchUploadProject(file.name, uploadProjectsRef.current)?.id ?? null);
-    setDropState('modal');
-    setUploadState('idle');
-    setErrorMessage(null);
-  }, []);
+    if (file) openFile(file, 'Only ZIP files and HTML files are supported');
+  }, [openFile]);
 
   const handleDeploy = useCallback(async (): Promise<void> => {
     if (!droppedFile && uploadState !== 'error') return;
@@ -264,20 +294,34 @@ export function DragDropZone({
     if (droppedFile?.isFolder) {
       setUploadState('zipping');
       try {
-        const entry = entryRef.current;
-        if (!entry) {
+        const entries = entriesRef.current;
+        if (entries.length === 0) {
           setUploadState('error');
           setErrorMessage('Folder reference lost — please drop the folder again.');
           return;
         }
         const { default: JSZip } = await import('jszip');
-        const zip = new JSZip();
-        await readAllFilesFromEntry(entry, zip);
-        const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } });
+        const site: SiteZip = { zip: new JSZip(), root: entries.length > 1 ? '' : entries[0].name, bytes: 0, files: 0 };
+        for (const entry of entries) {
+          await readAllFilesFromEntry(entry, site);
+        }
+        const blob = await site.zip.generateAsync(
+          { type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } },
+          ({ percent }) => setUploadProgress(Math.round(percent)),
+        );
+        if (blob.size > UPLOAD_MAX_FILE_BYTES) {
+          throw new UnpublishableFolderError(`Your site is over ${formatBytes(UPLOAD_MAX_FILE_BYTES)} even when zipped. ${BUILD_OUTPUT_HINT}`);
+        }
         fileToUpload = new File([blob], `${droppedFile.folderName ?? 'folder'}.zip`, { type: 'application/zip' });
-      } catch {
+      } catch (err) {
         setUploadState('error');
-        setErrorMessage('Failed to read the folder. Try zipping it first.');
+        if (err instanceof UnpublishableFolderError) {
+          // Trying again would fail the same way, so the drop is cleared.
+          setDroppedFile(null);
+          setErrorMessage(err.message);
+        } else {
+          setErrorMessage('Failed to read the folder. Try zipping it first.');
+        }
         return;
       }
     } else if (droppedFile?.file) {
@@ -286,6 +330,7 @@ export function DragDropZone({
       return;
     }
 
+    setUploadProgress(0);
     setUploadState('uploading');
     const formData = new FormData();
     formData.append('file', fileToUpload);
@@ -372,6 +417,8 @@ export function DragDropZone({
   const targetHost = target ? getProjectUrl(target.slug).replace(/^https?:\/\//, '') : null;
   const isBusy = uploadState === 'uploading' || uploadState === 'zipping';
   const nameTooShort = projectName.trim().length < 3;
+  // The drop was refused outright: there is nothing to name or publish.
+  const isRefused = uploadState === 'error' && !droppedFile;
 
   // Idle only: the naming dialog (dropState 'modal') must never sit under the click-catcher.
   const isSpotlit = highlighted && !disabled && dropState === 'idle';
@@ -453,7 +500,7 @@ export function DragDropZone({
           {!disabled && (
             <div className="flex flex-wrap items-center justify-center gap-2">
               {[
-                { icon: <Folder className="h-3.5 w-3.5" />, label: 'Project folder' },
+                { icon: <Folder className="h-3.5 w-3.5" />, label: 'Site folder' },
                 { icon: <FileArchive className="h-3.5 w-3.5" />, label: 'ZIP file' },
                 { icon: <FileCode className="h-3.5 w-3.5" />, label: 'HTML page' },
               ].map(({ icon, label }) => (
@@ -528,7 +575,9 @@ export function DragDropZone({
             <DialogDescription>
               {uploadState === 'success'
                 ? 'Your site was published instantly.'
-                : target
+                : isRefused
+                  ? 'Choose another file or folder.'
+                  : target
                   ? 'This replaces the live site. Earlier uploads are kept, so you can roll back from the project page.'
                   : canCreate
                     ? 'Give your site a name and hit Publish.'
@@ -546,7 +595,7 @@ export function DragDropZone({
             )}
 
             {/* New site or a new version of an existing one */}
-            {uploadState !== 'success' && uploadProjects.length > 0 && (
+            {uploadState !== 'success' && !isRefused && uploadProjects.length > 0 && (
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="ddz-target" className="font-medium">
                   Where should this go?
@@ -573,7 +622,7 @@ export function DragDropZone({
             )}
 
             {/* Project name: a replaced site keeps its own */}
-            {uploadState !== 'success' && !target && canCreate && (
+            {uploadState !== 'success' && !isRefused && !target && canCreate && (
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="ddz-name" className="font-medium">
                   What do you want to call your site?
@@ -608,14 +657,12 @@ export function DragDropZone({
                   <span className="text-muted-foreground">
                     {uploadState === 'zipping' ? 'Compressing your folder…' : 'Uploading…'}
                   </span>
-                  <span className="font-medium tabular-nums">
-                    {uploadState === 'uploading' ? `${uploadProgress}%` : ''}
-                  </span>
+                  <span className="font-medium tabular-nums">{uploadProgress}%</span>
                 </div>
                 <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
                   <div
                     className="h-full rounded-full bg-primary transition-all duration-300"
-                    style={{ width: uploadState === 'zipping' ? '8%' : `${uploadProgress}%` }}
+                    style={{ width: `${uploadProgress}%` }}
                   />
                 </div>
                 <p className="text-xs text-muted-foreground">
@@ -674,26 +721,28 @@ export function DragDropZone({
                 >
                   Cancel
                 </Button>
-                <Button
-                  size="default"
-                  onClick={() => { void handleDeploy(); }}
-                  disabled={
-                    isBusy ||
-                    !droppedFile ||
-                    (!target && (nameTooShort || !canCreate))
-                  }
-                  className="min-w-24 max-w-full"
-                >
-                  {isBusy ? (
-                    <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Publishing…</>
-                  ) : uploadState === 'error' ? (
-                    'Try again'
-                  ) : targetHost ? (
-                    <><Rocket className="mr-2 h-4 w-4 shrink-0" /><span className="truncate">Replace {targetHost}</span></>
-                  ) : (
-                    <><Rocket className="mr-2 h-4 w-4" />Publish</>
-                  )}
-                </Button>
+                {!isRefused && (
+                  <Button
+                    size="default"
+                    onClick={() => { void handleDeploy(); }}
+                    disabled={
+                      isBusy ||
+                      !droppedFile ||
+                      (!target && (nameTooShort || !canCreate))
+                    }
+                    className="min-w-24 max-w-full"
+                  >
+                    {isBusy ? (
+                      <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Publishing…</>
+                    ) : uploadState === 'error' ? (
+                      'Try again'
+                    ) : targetHost ? (
+                      <><Rocket className="mr-2 h-4 w-4 shrink-0" /><span className="truncate">Replace {targetHost}</span></>
+                    ) : (
+                      <><Rocket className="mr-2 h-4 w-4" />Publish</>
+                    )}
+                  </Button>
+                )}
               </div>
             )}
           </div>

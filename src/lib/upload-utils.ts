@@ -1,4 +1,10 @@
 export const UPLOAD_MAX_FILE_BYTES = 50 * 1024 * 1024; // 50 MB
+/** The most a whole upload request may carry: the file plus the multipart boundary, part headers and name field. */
+export const UPLOAD_MAX_REQUEST_BYTES = UPLOAD_MAX_FILE_BYTES + 64 * 1024;
+/** The most an uploaded zip may unpack to, counting every file in it. */
+export const UPLOAD_MAX_EXTRACTED_BYTES = 100 * 1024 * 1024; // 100 MB
+/** The most files an uploaded zip may hold, counting ones the server skips. */
+export const UPLOAD_MAX_FILES = 500;
 
 export type UploadFileType = 'zip' | 'html';
 
