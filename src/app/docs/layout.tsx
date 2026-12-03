@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import type { Metadata } from 'next';
 import { Button } from '@/components/ui/button';
-import { DocsSidebar } from '@/components/docs/docs-sidebar';
+import { DocsMobileNav, DocsSidebar } from '@/components/docs/docs-sidebar';
 import { getSessionFromCookies } from '@/lib/get-session';
 
 export const metadata: Metadata = {
@@ -41,6 +41,7 @@ export default async function DocsLayout({ children }: { children: React.ReactNo
           </div>
         </aside>
         <main className="flex-1 min-w-0 max-w-3xl">
+          <DocsMobileNav />
           {children}
         </main>
       </div>
