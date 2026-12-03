@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import JSZip from 'jszip';
+import type JSZip from 'jszip';
 import { Button } from '@/components/ui/button';
 import { Spotlight } from '@/components/features/spotlight';
 import { Input } from '@/components/ui/input';
@@ -270,6 +270,7 @@ export function DragDropZone({
           setErrorMessage('Folder reference lost — please drop the folder again.');
           return;
         }
+        const { default: JSZip } = await import('jszip');
         const zip = new JSZip();
         await readAllFilesFromEntry(entry, zip);
         const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } });
