@@ -10,6 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { adminRequest } from '@/components/admin/admin-request';
 import type { EmailUsage, TestEmailResult } from '@/services/email';
 import type { SesAccount } from '@/lib/email';
+import { formatDateTime } from '@/lib/utils';
 
 /** The platform settings this page edits; 0 means no limit. */
 const QUOTA_FIELDS = [
@@ -285,7 +286,7 @@ export default function AdminEmailPage(): React.ReactElement {
                   {usage.recentFailures.map((failure) => (
                     <tr key={failure.id} className="border-b align-top">
                       <td className="py-2 pr-4 whitespace-nowrap text-muted-foreground">
-                        {new Date(failure.createdAt).toLocaleString()}
+                        {formatDateTime(failure.createdAt)}
                       </td>
                       <td className="py-2 pr-4">{failure.kind}</td>
                       <td className="py-2 pr-4">{failure.recipient}</td>

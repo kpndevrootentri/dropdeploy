@@ -8,7 +8,8 @@ import { Button } from '@/components/ui/button';
 import { CopyValue } from '@/components/ui/copy-value';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { adminRequest } from '@/components/admin/admin-request';
-import { NoPasswordPill, batchStage, formatDay } from '@/components/admin/batch-status';
+import { NoPasswordPill, batchStage } from '@/components/admin/batch-status';
+import { formatDate, formatDateTime, formatStatus } from '@/lib/utils';
 import { AddStudentsDialog } from '@/components/features/add-students-dialog';
 import { getProjectUrl } from '@/components/ui/framework-logo';
 import { DeploymentFailure, isOlderVersionLive } from '@/components/features/deployment-failure';
@@ -59,7 +60,7 @@ const STATUS_STYLE: Record<string, string> = {
 function Status({ status }: { status: string }): React.ReactElement {
   return (
     <span className={`inline-block px-2 py-0.5 rounded text-xs font-medium ${STATUS_STYLE[status] ?? 'bg-muted text-muted-foreground'}`}>
-      {status}
+      {formatStatus(status)}
     </span>
   );
 }
@@ -138,7 +139,7 @@ export default function BatchProjectsPage({ params }: { params: Promise<{ cohort
           <div className="min-w-0">
             <h1 className="text-xl font-semibold tracking-tight">{cohort.name}</h1>
             <p className="text-sm text-muted-foreground">
-              {cohort.program} · {formatDay(cohort.startsAt)} – {formatDay(cohort.endsAt)}
+              {cohort.program} · {formatDate(cohort.startsAt)} – {formatDate(cohort.endsAt)}
             </p>
           </div>
           {stage !== 'Archived' && (
@@ -187,7 +188,7 @@ export default function BatchProjectsPage({ params }: { params: Promise<{ cohort
                     </div>
                     {s.name && <div className="text-xs text-muted-foreground">{s.email}</div>}
                   </td>
-                  <td className="hidden whitespace-nowrap py-3 pr-4 text-xs sm:table-cell">{formatDay(s.joinedAt)}</td>
+                  <td className="hidden whitespace-nowrap py-3 pr-4 text-xs sm:table-cell">{formatDate(s.joinedAt)}</td>
                   <td className="py-3 text-right tabular-nums">{s.projectCount}</td>
                 </tr>
               ))}
@@ -300,7 +301,7 @@ export default function BatchProjectsPage({ params }: { params: Promise<{ cohort
                   aria-pressed={log?.id === d.id}
                   className={`px-2 py-1 rounded-md text-xs border ${log?.id === d.id ? 'bg-muted' : 'hover:bg-muted/50'}`}
                 >
-                  {new Date(d.createdAt).toLocaleString()} · {d.status}
+                  {formatDateTime(d.createdAt)} · {formatStatus(d.status)}
                 </button>
               ))}
             </div>

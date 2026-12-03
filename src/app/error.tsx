@@ -12,8 +12,8 @@ export default function Error({
   return (
     <ErrorPageContent
       digits={['5', '0', '0']}
-      title="Internal Server Error"
-      description="Something went wrong on our end. Please try again."
+      title="Something went wrong"
+      description="This page hit an unexpected error. Please try again."
       actions={
         <>
           <button onClick={reset} className="ep-btn ep-btn-primary">

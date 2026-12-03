@@ -12,7 +12,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { CopyValue } from '@/components/ui/copy-value';
 import { adminRequest } from '@/components/admin/admin-request';
-import { extractEmails } from '@/lib/utils';
+import { extractEmails, NETWORK_ERROR } from '@/lib/utils';
 import type { PasswordLinkKind } from '@/services/invite';
 
 interface BulkResult {
@@ -49,9 +49,9 @@ export function inviteUrl(path: string): string {
   return `${window.location.origin}${path}`;
 }
 
-/** fetch rejects with a TypeError when no answer came back; adminRequest's own errors carry the API's message. */
+/** adminRequest's errors carry the API's message, or NETWORK_ERROR when no answer came back. */
 export function failureMessage(err: unknown): string {
-  return err instanceof Error && !(err instanceof TypeError) ? err.message : 'Network error';
+  return err instanceof Error ? err.message : NETWORK_ERROR;
 }
 
 export function CreateUserDialog({

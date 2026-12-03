@@ -1,3 +1,5 @@
+import { NETWORK_ERROR } from '@/lib/utils';
+
 /**
  * Calls an admin API route and returns its `data`, or throws an Error carrying
  * the API's message. Errors arrive as `{ error: { code, message } }` from
@@ -10,6 +12,9 @@ export async function adminRequest<T>(url: string, init?: { method?: string; bod
     ...(init?.body !== undefined
       ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(init.body) }
       : {}),
+  }).catch(() => {
+    // fetch rejects only when no answer came back (offline, DNS, dropped connection).
+    throw new Error(NETWORK_ERROR);
   });
   const body = await res.json().catch(() => ({}));
   if (!res.ok || body?.success === false) {

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { formatDateTime, formatStatus } from '@/lib/utils';
 
 interface AdminAction {
   id: string;
@@ -12,10 +13,6 @@ interface AdminAction {
   meta: unknown;
   createdAt: string;
 }
-
-/** USER_ROLE_CHANGED → "User role changed". */
-const humanize = (action: string): string =>
-  action.charAt(0) + action.slice(1).toLowerCase().replace(/_/g, ' ');
 
 export default function AdminAuditPage(): React.ReactElement {
   const [actions, setActions] = useState<AdminAction[]>([]);
@@ -65,10 +62,10 @@ export default function AdminAuditPage(): React.ReactElement {
               return (
                 <tr key={a.id} className="border-b align-top">
                   <td className="py-2 pr-4 whitespace-nowrap text-muted-foreground">
-                    {new Date(a.createdAt).toLocaleString()}
+                    {formatDateTime(a.createdAt)}
                   </td>
                   <td className="py-2 pr-4">{a.actorEmail}</td>
-                  <td className="py-2 pr-4 whitespace-nowrap font-medium">{humanize(a.action)}</td>
+                  <td className="py-2 pr-4 whitespace-nowrap font-medium">{formatStatus(a.action)}</td>
                   <td className="py-2 pr-4">
                     <span className="text-xs text-muted-foreground mr-1">{a.targetType.toLowerCase()}</span>
                     {a.targetLabel}

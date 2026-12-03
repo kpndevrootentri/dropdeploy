@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Loader2, RefreshCw, Trash2, Star } from 'lucide-react';
 import { adminRequest } from '@/components/admin/admin-request';
+import { formatDateTime } from '@/lib/utils';
 
 interface AdminDomain {
   id: string;
@@ -25,7 +26,7 @@ const STATUS_STYLE: Record<string, string> = {
   PROVISIONING: 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200',
 };
 
-const when = (iso: string | null): string => (iso ? new Date(iso).toLocaleString() : '—');
+const when = (iso: string | null): string => (iso ? formatDateTime(iso) : '—');
 
 export default function AdminDomainsPage(): React.ReactElement {
   const [domains, setDomains] = useState<AdminDomain[]>([]);

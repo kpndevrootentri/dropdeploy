@@ -4,6 +4,7 @@
 import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { browser, fetchOrLogin } from '@/lib/fetch-or-login';
 import { useFetchMutation } from '@/hooks/use-fetch-mutation';
+import { NETWORK_ERROR } from '@/lib/utils';
 import { ImpersonationBanner } from '@/components/features/impersonation-banner';
 
 const reply = (status: number, body: unknown = {}) => ({ status, ok: status < 400, json: async () => body });
@@ -82,6 +83,15 @@ describe('useFetchMutation', () => {
     });
     expect(result.current.error).toBe('Too many deploys');
     expect(assign).not.toHaveBeenCalled();
+  });
+
+  it('says the server could not be reached when the request never gets an answer', async () => {
+    global.fetch = jest.fn(async () => { throw new TypeError('Failed to fetch'); }) as never;
+    const { result } = renderHook(() => useFetchMutation());
+    await act(async () => {
+      expect(await result.current.execute({ url: '/api/projects/p1/deploy', method: 'POST' })).toBeNull();
+    });
+    expect(result.current.error).toBe(NETWORK_ERROR);
   });
 });
 

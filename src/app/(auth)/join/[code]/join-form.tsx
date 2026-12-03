@@ -6,8 +6,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { NETWORK_ERROR_MESSAGE } from '@/lib/fetch-or-login';
 import { getClientSession } from '@/lib/client-session';
+import { formatDate, NETWORK_ERROR } from '@/lib/utils';
 
 interface Preview {
   name: string;
@@ -16,12 +16,10 @@ interface Preview {
   endsAt: string;
 }
 
-const day = (iso: string): string => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
-
 async function post(url: string, body: unknown): Promise<{ ok: boolean; message?: string }> {
   // A rejected fetch never reached the server: the caller resets the button and the form keeps its values.
   const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
-  if (!res) return { ok: false, message: NETWORK_ERROR_MESSAGE };
+  if (!res) return { ok: false, message: NETWORK_ERROR };
   const json = await res.json().catch(() => ({}));
   return { ok: res.ok && json?.success !== false, message: json?.error?.message ?? json?.error };
 }
@@ -85,7 +83,7 @@ export function JoinForm({ code }: { code: string }): React.ReactElement {
       <CardHeader>
         <CardTitle className="text-center">Join {preview.name}</CardTitle>
         <CardDescription className="text-center">
-          {preview.program} · {day(preview.startsAt)} – {day(preview.endsAt)}
+          {preview.program} · {formatDate(preview.startsAt)} – {formatDate(preview.endsAt)}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">

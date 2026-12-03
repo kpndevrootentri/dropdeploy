@@ -10,6 +10,7 @@ import { Badge } from '@/components/ui/badge';
 import { CopyValue } from '@/components/ui/copy-value';
 import { Bell, Loader2, Plus, Trash2 } from 'lucide-react';
 import { DEFAULT_NOTIFICATION_EVENTS, type NotificationEvent } from '@/lib/notification-events';
+import { formatDateTime, NETWORK_ERROR } from '@/lib/utils';
 
 interface Hook {
   id: string;
@@ -31,7 +32,7 @@ const KIND_LABEL: Record<Hook['kind'], string> = { slack: 'Slack', discord: 'Dis
 
 function statusText(hook: Hook): string {
   if (!hook.lastStatus || !hook.lastAttemptAt) return 'Nothing sent yet';
-  const when = new Date(hook.lastAttemptAt).toLocaleString();
+  const when = formatDateTime(hook.lastAttemptAt);
   return /^2\d\d$/.test(hook.lastStatus)
     ? `Delivered (${hook.lastStatus}) ${when}`
     : `Last delivery failed (${hook.lastStatus}) ${when}`;
@@ -81,7 +82,7 @@ export function NotificationsPanel({ projectId }: { projectId: string }): React.
       setUrl('');
       fetchHooks();
     } catch {
-      setError('Something went wrong');
+      setError(NETWORK_ERROR);
     } finally {
       setSaving(false);
     }
@@ -90,7 +91,7 @@ export function NotificationsPanel({ projectId }: { projectId: string }): React.
   const handleDelete = async (hookId: string): Promise<void> => {
     setError(null);
     const res = await fetch(`/api/projects/${projectId}/notifications/${hookId}`, { method: 'DELETE' }).catch(() => null);
-    if (!res?.ok) setError(res ? await errorMessage(res, 'Failed to remove') : 'Something went wrong');
+    if (!res?.ok) setError(res ? await errorMessage(res, 'Failed to remove') : NETWORK_ERROR);
     fetchHooks();
   };
 

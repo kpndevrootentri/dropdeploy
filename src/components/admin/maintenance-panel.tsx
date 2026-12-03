@@ -6,7 +6,7 @@ import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { adminRequest } from '@/components/admin/admin-request';
-import { formatBytes } from '@/lib/utils';
+import { formatBytes, formatDate, formatDateTime } from '@/lib/utils';
 import type { CleanupResult } from '@/services/admin/admin-tools.service';
 
 type Action = 'orphans' | 'images' | 'proxy-hits';
@@ -138,11 +138,11 @@ export function MaintenancePanel(): React.ReactElement {
         warning="Analytics loses this history for good."
         describe={(p) => ({
           count: p.count,
-          summary: `Delete ${p.count.toLocaleString()} proxy hits older than ${p.retentionDays} days (before ${new Date(p.cutoff).toLocaleDateString()}).`,
+          summary: `Delete ${p.count.toLocaleString()} proxy hits older than ${p.retentionDays} days (before ${formatDate(p.cutoff)}).`,
         })}
         render={(p) => (
           <p className="text-xs">
-            {p.count.toLocaleString()} rows older than {p.retentionDays} days (before {new Date(p.cutoff).toLocaleString()}).
+            {p.count.toLocaleString()} rows older than {p.retentionDays} days (before {formatDateTime(p.cutoff)}).
           </p>
         )}
         runBody={(p) => ({ retentionDays: p.retentionDays })}

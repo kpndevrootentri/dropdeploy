@@ -10,7 +10,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { adminRequest } from '@/components/admin/admin-request';
-import { JoiningPill, StagePill, batchStage, formatDay, isJoinable } from '@/components/admin/batch-status';
+import { JoiningPill, StagePill, batchStage, isJoinable } from '@/components/admin/batch-status';
+import { formatDate } from '@/lib/utils';
 
 interface AdminCohort {
   id: string;
@@ -129,7 +130,7 @@ export default function AdminBatchesPage(): React.ReactElement {
                       <Link href={href} onClick={(e) => e.stopPropagation()} className="font-medium underline-offset-4 hover:underline">{c.name}</Link>
                       <div className="text-xs text-muted-foreground">{c.program}</div>
                     </td>
-                    <td className="hidden whitespace-nowrap px-4 py-3 text-xs text-muted-foreground md:table-cell">{formatDay(c.startsAt)} – {formatDay(c.endsAt)}</td>
+                    <td className="hidden whitespace-nowrap px-4 py-3 text-xs text-muted-foreground md:table-cell">{formatDate(c.startsAt)} – {formatDate(c.endsAt)}</td>
                     <td className="px-4 py-3"><StagePill stage={batchStage(c)} /></td>
                     <td className="px-4 py-3">
                       <JoiningPill open={joinable} />

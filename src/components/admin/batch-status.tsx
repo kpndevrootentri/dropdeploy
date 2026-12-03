@@ -17,9 +17,6 @@ const AMBER = 'bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200
 
 const STAGE_STYLE: Record<BatchStage, string> = { Active: GREEN, Upcoming: BLUE, Ended: GREY, Archived: GREY };
 
-export const formatDay = (iso: string): string =>
-  new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
-
 export function batchStage(batch: Omit<BatchDates, 'joinOpen'>): BatchStage {
   if (batch.archivedAt) return 'Archived';
   const now = Date.now();

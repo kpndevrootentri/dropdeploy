@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { ProjectDetailsDrawer } from '@/components/admin/project-details-drawer';
-import { formatBytes } from '@/lib/utils';
+import { formatBytes, formatDateTime } from '@/lib/utils';
 import {
   Users, FolderGit2, Rocket, Wifi, TrendingUp, Activity,
   BarChart2, Eye, Loader2, ExternalLink,
@@ -68,10 +68,6 @@ interface AdminAnalytics {
 function formatShortDate(dateStr: string): string {
   const d = new Date(dateStr + 'T12:00:00');
   return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-}
-
-function formatDateTime(iso: string): string {
-  return new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
 function errorRate({ views, errors }: SiteHealth): string {

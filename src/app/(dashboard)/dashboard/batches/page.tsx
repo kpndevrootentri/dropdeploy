@@ -5,14 +5,13 @@ import Link from 'next/link';
 import { GraduationCap } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { adminRequest } from '@/components/admin/admin-request';
+import { formatDate } from '@/lib/utils';
 
 interface Membership {
   role: 'STUDENT' | 'MENTOR';
   joinedAt: string;
   cohort: { id: string; name: string; program: string; startsAt: string; endsAt: string };
 }
-
-const day = (iso: string): string => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 
 export default function MyBatchesPage(): React.ReactElement {
   const [memberships, setMemberships] = useState<Membership[] | null>(null);
@@ -42,7 +41,7 @@ export default function MyBatchesPage(): React.ReactElement {
               {cohort.name}
             </CardTitle>
             <CardDescription>
-              {cohort.program} · {day(cohort.startsAt)} – {day(cohort.endsAt)} · you are a {role === 'MENTOR' ? 'mentor' : 'student'}
+              {cohort.program} · {formatDate(cohort.startsAt)} – {formatDate(cohort.endsAt)} · you are a {role === 'MENTOR' ? 'mentor' : 'student'}
             </CardDescription>
           </CardHeader>
           <CardContent className="text-sm">

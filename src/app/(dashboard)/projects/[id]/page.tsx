@@ -14,7 +14,7 @@ import { FrameworkLogo, FRAMEWORK_CONFIG, getProjectUrl } from '@/components/ui/
 import { useFetchMutation } from '@/hooks/use-fetch-mutation';
 import { fetchOrLogin } from '@/lib/fetch-or-login';
 import { toast } from 'sonner';
-import { cn } from '@/lib/utils';
+import { cn, formatDate, formatDateTime, formatRelative, formatStatus, NETWORK_ERROR } from '@/lib/utils';
 import { TITLE_SUFFIX } from '@/lib/json-ld';
 import { ProjectTerminal } from '@/components/features/terminal';
 import { EnvVarsPanel } from '@/components/features/env-vars-panel';
@@ -168,34 +168,9 @@ function StatusBadge({ status }: { status: string }): React.ReactElement {
   return (
     <Badge variant={variant} className="text-xs font-normal">
       <StatusIcon status={status} />
-      <span className="ml-1.5">{status.charAt(0) + status.slice(1).toLowerCase()}</span>
+      <span className="ml-1.5">{formatStatus(status)}</span>
     </Badge>
   );
-}
-
-function formatDate(dateStr: string): string {
-  const d = new Date(dateStr);
-  return d.toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
-
-function formatRelative(dateStr: string): string {
-  const now = Date.now();
-  const then = new Date(dateStr).getTime();
-  const diffMs = now - then;
-  const diffSec = Math.floor(diffMs / 1000);
-  if (diffSec < 60) return 'just now';
-  const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `${diffMin}m ago`;
-  const diffHr = Math.floor(diffMin / 60);
-  if (diffHr < 24) return `${diffHr}h ago`;
-  const diffDay = Math.floor(diffHr / 24);
-  return `${diffDay}d ago`;
 }
 
 const BUILD_STEPS = [
@@ -487,14 +462,14 @@ function DeploymentRow({
         `/api/projects/${projectId}/deployments/${deployment.id}/retry`,
         { method: 'POST' }
       );
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setRetryError(data?.error?.message ?? 'Retry failed');
       } else {
         onRetried();
       }
     } catch {
-      setRetryError('Something went wrong');
+      setRetryError(NETWORK_ERROR);
     } finally {
       setRetrying(false);
     }
@@ -508,14 +483,14 @@ function DeploymentRow({
         `/api/projects/${projectId}/deployments/${deployment.id}/cancel`,
         { method: 'POST' }
       );
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setCancelError(data?.error?.message ?? 'Cancel failed');
       } else {
         onRetried();
       }
     } catch {
-      setCancelError('Something went wrong');
+      setCancelError(NETWORK_ERROR);
     } finally {
       setCancelling(false);
     }
@@ -529,14 +504,14 @@ function DeploymentRow({
         `/api/projects/${projectId}/deployments/${deployment.id}/rollback`,
         { method: 'POST' }
       );
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setRollbackError(data?.error?.message ?? 'Rollback failed');
       } else {
         onRetried();
       }
     } catch {
-      setRollbackError('Something went wrong');
+      setRollbackError(NETWORK_ERROR);
     } finally {
       setRollingBack(false);
     }
@@ -547,14 +522,14 @@ function DeploymentRow({
     setRedeploying(true);
     try {
       const res = await fetch(`/api/projects/${projectId}/deploy`, { method: 'POST' });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setRedeployError(data?.error?.message ?? 'Redeploy failed');
       } else {
         onRetried();
       }
     } catch {
-      setRedeployError('Something went wrong');
+      setRedeployError(NETWORK_ERROR);
     } finally {
       setRedeploying(false);
     }
@@ -586,7 +561,7 @@ function DeploymentRow({
           </div>
           <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5 mt-0.5">
             <p className="text-xs text-muted-foreground">
-              {formatRelative(deployment.createdAt)} &middot; {formatDate(deployment.createdAt)}
+              {formatRelative(deployment.createdAt)} &middot; {formatDateTime(deployment.createdAt)}
             </p>
             {isInProgress && deployment.startedAt && (
               <span className="text-xs text-warning font-medium">
@@ -823,7 +798,7 @@ function BuildTimeChart({
             <div className="absolute bottom-full mb-1.5 left-1/2 -translate-x-1/2 hidden group-hover:flex flex-col items-center z-10 bg-popover border rounded px-2 py-1 text-xs whitespace-nowrap shadow-sm pointer-events-none">
               <span className="font-medium">{formatDuration(build.durationMs)}</span>
               <span className={isOk ? 'text-success' : 'text-destructive'}>
-                {build.status.toLowerCase()}
+                {formatStatus(build.status)}
               </span>
             </div>
           </div>
@@ -1214,7 +1189,7 @@ function SettingsPanel({
           useStaticHosting: isStaticEligible ? useStaticHosting : undefined,
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setSaveError(data?.error?.message ?? 'Failed to save');
       } else {
@@ -1223,7 +1198,7 @@ function SettingsPanel({
         onUpdated();
       }
     } catch {
-      setSaveError('Something went wrong');
+      setSaveError(NETWORK_ERROR);
     } finally {
       setSaving(false);
     }
@@ -1239,7 +1214,7 @@ function SettingsPanel({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ isPrivate: next }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setIsPrivate(!next); // revert on failure
         setPrivacyError(data?.error?.message ?? 'Failed to update');
@@ -1248,7 +1223,7 @@ function SettingsPanel({
       }
     } catch {
       setIsPrivate(!next);
-      setPrivacyError('Something went wrong');
+      setPrivacyError(NETWORK_ERROR);
     } finally {
       setPrivacySaving(false);
     }
@@ -1266,7 +1241,7 @@ function SettingsPanel({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ autoDeploy: next }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setAutoDeploy(previous); // revert on failure
         setAutoDeployError(data?.error?.message ?? 'Failed to update');
@@ -1277,7 +1252,7 @@ function SettingsPanel({
       }
     } catch {
       setAutoDeploy(previous);
-      setAutoDeployError('Something went wrong');
+      setAutoDeployError(NETWORK_ERROR);
     } finally {
       setAutoDeploySaving(false);
     }
@@ -1289,13 +1264,13 @@ function SettingsPanel({
     try {
       const res = await fetch(`/api/projects/${project.id}`, { method: 'DELETE' });
       if (!res.ok) {
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
         setDeleteError(data?.error?.message ?? 'Failed to delete');
       } else {
         router.push('/dashboard');
       }
     } catch {
-      setDeleteError('Something went wrong');
+      setDeleteError(NETWORK_ERROR);
     } finally {
       setDeleting(false);
     }
@@ -1951,7 +1926,7 @@ function OverviewPanel({
             )}
             <div>
               <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-1">Status</p>
-              <span className="text-sm">{project.stoppedAt ? 'Stopped' : isInProgress ? 'Deploying' : isDeployed ? 'Live' : 'Inactive'}</span>
+              <span className="text-sm">{project.stoppedAt ? 'Stopped' : isInProgress ? 'Deploying' : isDeployed ? 'Deployed' : 'Inactive'}</span>
             </div>
             {project.githubUrl && (
               <div className="sm:col-span-2 lg:col-span-3">

@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input, CODE_FIELD_PROPS } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
-import { cn } from '@/lib/utils';
+import { cn, formatRelative, NETWORK_ERROR } from '@/lib/utils';
 import { CopyValue } from '@/components/ui/copy-value';
 import type { DomainStatus, DomainView, DnsInstruction } from '@/types/domain.types';
 import {
@@ -103,17 +103,6 @@ const TONE_CLASS: Record<StatusCopy['tone'], string> = {
   good: 'text-success',
   bad: 'text-destructive',
 };
-
-/** "2 minutes ago" — coarse on purpose; precision here would be noise. */
-function timeAgo(iso: string | null, now: number): string | null {
-  if (!iso) return null;
-  const seconds = Math.max(0, Math.round((now - new Date(iso).getTime()) / 1000));
-  if (seconds < 45) return 'just now';
-  const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `${minutes} minute${minutes === 1 ? '' : 's'} ago`;
-  const hours = Math.round(minutes / 60);
-  return `${hours} hour${hours === 1 ? '' : 's'} ago`;
-}
 
 /** Ticks so relative timestamps stay honest without a re-fetch. */
 function useClock(active: boolean): number {
@@ -238,7 +227,7 @@ function DomainCard({
   const now = useClock(settling && active);
   const copy = statusCopy(domain);
   const step = stepOf(domain.status);
-  const checked = timeAgo(domain.lastCheckedAt, now);
+  const checked = domain.lastCheckedAt ? formatRelative(domain.lastCheckedAt, now) : null;
 
   // Records stay open through the whole setup, because that is the work. Once
   // the domain is live they are just clutter, so they collapse away.
@@ -262,7 +251,7 @@ function DomainCard({
         onChanged();
       }
     } catch {
-      setError('Could not reach Entrify. Check your connection and try again.');
+      setError(NETWORK_ERROR);
     } finally {
       setBusy(null);
     }
@@ -485,7 +474,7 @@ function AddDomainForm({
         onCreated();
       }
     } catch {
-      setError('Could not reach Entrify. Check your connection and try again.');
+      setError(NETWORK_ERROR);
     } finally {
       setSaving(false);
     }
