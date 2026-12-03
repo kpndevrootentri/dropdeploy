@@ -6,7 +6,7 @@ import { serveStaticFile, STATIC_FILE_HEADER, STATIC_SIZE_HEADER } from '@/lib/s
 import { isOverDailyLimit, mayHandOff, meterResponse, secondsUntilUtcMidnight } from '@/lib/site-bandwidth';
 import { getSiteToken, isAuthSetCookie, withoutAuthCookie } from '@/lib/auth-cookie';
 import { getConfig } from '@/lib/config';
-import { mayServeTenant } from '@/lib/platform-host';
+import { isPlatformHost, mayServeTenant } from '@/lib/platform-host';
 import { publicLocation } from '@/lib/upstream-location';
 import { secretMatches } from '@/lib/secret-matches';
 import { projectAccessService } from '@/services/project-access';
@@ -120,9 +120,10 @@ function downloadName(disposition: string, path: string[]): string {
 }
 
 /**
- * Returns a 3D isometric HTML page showing `status`, for private URLs and sites over their limit.
+ * Returns a 3D isometric HTML page showing `status`, for visitors a site cannot be shown to.
+ * `heading`, `message` and `link.label` are written as HTML: pass fixed text only.
  */
-function errorPage(status: number, heading: string, message: string): NextResponse {
+function errorPage(status: number, heading: string, message: string, link?: { href: string; label: string }): NextResponse {
   const html = `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -244,6 +245,17 @@ function errorPage(status: number, heading: string, message: string): NextRespon
     color: #475569;
     line-height: 1.6;
   }
+  .btn {
+    display: inline-block;
+    margin-top: 24px;
+    padding: 9px 20px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 500;
+    color: #0a0a0a;
+    background: #c4b5fd;
+    text-decoration: none;
+  }
 </style>
 </head>
 <body>
@@ -259,6 +271,7 @@ function errorPage(status: number, heading: string, message: string): NextRespon
     <h2>${heading}</h2>
     <div class="divider"></div>
     <p>${message}</p>
+    ${link ? `<a class="btn" target="_blank" rel="noopener" href="${link.href.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')}">${link.label}</a>` : ''}
   </div>
 </body>
 </html>`;
@@ -267,6 +280,15 @@ function errorPage(status: number, heading: string, message: string): NextRespon
     status,
     headers: { 'Content-Type': 'text/html; charset=utf-8' },
   });
+}
+
+/** The styled page for a browser; fetch and XHR callers of the site keep getting `{ error }` JSON. */
+function visitorError(request: NextRequest, status: number, error: string, heading: string, message: string): NextResponse {
+  const response = request.headers.get('accept')?.includes('text/html')
+    ? errorPage(status, heading, message)
+    : NextResponse.json({ error }, { status });
+  response.headers.set('Vary', 'Accept');
+  return response;
 }
 
 /**
@@ -313,16 +335,14 @@ async function handler(
   });
 
   if (!deployment) {
-    return NextResponse.json(
-      { error: `No active deployment found for "${slug}"` },
-      { status: 404 }
-    );
+    return visitorError(request, 404, `No active deployment found for "${slug}"`,
+      'Site not found', 'There is no site at this address. Check the link, or ask the person who shared it.');
   }
 
   // An admin stop or the owner's suspension takes the site down. Checked here
   // because a static site has no container to stop.
   if (deployment.project.stoppedAt || deployment.project.user.suspendedAt) {
-    return NextResponse.json({ error: 'This site is unavailable.' }, { status: 503 });
+    return visitorError(request, 503, 'This site is unavailable.', 'Site paused', "This site isn't available right now.");
   }
 
   // ── Private URL gate ─────────────────────────────────────────────────────
@@ -340,6 +360,7 @@ async function handler(
   if (deployment.project.isPrivate) {
     const token = getSiteToken(request);
     let authorized = false;
+    let signedIn = false;
 
     if (token) {
       try {
@@ -348,7 +369,9 @@ async function handler(
         const user = await authService.verifySiteSession(token);
         // Someone still on an invited or admin-reset password signs in with a password
         // they didn't choose; like every API route, the site waits until they set their own.
-        authorized = !user.mustResetPassword && await projectAccessService.canView(
+        // They see the sign-in page: signing in sends them on to set their password.
+        signedIn = !user.mustResetPassword;
+        authorized = signedIn && await projectAccessService.canView(
           { id: deployment.project.id, userId: deployment.project.userId, cohortId: deployment.project.cohortId },
           { userId: user.userId, email: user.email, role: user.role },
         );
@@ -358,7 +381,17 @@ async function handler(
     }
 
     if (!authorized) {
-      return errorPage(401, 'Access Denied', "You don't have permission to view this page.");
+      if (signedIn) {
+        return errorPage(401, 'Access Denied', "You don't have access to this site. Ask its owner to add you.");
+      }
+      // Signing in sets the site-view cookie on BASE_DOMAIN only, so it cannot help on a custom domain.
+      if (!isPlatformHost(request.headers.get('host') ?? '', BASE_DOMAIN)) {
+        return errorPage(401, 'Access Denied', "You don't have permission to view this page.");
+      }
+      // Absolute, or the link would resolve on the tenant host.
+      const dashboard = getConfig().NEXT_PUBLIC_APP_URL?.replace(/\/+$/, '');
+      return errorPage(401, 'Access Denied', 'This site is private. Sign in to Entrify, then reload this page.',
+        dashboard ? { href: `${dashboard}/login`, label: 'Sign in' } : undefined);
     }
   }
   // ─────────────────────────────────────────────────────────────────────────
@@ -390,10 +423,8 @@ async function handler(
       edgeRoot: handOff ? STATIC_SERVE_DIR : undefined,
     });
     if (!response) {
-      return NextResponse.json(
-        { error: 'Static files not found. Try redeploying.' },
-        { status: 404 }
-      );
+      return visitorError(request, 404, 'Static files not found. Try redeploying.',
+        'Page not found', 'This site has nothing to show yet. Try again later.');
     }
     if (deployment.project.isPrivate) response.headers.set('Cache-Control', PRIVATE_CACHE_CONTROL);
     if (!targetPath.startsWith('/_next') && targetPath !== '/favicon.ico') {
@@ -410,10 +441,8 @@ async function handler(
   }
 
   if (!deployment.containerPort) {
-    return NextResponse.json(
-      { error: `No active deployment found for "${slug}"` },
-      { status: 404 }
-    );
+    return visitorError(request, 404, `No active deployment found for "${slug}"`,
+      'Site not found', 'There is no site at this address. Check the link, or ask the person who shared it.');
   }
 
   const targetUrl = `http://127.0.0.1:${deployment.containerPort}${targetPath}${request.nextUrl.search}`;
@@ -462,15 +491,11 @@ async function handler(
     });
   } catch {
     if (headersTimeout.signal.aborted) {
-      return NextResponse.json(
-        { error: `The deployed app did not respond within ${UPSTREAM_HEADERS_TIMEOUT_MS / 1000}s.` },
-        { status: 504 }
-      );
+      return visitorError(request, 504, `The deployed app did not respond within ${UPSTREAM_HEADERS_TIMEOUT_MS / 1000}s.`,
+        'Site not responding', 'Try again in a minute.');
     }
-    return NextResponse.json(
-      { error: 'Failed to reach the deployed app. It may still be starting up.' },
-      { status: 502 }
-    );
+    return visitorError(request, 502, 'Failed to reach the deployed app. It may still be starting up.',
+      'Site is starting up', 'Try again in a minute.');
   } finally {
     clearTimeout(timer);
   }
