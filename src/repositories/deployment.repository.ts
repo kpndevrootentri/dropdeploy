@@ -19,7 +19,7 @@ const LIVE_CONTAINER_SELECT = {
 /** A container the proxy is serving, with what the health sweep needs about its project. */
 export type LiveContainer = Prisma.DeploymentGetPayload<{ select: typeof LIVE_CONTAINER_SELECT }>;
 
-const SUMMARY_SELECT = {
+export const SUMMARY_SELECT = {
   id: true, status: true, containerPort: true, subdomain: true, buildStep: true, failureReason: true, commitHash: true,
   servingMethod: true, imageTag: true, rollbackOfId: true, startedAt: true, completedAt: true,
   projectId: true, createdAt: true, updatedAt: true,

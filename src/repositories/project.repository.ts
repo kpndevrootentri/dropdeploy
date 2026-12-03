@@ -1,6 +1,7 @@
 import type { Project, Prisma, SourceType } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { isReservedSlug } from '@/lib/reserved-slugs';
+import { SUMMARY_SELECT } from '@/repositories/deployment.repository';
 import type { CreateProjectDto, UpdateProjectDto } from '@/types/project.types';
 
 /** A project for the admin pages: its owner, its batch's name and its latest deployment. */
@@ -63,7 +64,7 @@ export class ProjectRepository implements IProjectRepository {
     return prisma.project.findUnique({
       where: { id },
       include: {
-        deployments: { orderBy: { createdAt: 'desc' }, take: 5 },
+        deployments: { orderBy: { createdAt: 'desc' }, take: 5, select: SUMMARY_SELECT },
       },
     });
   }
@@ -72,7 +73,7 @@ export class ProjectRepository implements IProjectRepository {
     return prisma.project.findMany({
       where: { userId },
       include: {
-        deployments: { orderBy: { createdAt: 'desc' }, take: 1 },
+        deployments: { orderBy: { createdAt: 'desc' }, take: 1, select: SUMMARY_SELECT },
       },
     });
   }
