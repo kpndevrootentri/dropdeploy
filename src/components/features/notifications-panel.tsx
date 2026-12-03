@@ -136,8 +136,8 @@ export function NotificationsPanel({ projectId }: { projectId: string }): React.
                 </div>
                 <Button
                   variant="ghost"
-                  size="icon"
-                  className="h-7 w-7 shrink-0 text-destructive hover:text-destructive"
+                  size="icon-xs"
+                  className="shrink-0 text-destructive hover:text-destructive"
                   onClick={() => { void handleDelete(hook.id); }}
                   title="Remove notification"
                   aria-label={`Remove notification to ${hook.host}`}

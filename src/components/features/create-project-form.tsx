@@ -597,7 +597,7 @@ function ProviderButton({
             <p className="truncate text-[11px] text-muted-foreground">@{info.username}</p>
           </div>
         </div>
-        <Button type="button" variant="secondary" size="sm" onClick={onPick} className="h-7 shrink-0 px-2.5 text-xs">
+        <Button type="button" variant="secondary" size="xs" onClick={onPick} className="shrink-0 px-2.5">
           Browse
           <ChevronDown className="ml-1 h-3 w-3" />
         </Button>

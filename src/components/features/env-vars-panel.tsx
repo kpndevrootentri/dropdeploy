@@ -141,7 +141,7 @@ function EnvVarRow({
 
   return (
     <div className="group border rounded-lg px-4 py-3 space-y-2">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         {/* Key: takes its own line when the row is too narrow for it and the actions */}
         <div className="flex items-center gap-2 min-w-0 grow basis-56">
           <code className="text-sm font-mono font-medium truncate">{envVar.key}</code>
@@ -167,11 +167,10 @@ function EnvVarRow({
         <span className="hidden sm:inline text-sm text-muted-foreground font-mono">••••••••</span>
 
         {/* Actions */}
-        <div className="ml-auto flex items-center gap-1 shrink-0">
+        <div className="ml-auto flex items-center gap-4 shrink-0">
           <Button
             variant="ghost"
-            size="sm"
-            className="h-7 text-xs"
+            size="xs"
             onClick={() => {
               setEditing(!editing);
               setError(null);
@@ -181,13 +180,13 @@ function EnvVarRow({
             {editing ? 'Cancel' : 'Update'}
           </Button>
           {confirmingDelete ? (
-            <span className="flex items-center gap-1">
+            <span className="flex items-center gap-4">
               <span className="text-[11px] text-muted-foreground">Delete it?</span>
               <Button
                 type="button"
                 variant="ghost"
-                size="sm"
-                className="h-7 text-xs text-destructive hover:text-destructive"
+                size="xs"
+                className="text-destructive hover:text-destructive"
                 disabled={deleting}
                 aria-label={deleting ? 'Deleting' : `Yes, delete ${envVar.key}`}
                 onClick={() => void handleDelete()}
@@ -197,8 +196,7 @@ function EnvVarRow({
               <Button
                 type="button"
                 variant="ghost"
-                size="sm"
-                className="h-7 text-xs"
+                size="xs"
                 // The delete button that had focus is gone; land on the safe choice.
                 autoFocus
                 disabled={deleting}
@@ -210,8 +208,8 @@ function EnvVarRow({
           ) : (
             <Button
               variant="ghost"
-              size="icon"
-              className="h-7 w-7 text-destructive hover:text-destructive"
+              size="icon-xs"
+              className="text-destructive hover:text-destructive"
               onClick={() => {
                 setConfirmingDelete(true);
                 setError(null);
@@ -488,7 +486,7 @@ export function EnvVarsPanel({
                 {isUpload ? 'Saved. Uploaded sites do not use environment variables.' : 'Saved. Redeploy to apply.'}
               </p>
               {onRedeploy && (
-                <Button variant="outline" size="sm" className="h-7 gap-1.5 text-xs shrink-0" onClick={onRedeploy}>
+                <Button variant="outline" size="xs" className="gap-1.5 shrink-0" onClick={onRedeploy}>
                   <Rocket className="h-3.5 w-3.5" />
                   Redeploy
                 </Button>

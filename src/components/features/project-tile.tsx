@@ -170,10 +170,10 @@ export function ProjectTile({
               <span className="truncate text-muted-foreground" title={url}>
                 {url}
               </span>
-              <div className="ml-auto flex shrink-0 gap-0.5">
+              <div className="ml-auto flex shrink-0 gap-4">
                 <Button
                   variant="ghost"
-                  size="icon"
+                  size="icon-xs"
                   className="h-6 w-6"
                   onClick={() => onCopyUrl(url)}
                   title="Copy URL"
@@ -185,7 +185,7 @@ export function ProjectTile({
                     <Copy className="h-3.5 w-3.5" />
                   )}
                 </Button>
-                <Button variant="ghost" size="icon" className="h-6 w-6" asChild>
+                <Button variant="ghost" size="icon-xs" className="h-6 w-6" asChild>
                   <a
                     href={url}
                     target="_blank"

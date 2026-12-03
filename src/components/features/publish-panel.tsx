@@ -161,11 +161,11 @@ export function PublishPanel({
             </p>
             <p className="text-xs text-muted-foreground truncate">{`${typeof window !== 'undefined' ? window.location.origin : ''}/explore/${projectSlug}`}</p>
           </div>
-          <div className="flex shrink-0 gap-1">
-            <Button variant="ghost" size="icon" className="h-7 w-7" onClick={handleCopyLink} title="Copy link" aria-label="Copy link">
+          <div className="flex shrink-0 gap-4">
+            <Button variant="ghost" size="icon-xs" onClick={handleCopyLink} title="Copy link" aria-label="Copy link">
               {copied ? <Check className="h-3.5 w-3.5 text-green-600" /> : <Copy className="h-3.5 w-3.5" />}
             </Button>
-            <Button variant="ghost" size="icon" className="h-7 w-7" asChild>
+            <Button variant="ghost" size="icon-xs" asChild>
               <a href={exploreUrl} target="_blank" rel="noopener noreferrer" title="View public page" aria-label="View public page">
                 <ExternalLink className="h-3.5 w-3.5" />
               </a>
