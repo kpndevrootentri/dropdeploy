@@ -330,6 +330,49 @@ describe('removeSupersededImages', () => {
   });
 });
 
+describe('removeProjectImages', () => {
+  /** A daemon holding images of two projects, answering listImages by its label filter as Docker does. */
+  function daemon() {
+    const images = [
+      { Id: 'sha256:latest', Labels: { 'dropdeploy.slug': 'shop' }, RepoTags: ['dropdeploy/shop:latest', 'dropdeploy/shop:d-dep3'] },
+      { Id: 'sha256:rollback', Labels: { 'dropdeploy.slug': 'shop' }, RepoTags: ['dropdeploy/shop:d-dep2'] },
+      { Id: 'sha256:dangling', Labels: { 'dropdeploy.slug': 'shop' }, RepoTags: [] },
+      { Id: 'sha256:other', Labels: { 'dropdeploy.slug': 'shop-old' }, RepoTags: ['dropdeploy/shop-old:latest'] },
+    ];
+    const { svc, docker } = service();
+    docker.listImages.mockImplementation((async ({ filters }: { filters: { label: string[] } }) => {
+      const [key, value] = filters.label[0].split('=');
+      return images.filter((i) => i.Labels[key as 'dropdeploy.slug'] === value);
+    }) as never);
+    const removes: Record<string, jest.Mock> = Object.fromEntries(images.map((i) => [i.Id, jest.fn().mockResolvedValue(undefined)]));
+    docker.getImage.mockImplementation(((id: string) => ({ remove: removes[id] })) as never);
+    return { svc, docker, removes };
+  }
+
+  it("force-removes every image of the slug, rollback tags included, and none of another project's", async () => {
+    const { svc, docker, removes } = daemon();
+    await svc.removeProjectImages('shop');
+    expect(docker.listImages).toHaveBeenCalledWith({ filters: { label: ['dropdeploy.slug=shop'] } });
+    for (const id of ['sha256:latest', 'sha256:rollback', 'sha256:dangling']) expect(removes[id]).toHaveBeenCalledWith({ force: true });
+    expect(removes['sha256:other']).not.toHaveBeenCalled();
+  });
+
+  it('carries on past an image already gone or refused', async () => {
+    const { svc, removes } = daemon();
+    removes['sha256:latest'].mockRejectedValue({ statusCode: 404 });
+    removes['sha256:rollback'].mockRejectedValue(new Error('image is being used by running container'));
+    await expect(svc.removeProjectImages('shop')).resolves.toBeUndefined();
+    expect(removes['sha256:dangling']).toHaveBeenCalled();
+  });
+
+  it('gives up quietly when the images cannot be listed', async () => {
+    const { svc, docker } = service();
+    docker.listImages.mockRejectedValue(new Error('daemon down'));
+    await expect(svc.removeProjectImages('shop')).resolves.toBeUndefined();
+    expect(docker.getImage).not.toHaveBeenCalled();
+  });
+});
+
 describe('findAvailablePort', () => {
   it('skips excluded and busy ports', async () => {
     const { svc } = service();

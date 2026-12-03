@@ -7,6 +7,7 @@ import { deploymentQueueAdapter, type IDeploymentQueue } from '@/lib/queue';
 import { dockerService, type DockerService } from '@/services/docker';
 import { candidateContainerName } from '@/services/docker/docker.service';
 import { PLATFORM_RESOURCE_SLUGS } from '@/lib/reserved-slugs';
+import { findLeftoverCandidates } from '@/lib/orphan-containers';
 import { gitService, type IGitService, type GitCredentials } from '@/services/git';
 import { DJANGO_SETTINGS_FILE, DJANGO_WSGI_FILE, isPublicBuildEnv, WORDPRESS_CONFIG_FILE } from '@/services/docker/dockerfile.templates';
 import { startsPrivate } from '@/types/project.types';
@@ -300,6 +301,34 @@ export class DeploymentService {
   }
 
   /**
+   * Settles `-next-` candidate containers a deploy left behind (the worker
+   * stopped mid-deploy). Run at worker start, after recoverStuckDeployments:
+   * the candidate of a deployment still QUEUED or BUILDING is kept, that of a
+   * live one already serves the site and is promoted, any other is removed.
+   */
+  async settleLeftoverCandidates(): Promise<void> {
+    // Containers first: a deploy that starts after this read cannot have its candidate in the list.
+    const containers = await this.docker.listLabelledContainers();
+    const owners = await this.deploymentRepo.findUnfinishedOrLive();
+    const keep = new Set(owners.map((d) => candidateContainerName(d.project.slug, d.id)));
+    for (const c of findLeftoverCandidates(containers, keep)) {
+      log.info('Removing leftover candidate container', { container: c.name });
+      await this.docker.stopAndRemoveContainer(c.name);
+    }
+    // Keyed by the container's own slug label too: another project's slug may itself end in `-next-<id8>`.
+    const labelled = new Set(containers.map((c) => `${c.slug}/${c.name}`));
+    for (const d of owners) {
+      const candidate = candidateContainerName(d.project.slug, d.id);
+      if (d.status !== 'DEPLOYED' || !labelled.has(`${d.project.slug}/${candidate}`)) continue;
+      log.info('Promoting the live candidate container', { container: candidate });
+      // One failed rename must not leave every later live candidate unpromoted.
+      await this.docker.promoteContainer(d.project.slug, candidate).catch((err) =>
+        log.warn('Promoting the live candidate container failed', { container: candidate, error: String(err) }),
+      );
+    }
+  }
+
+  /**
    * Enqueues the next held-back QUEUED deployment for a project after the current build finishes.
    * Called by the worker after each completed or failed job.
    */
@@ -400,6 +429,8 @@ export class DeploymentService {
     // An image tag this run created; removed again if the deploy fails, since
     // only successful deployments are rollback targets (and pruned).
     let createdTag: string | null = null;
+    // The candidate container whose switch to live failed: removed once the deployment is marked failed.
+    let unswitchedCandidate: string | null = null;
     // Redacted from the failure reason and from the app's startup output in the log.
     let envValues: string[] = [];
 
@@ -636,13 +667,23 @@ export class DeploymentService {
         // Traffic moves here, atomically: the proxy reads the live port from
         // this row, cached for at most PROXY_CACHE_TTL_MS, which the old
         // container's grace period in retireLiveContainer outlasts.
-        await this.goLive(project, {
-          deploymentId,
-          projectId: project.id,
-          subdomain: project.slug,
-          data: { buildLog, containerPort, servingMethod: 'CONTAINER', completedAt: new Date() },
-          deploymentCreatedAt: deployment.createdAt,
-        });
+        try {
+          await this.goLive(project, {
+            deploymentId,
+            projectId: project.id,
+            subdomain: project.slug,
+            data: { buildLog, containerPort, servingMethod: 'CONTAINER', completedAt: new Date() },
+            deploymentCreatedAt: deployment.createdAt,
+          });
+        } catch (err) {
+          // The switch committed and only its reply was lost: the candidate serves the site, so promote it.
+          const live = await this.deploymentRepo.findById(deploymentId).then((d) => d?.status === 'DEPLOYED', () => false);
+          if (!live) {
+            unswitchedCandidate = candidate;
+            throw err;
+          }
+          log.warn('Going live reported an error, but the deployment is live', { deploymentId, error: String(err) });
+        }
         await this.docker.promoteContainer(project.slug, candidate);
         // The previous build's image lost its tag to this one and its
         // container is gone; nothing else will ever remove it.
@@ -665,11 +706,13 @@ export class DeploymentService {
         completedAt: new Date(),
         ...(createdTag ? { imageTag: null } : {}),
       });
-      if (createdTag) {
-        // Kept only when this run failed after going live: the tag is then the live deployment's image.
-        const live = !markedFailed && (await this.deploymentRepo.findById(deploymentId))?.status === 'DEPLOYED';
-        if (!live) await this.docker.removeImage(createdTag);
-      }
+      // Kept only when this run failed after going live, or that cannot be read back: the tag and the
+      // candidate then serve the live deployment (worker start promotes the candidate). A missing row
+      // (the project was deleted mid-deploy) serves nothing.
+      const live = !markedFailed && (await this.deploymentRepo.findById(deploymentId).then((d) => d?.status === 'DEPLOYED', () => true));
+      // The candidate first: its image cannot go while it still runs.
+      if (unswitchedCandidate && !live) await this.docker.stopAndRemoveContainer(unswitchedCandidate);
+      if (createdTag && !live) await this.docker.removeImage(createdTag);
       // Signal SSE subscribers that the build ended (with failure)
       getRedisConnection().publish(redisChannel, '__DONE__').catch(() => {});
       void this.notifications.deploymentFinished(deploymentId);
