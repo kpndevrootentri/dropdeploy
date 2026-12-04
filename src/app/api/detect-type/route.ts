@@ -3,6 +3,8 @@ import { getSession } from '@/lib/get-session';
 import { detectFromRawUrl } from '@/lib/type-detector';
 import { gitProviderService } from '@/services/git-provider';
 import { handleApiError } from '@/lib/api-error';
+import { sourceOfRepoUrl } from '@/lib/git-url';
+import { GitReconnectRequiredError } from '@/lib/errors';
 import { z } from 'zod';
 
 const schema = z.object({
@@ -21,14 +23,17 @@ export async function POST(req: NextRequest): Promise<NextResponse<unknown>> {
     const body = await req.json();
     const { repoUrl, branch } = schema.parse(body);
 
-    const source = repoUrl.includes('gitlab.com') ? 'GITLAB' : 'GITHUB';
+    // By host, so a token is only ever sent to its own provider.
+    const source = sourceOfRepoUrl(repoUrl);
     let token: string | undefined;
     try {
-      token = (await gitProviderService.getTokenForDeployment(session.userId, source)) ?? undefined;
-    } catch {
-      // No connected provider — try public access
+      token = (await gitProviderService.getTokenOrReconnect(session.userId, source)) ?? undefined;
+    } catch (err) {
+      if (err instanceof GitReconnectRequiredError) throw err;
+      // Token unreadable or GitLab unreachable — try public access
     }
 
+    // A token the provider refuses throws GitReconnectRequiredError, answered as 409 for the form's Reconnect.
     const result = await detectFromRawUrl(repoUrl, branch, token);
     return NextResponse.json({ success: true, data: result });
   } catch (error) {

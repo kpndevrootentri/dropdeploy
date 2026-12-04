@@ -46,6 +46,8 @@ export interface IGitProviderService {
   listByUser(userId: string): Promise<GitProviderInfo[]>;
   /** Returns decrypted access token, auto-refreshing GitLab tokens if near expiry. */
   getTokenForDeployment(userId: string, provider: SourceType): Promise<string | null>;
+  /** As getTokenForDeployment, but a GitLab refresh that was rejected (connection removed) throws GitReconnectRequiredError. */
+  getTokenOrReconnect(userId: string, provider: SourceType): Promise<string | null>;
   listRepos(userId: string, provider: GitSource, query: string, page: number): Promise<RepoItem[]>;
 }
 
@@ -103,6 +105,11 @@ export class GitProviderService implements IGitProviderService {
   async getTokenForDeployment(userId: string, provider: SourceType): Promise<string | null> {
     const record = await this.repo.findByUserAndProvider(userId, provider);
     return record ? this.tokenFor(record) : null;
+  }
+
+  async getTokenOrReconnect(userId: string, provider: SourceType): Promise<string | null> {
+    const record = await this.repo.findByUserAndProvider(userId, provider);
+    return record ? await this.tokenFor(record) ?? this.refreshFailed(record) : null;
   }
 
   async listRepos(userId: string, provider: GitSource, query: string, page: number): Promise<RepoItem[]> {

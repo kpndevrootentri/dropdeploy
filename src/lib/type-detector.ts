@@ -1,6 +1,8 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import type { ProjectType } from '@/types/project.types';
+import { GitReconnectRequiredError } from '@/lib/errors';
+import type { GitSource } from '@/lib/git-url';
 
 export interface DetectionResult {
   type: ProjectType;
@@ -99,14 +101,18 @@ function parseRepoUrl(repoUrl: string): { host: 'github' | 'gitlab'; owner: stri
   }
 }
 
-async function fetchRaw(url: string, headers: Record<string, string> = {}): Promise<string | null> {
+/** The file's text, or null when it is missing or unreachable. `tokenOf` names the provider whose token the headers carry. */
+async function fetchRaw(url: string, headers: Record<string, string> = {}, tokenOf?: GitSource): Promise<string | null> {
+  let res: Response;
   try {
-    const res = await fetch(url, { headers, signal: AbortSignal.timeout(5000) });
-    if (!res.ok) return null;
-    return await res.text();
+    res = await fetch(url, { headers, signal: AbortSignal.timeout(5000) });
   } catch {
     return null;
   }
+  // A refused token: guessing from the files left unread would pick the wrong framework.
+  if (res.status === 401 && tokenOf) throw new GitReconnectRequiredError(tokenOf);
+  if (!res.ok) return null;
+  return res.text().catch(() => null);
 }
 
 export async function detectFromRawUrl(
@@ -136,13 +142,14 @@ export async function detectFromRawUrl(
     `https://gitlab.com/${owner}/${repo}/-/raw/${branch}/${file}`;
 
   const headers: Record<string, string> = {};
+  const tokenOf: GitSource | undefined = token ? (host === 'github' ? 'GITHUB' : 'GITLAB') : undefined;
   if (token) {
     headers['Authorization'] = `Bearer ${token}`;
     if (host === 'github') headers['Accept'] = 'application/vnd.github.raw+json';
   }
 
   const probe = async (file: string): Promise<string | null> => {
-    const result = await fetchRaw(makeUrl(file), headers);
+    const result = await fetchRaw(makeUrl(file), headers, tokenOf);
     // For public GitLab repos without a token, fall back to the raw URL
     if (result === null && host === 'gitlab' && !token) {
       return fetchRaw(makeGitLabRawUrl(file));

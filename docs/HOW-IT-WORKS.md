@@ -357,7 +357,7 @@ flowchart TD
 - **First deploy:** Clones into `PROJECTS_DIR/<slug>/` (default: `~/.dropdeploy/projects/`).
 - **Subsequent deploys:** Fetches latest, switches branch if needed, hard-resets to `origin/<branch>`.
 - Repos persist across deployments for faster subsequent builds.
-- If authentication fails (token revoked, repo not found), a user-friendly error is surfaced: _"Go to Settings → Git Connections and reconnect your account."_
+- If git refuses a stored token (`Authentication failed`, `could not read Username`, HTTP 401), the failure reason is the reconnect sentence: _"Your GitHub connection has expired or was revoked. Reconnect GitHub in account Settings → Git Connections to continue."_ If git accepts the token but cannot read the repo (HTTP 403 or repo not found), it says the connected account cannot read it and that an organization owner may need to approve the app. Without a stored token, it says to connect the account there if the repository is private.
 
 ### Step 5: Select Dockerfile template
 

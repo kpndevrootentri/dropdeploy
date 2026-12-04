@@ -38,9 +38,11 @@ export class InvalidLinkError extends AppError {
  */
 export class GitReconnectRequiredError extends AppError {
   static readonly CODE = 'GIT_RECONNECT_REQUIRED';
-  constructor(provider: GitSource) {
+  /** `pointToSettings` says where to reconnect, for messages shown where there is no Reconnect button. */
+  constructor(provider: GitSource, { pointToSettings = false }: { pointToSettings?: boolean } = {}) {
     const label = GIT_SOURCE_LABELS[provider];
-    super(GitReconnectRequiredError.CODE, `Your ${label} connection has expired or was revoked. Reconnect ${label} to continue.`, 409);
+    const where = pointToSettings ? ' in account Settings → Git Connections' : '';
+    super(GitReconnectRequiredError.CODE, `Your ${label} connection has expired or was revoked. Reconnect ${label}${where} to continue.`, 409);
   }
 }
 

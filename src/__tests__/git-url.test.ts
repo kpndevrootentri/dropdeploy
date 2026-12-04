@@ -1,4 +1,4 @@
-import { parseSafeRepoUrl, hostMatchesSource, repoFullNameFromUrl, gitlabPathFromUrl, compareUrl } from '@/lib/git-url';
+import { parseSafeRepoUrl, hostMatchesSource, sourceOfRepoUrl, repoFullNameFromUrl, gitlabPathFromUrl, compareUrl } from '@/lib/git-url';
 import { ValidationError } from '@/lib/errors';
 
 describe('parseSafeRepoUrl', () => {
@@ -63,6 +63,14 @@ describe('hostMatchesSource', () => {
     expect(hostMatchesSource('gitlab.com', 'GITLAB')).toBe(true);
     expect(hostMatchesSource('github.com', 'GITLAB')).toBe(false);
     expect(hostMatchesSource('gitlab.com', 'GITHUB')).toBe(false);
+  });
+});
+
+describe('sourceOfRepoUrl', () => {
+  it('goes by the host, not the path, and treats an unparsable URL as GitHub', () => {
+    expect(sourceOfRepoUrl('https://www.gitlab.com/group/sub/app')).toBe('GITLAB');
+    expect(sourceOfRepoUrl('https://github.com/acme/gitlab.com-notes')).toBe('GITHUB');
+    expect(sourceOfRepoUrl('gitlab.com/group/app')).toBe('GITHUB');
   });
 });
 
