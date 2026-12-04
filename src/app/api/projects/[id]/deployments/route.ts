@@ -4,6 +4,7 @@ import { projectService } from '@/services/project';
 import { deploymentService } from '@/services/deployment';
 import { deploymentRepository } from '@/repositories/deployment.repository';
 import { handleApiError } from '@/lib/api-error';
+import { toPublicDeployment } from '@/lib/public-project';
 
 const PAGE_LIMIT = 5;
 
@@ -37,7 +38,7 @@ export async function GET(
     ]);
     const previousDeployedCommit = await deploymentService.previousDeployedCommit(id, deployments);
 
-    return NextResponse.json({ success: true, data: { deployments, total, previousDeployedCommit } });
+    return NextResponse.json({ success: true, data: { deployments: deployments.map(toPublicDeployment), total, previousDeployedCommit } });
   } catch (error) {
     return handleApiError(error);
   }

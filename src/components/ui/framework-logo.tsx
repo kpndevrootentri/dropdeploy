@@ -7,11 +7,11 @@ const BASE_DOMAIN =
     ? process.env.NEXT_PUBLIC_BASE_DOMAIN
     : 'domain.in';
 
-/** True when app is running on localhost (dev); use port-based deploy URLs when available. */
+/** Browser twin of isLocalDev() in lib/project-url: the server sends container ports only then. */
 function isLocalhostDev(): boolean {
   if (typeof process === 'undefined') return false;
   const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? '';
-  return appUrl.includes('localhost') || process.env.NEXT_PUBLIC_USE_LOCALHOST_DEPLOY_URL === 'true';
+  return process.env.NODE_ENV !== 'production' && appUrl.includes('localhost');
 }
 
 export const FRAMEWORK_CONFIG = {

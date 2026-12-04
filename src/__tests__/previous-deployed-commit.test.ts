@@ -34,8 +34,8 @@ const { GET: getProject } = require('@/app/api/projects/[id]/route');
 const { GET: getDeployments } = require('@/app/api/projects/[id]/deployments/route');
 /* eslint-enable @typescript-eslint/no-require-imports */
 
-const newest = { id: 'd2', createdAt: new Date('2026-11-02T00:00:00Z') };
-const oldest = { id: 'd1', createdAt: new Date('2026-11-01T00:00:00Z') };
+const newest = { id: 'd2', createdAt: new Date('2026-11-02T00:00:00Z'), containerPort: null };
+const oldest = { id: 'd1', createdAt: new Date('2026-11-01T00:00:00Z'), containerPort: null };
 const ctx = { params: Promise.resolve({ id: 'p1' }) };
 const req = (path: string): NextRequest => new NextRequest(`http://localhost:3001${path}`);
 

@@ -9,4 +9,3 @@ Object.assign(process.env, {
 });
 // A localhost NEXT_PUBLIC_APP_URL turns project links into /api/proxy/<slug> URLs.
 delete process.env.NEXT_PUBLIC_APP_URL;
-delete process.env.NEXT_PUBLIC_USE_LOCALHOST_DEPLOY_URL;

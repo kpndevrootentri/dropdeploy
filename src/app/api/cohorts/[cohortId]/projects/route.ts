@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/get-session';
 import { cohortService } from '@/services/cohort';
 import { handleApiError } from '@/lib/api-error';
+import { withPublicDeployments } from '@/lib/public-project';
 
 /**
  * GET /api/cohorts/[cohortId]/projects – the batch's projects with owner and latest deployment.
@@ -14,7 +15,7 @@ export async function GET(
   try {
     const session = await getSession(req);
     const { cohortId } = await params;
-    return NextResponse.json({ success: true, data: await cohortService.listProjects(cohortId, session) });
+    return NextResponse.json({ success: true, data: (await cohortService.listProjects(cohortId, session)).map(withPublicDeployments) });
   } catch (error) {
     return handleApiError(error);
   }
