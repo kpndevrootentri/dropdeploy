@@ -3,6 +3,7 @@
 import { Suspense, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { clearClientSession } from '@/lib/client-session';
 import { safeRedirectPath } from '@/lib/safe-redirect';
 import { Eye, EyeOff } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -37,6 +38,8 @@ function LoginForm(): React.ReactElement {
         setLoading(false);
         return;
       }
+      // router.push keeps the page's scripts: drop any session cached before login.
+      clearClientSession();
       // The login redirect drops a #fragment such as /settings#api-tokens; the browser kept it on this URL.
       router.push(from.includes('#') ? from : from + window.location.hash);
       router.refresh();

@@ -7,16 +7,11 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { GitProviderPanel } from '@/components/features/git-provider-panel';
 import { ApiTokensCard } from '@/components/settings/api-tokens-card';
+import { getClientSession, type ClientSession } from '@/lib/client-session';
 import { AlertCircle, CheckCircle2, KeyRound, User } from 'lucide-react';
 
-interface Session {
-  userId: string;
-  email: string;
-  role: string;
-}
-
 export default function SettingsPage(): React.ReactElement {
-  const [session, setSession] = useState<Session | null>(null);
+  const [session, setSession] = useState<ClientSession | null>(null);
   const [sessionLoading, setSessionLoading] = useState(true);
 
   // Password change state
@@ -28,12 +23,9 @@ export default function SettingsPage(): React.ReactElement {
   const [passwordLoading, setPasswordLoading] = useState(false);
 
   useEffect(() => {
-    fetch('/api/auth/session')
-      .then((r) => r.json())
-      .then((d) => {
-        if (d?.success && d?.data) setSession(d.data);
-      })
-      .catch(() => {})
+    // A failed lookup leaves the account fields empty; getClientSession drops failures, so the next load tries again.
+    getClientSession()
+      .then(setSession, () => {})
       .finally(() => setSessionLoading(false));
   }, []);
 

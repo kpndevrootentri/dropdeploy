@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { NETWORK_ERROR_MESSAGE } from '@/lib/fetch-or-login';
+import { getClientSession } from '@/lib/client-session';
 
 interface Preview {
   name: string;
@@ -38,9 +39,8 @@ export function JoinForm({ code }: { code: string }): React.ReactElement {
       .then((r) => r.json())
       .then((body) => (body?.success ? setPreview(body.data) : setInvalid(body?.error?.message ?? 'This join link is invalid or no longer open')))
       .catch(() => setInvalid('Could not load this join link'));
-    fetch('/api/auth/session')
-      .then((r) => r.json())
-      .then((body) => setSignedInAs(body?.data?.email ?? null))
+    getClientSession()
+      .then((session) => setSignedInAs(session?.email ?? null))
       .catch(() => setSignedInAs(null));
   }, [code]);
 
