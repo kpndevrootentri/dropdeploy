@@ -8,6 +8,7 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { cn, formatRelative, NETWORK_ERROR } from '@/lib/utils';
 import { CopyValue } from '@/components/ui/copy-value';
+import { InlineConfirm } from '@/components/ui/inline-confirm';
 import type { DomainStatus, DomainView, DnsInstruction } from '@/types/domain.types';
 import {
   Plus,
@@ -214,12 +215,11 @@ function DomainCard({
 }: {
   domain: DomainView;
   projectId: string;
-  onChanged: () => void;
+  onChanged: () => Promise<void>;
   active: boolean;
 }): React.ReactElement {
   const [busy, setBusy] = useState<'verify' | 'primary' | 'delete' | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [showRecords, setShowRecords] = useState(false);
 
   const isLive = domain.status === 'ACTIVE';
@@ -247,8 +247,7 @@ function DomainCard({
         const data = await res.json().catch(() => null);
         setError(data?.error?.message ?? 'That did not work. Try again in a moment.');
       } else {
-        setConfirmingDelete(false);
-        onChanged();
+        await onChanged();
       }
     } catch {
       setError(NETWORK_ERROR);
@@ -397,38 +396,23 @@ function DomainCard({
             </Button>
           )}
 
-          {confirmingDelete ? (
-            <span className="flex flex-wrap items-center justify-end gap-4">
-              <span className="text-[11px] text-muted-foreground">Remove it?</span>
-              <Button
-                variant="ghost"
-                size="xs"
-                className="text-destructive hover:text-destructive"
-                disabled={busy !== null}
-                onClick={() => call('delete', () => fetch(base, { method: 'DELETE' }))}
-              >
-                {busy === 'delete' ? <Loader2 className="h-3 w-3 animate-spin" /> : 'Yes, remove'}
-              </Button>
-              <Button
-                variant="ghost"
-                size="xs"
-                onClick={() => setConfirmingDelete(false)}
-              >
-                Keep
-              </Button>
-            </span>
-          ) : (
+          <InlineConfirm
+            question="Remove it?"
+            confirmLabel="Yes, remove"
+            pendingLabel="Removing"
+            disabled={busy !== null}
+            onConfirm={() => call('delete', () => fetch(base, { method: 'DELETE' }))}
+          >
             <Button
               variant="ghost"
               size="xs"
               className="gap-1.5 text-destructive hover:text-destructive"
               disabled={busy !== null}
-              onClick={() => setConfirmingDelete(true)}
             >
               <Trash2 className="h-3 w-3" />
               Remove
             </Button>
-          )}
+          </InlineConfirm>
         </div>
       </div>
     </div>
@@ -643,7 +627,7 @@ export function DomainsPanel({ projectId, active = true }: { projectId: string; 
                   key={domain.id}
                   domain={domain}
                   projectId={projectId}
-                  onChanged={() => void fetchDomains()}
+                  onChanged={() => fetchDomains()}
                   active={active}
                 />
               ))}

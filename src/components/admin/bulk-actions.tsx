@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { apiRequest } from '@/lib/api-request';
 import type { CleanupResult } from '@/services/admin/admin-tools.service';
 
@@ -77,12 +78,12 @@ export function ProjectBulkBar({
 }): React.ReactElement | null {
   const [busy, setBusy] = useState<string | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const [typed, setTyped] = useState('');
   const label = (id: string): string => names.get(id) ?? id;
   const tooMany = selected.length > MAX_PROJECTS;
   const tooManyTitle = tooMany ? `At most ${MAX_PROJECTS} at a time` : undefined;
 
-  const run = async (action: 'stop' | 'redeploy' | 'delete', verb: string): Promise<void> => {
+  /** Throws on failure: the delete dialog shows it, the other buttons toast it. */
+  const run = async (action: 'stop' | 'redeploy' | 'delete', verb: string, typed?: string): Promise<void> => {
     setBusy(action);
     try {
       const results = await apiRequest<CleanupResult[]>(`/api/admin/projects/bulk/${action}`, {
@@ -90,56 +91,48 @@ export function ProjectBulkBar({
         body: { projectIds: selected, ...(action === 'delete' ? { confirm: typed } : {}) },
       });
       report(results, label, verb);
-      setDeleteOpen(false);
       onChange(failedIds(results));
       onDone();
-    } catch (e) {
-      toast.error((e as Error).message);
     } finally {
       setBusy(null);
     }
+  };
+  const toastRun = (action: 'stop' | 'redeploy', verb: string): void => {
+    run(action, verb).catch((e: Error) => toast.error(e.message));
   };
 
   return (
     <>
       <Bar count={selected.length} onClear={() => onChange(new Set())}>
         <Button type="button" variant="outline" size="sm" disabled={busy !== null || tooMany} title={tooManyTitle}
-          onClick={() => { if (confirm(`Stop ${selected.length} project container(s)?`)) void run('stop', 'Stopped'); }}>
+          onClick={() => { if (confirm(`Stop ${selected.length} project container(s)?`)) toastRun('stop', 'Stopped'); }}>
           {busy === 'stop' && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}Stop
         </Button>
         <Button type="button" variant="outline" size="sm" disabled={busy !== null || tooMany} title={tooManyTitle}
-          onClick={() => { if (confirm(`Rebuild and redeploy ${selected.length} project(s)? Builds queue one after another.`)) void run('redeploy', 'Queued'); }}>
+          onClick={() => { if (confirm(`Rebuild and redeploy ${selected.length} project(s)? Builds queue one after another.`)) toastRun('redeploy', 'Queued'); }}>
           {busy === 'redeploy' && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}Redeploy
         </Button>
         <Button type="button" variant="destructive" size="sm" disabled={busy !== null || tooMany} title={tooManyTitle}
-          onClick={() => { setTyped(''); setDeleteOpen(true); }}>
+          onClick={() => setDeleteOpen(true)}>
           Delete
         </Button>
       </Bar>
 
-      <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Delete {selected.length} project(s)?</DialogTitle>
-            <DialogDescription>
-              Each project, its container, images, data volume and every deployment are removed for good.
-            </DialogDescription>
-          </DialogHeader>
-          <ul className="my-3 max-h-40 overflow-y-auto rounded-md bg-muted p-2 text-xs">
+      {deleteOpen && (
+        <ConfirmDialog
+          title={`Delete ${selected.length} project(s)?`}
+          description="Each project, its container, images, data volume and every deployment are removed for good."
+          confirmLabel={`Delete ${selected.length}`}
+          destructive
+          confirmWord={CONFIRM_WORD}
+          onConfirm={(typed) => run('delete', 'Deleted', typed)}
+          onClose={() => setDeleteOpen(false)}
+        >
+          <ul className="mt-3 max-h-40 overflow-y-auto rounded-md bg-muted p-2 text-xs">
             {selected.map((id) => <li key={id}>{label(id)}</li>)}
           </ul>
-          <div className="space-y-2">
-            <Label htmlFor="bulk-delete-confirm">Type {CONFIRM_WORD} to confirm</Label>
-            <Input id="bulk-delete-confirm" autoComplete="off" value={typed} onChange={(e) => setTyped(e.target.value)} />
-          </div>
-          <DialogFooter className="pt-4">
-            <Button type="button" variant="outline" onClick={() => setDeleteOpen(false)} disabled={busy !== null}>Cancel</Button>
-            <Button type="button" variant="destructive" disabled={typed !== CONFIRM_WORD || busy !== null} onClick={() => void run('delete', 'Deleted')}>
-              {busy === 'delete' && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}Delete {selected.length}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        </ConfirmDialog>
+      )}
     </>
   );
 }

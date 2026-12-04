@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { formatDateTime, formatDuration, formatRelative, NETWORK_ERROR } from '@/lib/utils';
 import { compareUrl } from '@/lib/git-url';
 import { DeploymentFailure } from '@/components/features/deployment-failure';
+import { InlineConfirm } from '@/components/ui/inline-confirm';
 import { ExternalLink, GitBranch, Loader2, Rocket } from 'lucide-react';
 import { BuildProgress, ElapsedTimer, StatusBadge, StatusIcon } from './deployment-ui';
 import { DeploymentLogs } from './deployment-logs';
@@ -181,24 +182,28 @@ function DeploymentRow({
             </Button>
           )}
           {canRollback && (
-            <Button
-              variant="outline"
-              size="xs"
-              className="shrink-0 px-2"
-              onClick={() => { void run(paths.rollback, 'Rollback failed'); }}
+            <InlineConfirm
+              question="Roll back to this one?"
+              confirmLabel="Yes, roll back"
+              pendingLabel="Rolling back…"
               disabled={pending !== null || isDeployInProgress}
-              title={isDeployInProgress
-                ? 'A deployment is already in progress'
-                : isUpload
-                  ? 'Publish this uploaded version again'
-                  : 'Run this deployment again (same build, current environment variables)'}
+              // The row stays either way; its error, if any, shows above.
+              onConfirm={async () => { await run(paths.rollback, 'Rollback failed'); return true; }}
             >
-              {pending === paths.rollback ? (
-                <><Loader2 className="h-3 w-3 animate-spin" /><span className="sr-only">Rolling back…</span></>
-              ) : (
-                'Roll back'
-              )}
-            </Button>
+              <Button
+                variant="outline"
+                size="xs"
+                className="shrink-0 px-2"
+                disabled={pending !== null || isDeployInProgress}
+                title={isDeployInProgress
+                  ? 'A deployment is already in progress'
+                  : isUpload
+                    ? 'Publish this uploaded version again'
+                    : 'Run this deployment again (same build, current environment variables)'}
+              >
+                Roll back
+              </Button>
+            </InlineConfirm>
           )}
           {canRedeploy && !isUpload && (
             <Button

@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input, CODE_FIELD_PROPS } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
+import { InlineConfirm } from '@/components/ui/inline-confirm';
 import { apiRequest, failureMessage } from '@/lib/api-request';
 import { cn, formatStatus } from '@/lib/utils';
 import {
@@ -82,14 +83,12 @@ function EnvVarRow({
 }: {
   envVar: EnvVar;
   projectId: string;
-  onDeleted: () => void;
+  onDeleted: () => Promise<void>;
   onUpdated: () => void;
 }): React.ReactElement {
   const [editing, setEditing] = useState(false);
   const [newValue, setNewValue] = useState('');
   const [saving, setSaving] = useState(false);
-  const [confirmingDelete, setConfirmingDelete] = useState(false);
-  const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const isPublic = envVar.key.startsWith('NEXT_PUBLIC_');
@@ -112,15 +111,12 @@ function EnvVarRow({
   };
 
   const handleDelete = async (): Promise<void> => {
-    setDeleting(true);
     setError(null);
     try {
       await apiRequest(`/api/projects/${projectId}/env-vars/${envVar.id}`, { method: 'DELETE', fallback: 'Failed to delete' });
-      onDeleted();
+      await onDeleted();
     } catch (err) {
       setError(failureMessage(err));
-    } finally {
-      setDeleting(false);
     }
   };
 
@@ -164,47 +160,24 @@ function EnvVarRow({
           >
             {editing ? 'Cancel' : 'Update'}
           </Button>
-          {confirmingDelete ? (
-            <span className="flex items-center gap-4">
-              <span className="text-[11px] text-muted-foreground">Delete it?</span>
-              <Button
-                type="button"
-                variant="ghost"
-                size="xs"
-                className="text-destructive hover:text-destructive"
-                disabled={deleting}
-                aria-label={deleting ? 'Deleting' : `Yes, delete ${envVar.key}`}
-                onClick={() => void handleDelete()}
-              >
-                {deleting ? <Loader2 className="h-3 w-3 animate-spin" /> : 'Yes, delete'}
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="xs"
-                // The delete button that had focus is gone; land on the safe choice.
-                autoFocus
-                disabled={deleting}
-                onClick={() => setConfirmingDelete(false)}
-              >
-                Keep
-              </Button>
-            </span>
-          ) : (
+          <InlineConfirm
+            question="Delete it?"
+            confirmLabel="Yes, delete"
+            confirmAriaLabel={`Yes, delete ${envVar.key}`}
+            pendingLabel="Deleting"
+            onConfirm={handleDelete}
+          >
             <Button
               variant="ghost"
               size="icon-xs"
               className="text-destructive hover:text-destructive"
-              onClick={() => {
-                setConfirmingDelete(true);
-                setError(null);
-              }}
+              onClick={() => setError(null)}
               title="Delete variable"
               aria-label={`Delete ${envVar.key}`}
             >
               <Trash2 className="h-3.5 w-3.5" />
             </Button>
-          )}
+          </InlineConfirm>
         </div>
       </div>
 
@@ -429,7 +402,7 @@ export function EnvVarsPanel({
 
   const fetchEnvVars = useCallback(() => {
     setError(null);
-    apiRequest<EnvVar[]>(`/api/projects/${projectId}/env-vars`, { fallback: 'Failed to load environment variables' })
+    return apiRequest<EnvVar[]>(`/api/projects/${projectId}/env-vars`, { fallback: 'Failed to load environment variables' })
       .then(setEnvVars)
       .catch((err) => setError(failureMessage(err)))
       .finally(() => setLoading(false));
@@ -442,7 +415,7 @@ export function EnvVarsPanel({
 
   const handleChanged = useCallback(() => {
     setChanged(true);
-    fetchEnvVars();
+    return fetchEnvVars();
   }, [fetchEnvVars]);
 
   return (

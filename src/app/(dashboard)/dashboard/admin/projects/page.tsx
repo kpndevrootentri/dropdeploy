@@ -22,6 +22,7 @@ import { ProjectDetailsDrawer } from '@/components/admin/project-details-drawer'
 import { DeploymentFailure, isOlderVersionLive } from '@/components/features/deployment-failure';
 import { ProjectBulkBar, SelectAllCheckbox, RowCheckbox } from '@/components/admin/bulk-actions';
 import { apiRequest, failureMessage } from '@/lib/api-request';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { cn, formatBytes, formatDateTime, formatStatus } from '@/lib/utils';
 
 interface Deployment {
@@ -454,6 +455,8 @@ function AdminProjects(): React.ReactElement {
   const [detailsFor, setDetailsFor] = useState<AdminProject | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [redeployAllOpen, setRedeployAllOpen] = useState(false);
+  const [stopTarget, setStopTarget] = useState<AdminProject | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<AdminProject | null>(null);
 
   // A new page, search or filter drops ticks on rows no longer shown.
   const [selectedView, setSelectedView] = useState(list.viewKey);
@@ -496,18 +499,19 @@ function AdminProjects(): React.ReactElement {
     });
   };
 
-  const action = async (url: string, method: string, key: string): Promise<void> => {
+  /** Runs a row action, then reloads; throws on failure so a confirm dialog can show it. */
+  const confirmedAction = async (url: string, method: string, key: string): Promise<void> => {
     setActing(key);
     try {
       await apiRequest(url, { method, fallback: 'Action failed' });
       // Silent keeps the table as it is; the row's spinner stays until its new state arrives.
       await reload({ silent: true });
-    } catch (err) {
-      toast.error(failureMessage(err));
     } finally {
       setActing(null);
     }
   };
+  const action = (url: string, method: string, key: string): Promise<void> =>
+    confirmedAction(url, method, key).catch((e: Error) => { toast.error(e.message); });
 
   // The applied search (the URL), not the box text still waiting on the debounce.
   let emptyText = 'No projects found.';
@@ -642,10 +646,7 @@ function AdminProjects(): React.ReactElement {
                         <button
                           title="Stop — Takes the site offline without deleting the project"
                           disabled={!!isActing || isStopped || (!live && latestDeployment?.status !== 'BUILDING')}
-                          onClick={() => {
-                            if (!confirm(`Stop "${p.name}"? The site goes offline until an admin restarts it.`)) return;
-                            void action(`/api/admin/projects/${p.id}/stop`, 'POST', `${p.id}:stop`);
-                          }}
+                          onClick={() => setStopTarget(p)}
                           className="inline-flex flex-col items-center gap-0.5 px-2 py-1.5 rounded-md border border-transparent text-muted-foreground hover:bg-red-50 hover:text-red-600 hover:border-red-200 dark:hover:bg-red-950 dark:hover:text-red-400 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
                         >
                           {isStopping ? <Loader2 className="w-4 h-4 animate-spin" /> : <Square className="w-4 h-4" />}
@@ -696,10 +697,7 @@ function AdminProjects(): React.ReactElement {
                         <button
                           title="Delete — Permanently removes the project, container, and all deployments"
                           disabled={!!isActing}
-                          onClick={() => {
-                            if (!confirm(`Delete project "${p.name}"? This cannot be undone.`)) return;
-                            void action(`/api/admin/projects/${p.id}`, 'DELETE', `${p.id}:delete`);
-                          }}
+                          onClick={() => setDeleteTarget(p)}
                           className="inline-flex flex-col items-center gap-0.5 px-2 py-1.5 rounded-md border border-transparent text-muted-foreground hover:bg-red-50 hover:text-red-600 hover:border-red-200 dark:hover:bg-red-950 dark:hover:text-red-400 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
                         >
                           {isDeleting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
@@ -758,6 +756,28 @@ function AdminProjects(): React.ReactElement {
       />
       <ContainerLogsDialog project={logsTarget} onClose={() => setLogsTarget(null)} />
       <ProjectDetailsDrawer key={detailsFor?.id} project={detailsFor} onClose={() => setDetailsFor(null)} />
+      {stopTarget && (
+        <ConfirmDialog
+          title={`Stop ${stopTarget.name}?`}
+          description="The site goes offline until an admin restarts it."
+          confirmLabel="Stop"
+          destructive
+          onConfirm={() => confirmedAction(`/api/admin/projects/${stopTarget.id}/stop`, 'POST', `${stopTarget.id}:stop`)}
+          onClose={() => setStopTarget(null)}
+        />
+      )}
+      {deleteTarget && (
+        <ConfirmDialog
+          title={`Delete ${deleteTarget.name}?`}
+          description="The project, its container and every deployment are removed for good."
+          confirmLabel="Delete project"
+          destructive
+          // The slug, not the name: names are free text and may hold spaces the label cannot show.
+          confirmWord={deleteTarget.slug}
+          onConfirm={() => confirmedAction(`/api/admin/projects/${deleteTarget.id}`, 'DELETE', `${deleteTarget.id}:delete`)}
+          onClose={() => setDeleteTarget(null)}
+        />
+      )}
     </div>
   );
 }

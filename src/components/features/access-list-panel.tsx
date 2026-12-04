@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input, CODE_FIELD_PROPS } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
+import { InlineConfirm } from '@/components/ui/inline-confirm';
 import { apiRequest, failureMessage } from '@/lib/api-request';
 import { cn } from '@/lib/utils';
 import { Plus, Trash2, Loader2, Check, Users, AtSign, Globe } from 'lucide-react';
@@ -36,21 +37,17 @@ function AccessRow({
 }: {
   entry: AccessEntry;
   projectId: string;
-  onDeleted: () => void;
+  onDeleted: () => Promise<void>;
 }): React.ReactElement {
-  const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const handleDelete = async (): Promise<void> => {
-    setDeleting(true);
     setError(null);
     try {
       await apiRequest(`/api/projects/${projectId}/access/${entry.id}`, { method: 'DELETE', fallback: 'Failed to remove' });
-      onDeleted();
+      await onDeleted();
     } catch (err) {
       setError(failureMessage(err));
-    } finally {
-      setDeleting(false);
     }
   };
 
@@ -71,17 +68,23 @@ function AccessRow({
             {isDomain ? 'Domain' : 'User'}
           </Badge>
         </div>
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          className="text-destructive hover:text-destructive shrink-0"
-          onClick={handleDelete}
-          disabled={deleting}
-          title="Remove access"
-          aria-label={`Remove access for ${label}`}
+        <InlineConfirm
+          question="Remove access?"
+          confirmLabel="Yes, remove"
+          confirmAriaLabel={`Yes, remove access for ${label}`}
+          pendingLabel="Removing"
+          onConfirm={handleDelete}
         >
-          {deleting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
-        </Button>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            className="text-destructive hover:text-destructive shrink-0"
+            title="Remove access"
+            aria-label={`Remove access for ${label}`}
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </Button>
+        </InlineConfirm>
       </div>
       {error && <p className="text-xs text-destructive">{error}</p>}
     </div>
@@ -229,7 +232,7 @@ export function AccessListPanel({ projectId }: { projectId: string }): React.Rea
 
   const fetchEntries = useCallback(() => {
     setError(null);
-    apiRequest<AccessEntry[]>(`/api/projects/${projectId}/access`, { fallback: 'Failed to load access list' })
+    return apiRequest<AccessEntry[]>(`/api/projects/${projectId}/access`, { fallback: 'Failed to load access list' })
       .then(setEntries)
       .catch((err) => setError(failureMessage(err)))
       .finally(() => setLoading(false));

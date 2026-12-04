@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Pagination } from '@/components/ui/pagination';
 import { Eye, KeyRound, Gauge, ShieldCheck, ShieldOff, Trash2, Loader2, UserX, UserCheck, LogOut, MailPlus } from 'lucide-react';
 import { UserBulkQuotaBar, SelectAllCheckbox, RowCheckbox } from '@/components/admin/bulk-actions';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { usePaginatedList } from '@/hooks/use-paginated-list';
 import { apiRequest, failureMessage } from '@/lib/api-request';
 import { cn, formatDate, formatDateTime } from '@/lib/utils';
@@ -78,6 +79,7 @@ function AdminUsers(): React.ReactElement {
   const importDialog = useDialog();
   const resetDialog = useDialog<AdminUser>();
   const quotaDialog = useDialog<AdminUser>();
+  const [deleteTarget, setDeleteTarget] = useState<AdminUser | null>(null);
 
   // After a change, update the rows in place; row actions await it so their spinner lasts until the fresh rows arrive.
   const refresh = (): Promise<void> => reload({ silent: true });
@@ -119,15 +121,6 @@ function AdminUsers(): React.ReactElement {
       failMessage: 'Failed to change role',
     });
   };
-
-  const handleDelete = (userId: string, email: string): Promise<void> =>
-    runUserAction({
-      key: `${userId}:delete`,
-      question: `Delete user "${email}"? All their projects will also be deleted.`,
-      url: `/api/admin/users/${userId}`,
-      init: { method: 'DELETE' },
-      failMessage: 'Failed to delete user',
-    });
 
   /** Replaces the user's invite link and shows the new one once, in the create dialog. */
   const handleNewInviteLink = async (user: AdminUser): Promise<void> => {
@@ -229,7 +222,6 @@ function AdminUsers(): React.ReactElement {
               {users.map((u) => {
                 const isActing = [...acting].some((k) => k.startsWith(`${u.id}:`));
                 const isChangingRole = acting.has(`${u.id}:role`);
-                const isDeleting = acting.has(`${u.id}:delete`);
                 const isContributor = u.role === 'CONTRIBUTOR';
                 return (
                   <tr key={u.id} className="border-b">
@@ -366,10 +358,10 @@ function AdminUsers(): React.ReactElement {
                         <button
                           title="Delete — Permanently removes the user and all their projects"
                           disabled={!!isActing}
-                          onClick={() => handleDelete(u.id, u.email)}
+                          onClick={() => setDeleteTarget(u)}
                           className="inline-flex flex-col items-center gap-0.5 px-2 py-1.5 rounded-md border border-transparent text-muted-foreground hover:bg-red-50 hover:text-red-600 hover:border-red-200 dark:hover:bg-red-950 dark:hover:text-red-400 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
                         >
-                          {isDeleting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
+                          <Trash2 className="w-4 h-4" />
                           <span className="text-[10px] leading-none font-medium">Delete</span>
                         </button>
                       </div>
@@ -413,6 +405,20 @@ function AdminUsers(): React.ReactElement {
         issued={createDialog.value}
         onCreated={refresh}
       />
+      {deleteTarget && (
+        <ConfirmDialog
+          title={`Delete ${deleteTarget.email}?`}
+          description="All their projects are deleted too. This cannot be undone."
+          confirmLabel="Delete user"
+          destructive
+          confirmWord={deleteTarget.email}
+          onConfirm={async () => {
+            await apiRequest(`/api/admin/users/${deleteTarget.id}`, { method: 'DELETE', fallback: 'Failed to delete user' });
+            await refresh();
+          }}
+          onClose={() => setDeleteTarget(null)}
+        />
+      )}
     </div>
   );
 }

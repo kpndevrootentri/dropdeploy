@@ -7,7 +7,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { CopyValue } from '@/components/ui/copy-value';
-import { AlertCircle, Download, KeySquare, Loader2 } from 'lucide-react';
+import { InlineConfirm } from '@/components/ui/inline-confirm';
+import { AlertCircle, Download, KeySquare } from 'lucide-react';
 import { cn, formatDate, NETWORK_ERROR } from '@/lib/utils';
 
 type Scope = 'DEPLOY' | 'FULL';
@@ -55,9 +56,6 @@ export function ApiTokensCard(): React.ReactElement {
   const [creating, setCreating] = useState(false);
   const [created, setCreated] = useState<string | null>(null);
 
-  const [confirmingId, setConfirmingId] = useState<string | null>(null);
-  const [revokingId, setRevokingId] = useState<string | null>(null);
-
   const load = useCallback(async (): Promise<void> => {
     try {
       const res = await fetch('/api/tokens');
@@ -103,20 +101,16 @@ export function ApiTokensCard(): React.ReactElement {
 
   const handleRevoke = async (id: string): Promise<void> => {
     setError(null);
-    setRevokingId(id);
     try {
       const res = await fetch(`/api/tokens/${id}`, { method: 'DELETE' });
       if (!res.ok) {
         const data = await res.json().catch(() => null);
         setError(data?.error?.message ?? 'Could not revoke the token');
       } else {
-        setConfirmingId(null);
-        void load();
+        await load();
       }
     } catch {
       setError(NETWORK_ERROR);
-    } finally {
-      setRevokingId(null);
     }
   };
 
@@ -290,44 +284,20 @@ export function ApiTokensCard(): React.ReactElement {
                         {t.expiresAt ? `${expired ? 'Expired' : 'Expires'} ${formatDate(t.expiresAt)}` : 'Never expires'}
                       </p>
                     </div>
-                    {!t.revokedAt &&
-                      (confirmingId === t.id ? (
-                        <span className="flex items-center gap-4">
-                          <span className="text-[11px] text-muted-foreground">Revoke it?</span>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="xs"
-                            className="text-destructive hover:text-destructive"
-                            disabled={revokingId !== null}
-                            aria-label={revokingId === t.id ? 'Revoking' : undefined}
-                            onClick={() => void handleRevoke(t.id)}
-                          >
-                            {revokingId === t.id ? <Loader2 className="h-3 w-3 animate-spin" /> : 'Yes, revoke'}
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="xs"
-                            // The Revoke button that had focus is gone; land on the safe choice.
-                            autoFocus
-                            onClick={() => setConfirmingId(null)}
-                          >
-                            Keep
-                          </Button>
-                        </span>
-                      ) : (
+                    {!t.revokedAt && (
+                      // A revoked token reloads without this button, so success needs no reset.
+                      <InlineConfirm question="Revoke it?" confirmLabel="Yes, revoke" pendingLabel="Revoking" onConfirm={() => handleRevoke(t.id)}>
                         <Button
                           type="button"
                           variant="ghost"
                           size="xs"
                           className="text-destructive hover:text-destructive"
                           aria-label={`Revoke ${t.name}`}
-                          onClick={() => setConfirmingId(t.id)}
                         >
                           Revoke
                         </Button>
-                      ))}
+                      </InlineConfirm>
+                    )}
                   </li>
                 );
               })}
