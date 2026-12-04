@@ -637,7 +637,7 @@ export class DeploymentService {
         await this.deploymentRepo.update(deploymentId, { imageTag: createdTag });
       }
 
-      // A timeout that fired after the last step that watches the signal (the image build): publish or start nothing.
+      // A timeout that fired after the image build: publish or start nothing.
       signal?.throwIfAborted();
       const isStaticDeploy = STATIC_CAPABLE_TYPES.has(project.type) && project.useStaticHosting;
 
@@ -645,7 +645,7 @@ export class DeploymentService {
         await assertNotStoppedDuringDeploy(this.projectRepo, project.id, deployment.createdAt);
         await this.deploymentRepo.update(deploymentId, { buildStep: 'EXTRACTING' });
         addMarker('Extracting static files...');
-        await this.publishStaticFiles(imageName, project.slug, deploymentId);
+        await this.publishStaticFiles(imageName, project.slug, deploymentId, signal);
 
         await stopFlushing();
         await this.goLive(project, {
@@ -680,9 +680,11 @@ export class DeploymentService {
           containerName: candidate,
           envVars: runtimeEnv,
           excludePorts: activePorts,
+          signal,
         });
         try {
-          await this.docker.waitUntilReady(candidate, containerPort, getConfig().CONTAINER_READY_TIMEOUT_MS);
+          // An abort after the candidate started ends the wait at once, and this catch removes the candidate.
+          await this.docker.waitUntilReady(candidate, containerPort, getConfig().CONTAINER_READY_TIMEOUT_MS, signal);
         } catch (err) {
           await this.docker.stopAndRemoveContainer(candidate);
           // Holds the app's own output, which can print its env vars.
@@ -784,13 +786,13 @@ export class DeploymentService {
    * renames. Slugs contain no dots, so the staging names cannot collide with
    * another project's directory.
    */
-  private async publishStaticFiles(imageName: string, slug: string, deploymentId: string): Promise<void> {
+  private async publishStaticFiles(imageName: string, slug: string, deploymentId: string, signal?: AbortSignal): Promise<void> {
     const live = path.join(getConfig().STATIC_SERVE_DIR, slug);
     const staged = `${live}.next-${deploymentId}`;
     const retired = `${live}.old-${deploymentId}`;
     await fs.promises.rm(staged, { recursive: true, force: true });
     try {
-      await this.docker.extractStaticFiles(imageName, staged);
+      await this.docker.extractStaticFiles(imageName, staged, signal);
     } catch (err) {
       await fs.promises.rm(staged, { recursive: true, force: true }).catch(() => {});
       throw err;

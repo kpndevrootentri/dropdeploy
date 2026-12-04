@@ -39,6 +39,7 @@ import { findDjangoEntry } from './django-entry';
 import { patchNextConfig } from './nextjs-config-patcher';
 import { redact } from '@/services/deployment/failure-reason';
 import { readRepoFile, writeRepoFile } from '@/lib/repo-fs';
+import { sleep } from '@/lib/utils';
 
 const log = createLogger('docker');
 
@@ -364,8 +365,10 @@ export class DockerService {
     containerName: string;
     envVars?: Record<string, string>;
     excludePorts?: number[];
+    signal?: AbortSignal;
   }): Promise<number> {
-    const { imageName, projectType, slug, containerName, envVars = {}, excludePorts = [] } = opts;
+    const { imageName, projectType, slug, containerName, envVars = {}, excludePorts = [], signal } = opts;
+    signal?.throwIfAborted();
     try {
       await this.docker.getImage(imageName).inspect();
     } catch {
@@ -435,6 +438,8 @@ export class DockerService {
       });
 
       try {
+        // An abort during the calls above: the catch removes the container it created.
+        signal?.throwIfAborted();
         await container.start();
         return hostPort;
       } catch (err) {
@@ -451,13 +456,14 @@ export class DockerService {
    * container exits. On failure the
    * error carries the container's last log lines so the deploy log shows why.
    */
-  async waitUntilReady(containerName: string, hostPort: number, timeoutMs: number): Promise<void> {
+  async waitUntilReady(containerName: string, hostPort: number, timeoutMs: number, signal?: AbortSignal): Promise<void> {
     const deadline = Date.now() + timeoutMs;
     const container = this.docker.getContainer(containerName);
     // The port inside the container the app must listen on: the one we published (hostPort is our side of
     // the mapping). Not ExposedPorts, which also lists the base image's own, e.g. WordPress's 80 next to 8080.
     let appPort: string | undefined;
     while (Date.now() < deadline) {
+      signal?.throwIfAborted();
       const info = await container.inspect();
       appPort ??= Object.keys(info.HostConfig?.PortBindings ?? {})[0]?.split('/')[0];
       // With restart-unless-stopped a crashing app looks "running" between
@@ -468,7 +474,7 @@ export class DockerService {
         );
       }
       if (await answersHttp(hostPort)) return;
-      await new Promise((r) => setTimeout(r, 500));
+      await sleep(500, signal);
     }
     throw new Error(
       `The app did not start listening${appPort ? ` on 0.0.0.0:${appPort}` : ''} within ${Math.round(timeoutMs / 1000)}s.\n${await this.tailLogs(containerName)}`,
@@ -733,10 +739,12 @@ export class DockerService {
    * Extracts /usr/share/nginx/html from a built image into destPath on the host filesystem.
    * Creates a throwaway container (never started), copies the archive, then removes it.
    */
-  async extractStaticFiles(imageName: string, destPath: string): Promise<void> {
+  async extractStaticFiles(imageName: string, destPath: string, signal?: AbortSignal): Promise<void> {
+    signal?.throwIfAborted();
     await fs.promises.mkdir(destPath, { recursive: true });
     const container = await this.docker.createContainer({ Image: imageName });
     try {
+      signal?.throwIfAborted();
       const archiveStream = await container.getArchive({ path: '/usr/share/nginx/html' });
       await new Promise<void>((resolve, reject) => {
         const extract = tarStream.extract();
@@ -764,6 +772,8 @@ export class DockerService {
         extract.on('error', reject);
         (archiveStream as NodeJS.ReadableStream).pipe(extract);
       });
+      // ponytail: the copy itself runs to its end; an abort during it still publishes nothing. Pass the signal to getArchive if copies get long.
+      signal?.throwIfAborted();
     } finally {
       await container.remove().catch(() => {});
     }

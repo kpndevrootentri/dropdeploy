@@ -28,15 +28,15 @@ const HEARTBEAT_TTL_S = 90;
 const RETENTION_INTERVAL_MS = 24 * 60 * 60 * 1000;
 /** How long a QUEUED deployment's row goes unchanged before the minute check queues its job again, if it has none. */
 const REQUEUE_AFTER_MS = 60_000;
-/** How long a timed-out job keeps its worker slot while its aborted build stops: the readiness wait, the longest step that ignores the abort, plus a minute. */
-const buildStopGraceMs = (): number => getConfig().CONTAINER_READY_TIMEOUT_MS + 60_000;
+/** How long a timed-out job keeps its worker slot while its aborted build stops: a minute, for the steps that do not watch the abort (promotion, cleanup, the static file copy). */
+const BUILD_STOP_GRACE_MS = 60_000;
 
 /**
  * Waits for the aborted build to settle, for at most the grace period: a step that ignores the abort must not hold the slot for ever.
  * True only when the build succeeded anyway (the timeout came after its last abort check); false when it failed or is still running.
  */
 async function buildSucceededDuringGrace(build: Promise<unknown>, deploymentId: string): Promise<boolean> {
-  const graceMs = buildStopGraceMs();
+  const graceMs = BUILD_STOP_GRACE_MS;
   let graceHandle: ReturnType<typeof setTimeout> | undefined;
   const expired = new Promise<'running'>((resolve) => { graceHandle = setTimeout(resolve, graceMs, 'running'); });
   const outcome = await Promise.race([build.then(() => 'succeeded' as const, () => 'failed' as const), expired]);

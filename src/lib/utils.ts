@@ -30,10 +30,21 @@ export function formatBytes(bytes: number): string {
 }
 
 /**
- * Sleep for a given number of milliseconds.
+ * Sleep for a given number of milliseconds. With a signal, rejects with its reason as soon as it aborts.
  */
-export function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+export function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const abort = (): void => {
+      clearTimeout(timer);
+      reject(signal!.reason);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', abort);
+      resolve();
+    }, ms);
+    if (signal?.aborted) abort();
+    else signal?.addEventListener('abort', abort, { once: true });
+  });
 }
 
 /** Whether the visitor asked the OS for reduced motion. Browser only. */
