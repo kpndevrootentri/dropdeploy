@@ -9,6 +9,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { LandingPage } from '@/components/landing/landing-page';
 import { AnimatedSection, CopyButton, ParallaxGrid } from '@/components/landing/landing-islands';
 import { LANDING_FAQ_COUNT } from '@/components/docs/faq-data';
+import { CLAUDE_MCP_ADD_COMMAND } from '@/components/docs/docs-ui';
 
 const writeText = jest.fn();
 const disconnect = jest.fn();
@@ -63,6 +64,7 @@ describe('LandingPage', () => {
       'Built for builders, not DevOps engineers.',
       'Everything you need to go from idea to live.',
       'Deploy without leaving your terminal.',
+      'Ask your AI assistant to publish a page.',
       'Questions, answered.',
       'Ready to share your project with the world?',
     ]) {
@@ -88,9 +90,24 @@ describe('LandingPage', () => {
     expect(main.contains(screen.getByRole('navigation', { name: 'Main navigation' }))).toBe(false);
     expect(main.contains(screen.getByRole('contentinfo'))).toBe(false);
     expect(document.querySelectorAll('a[href="#"]')).toHaveLength(0);
+    for (const anchor of document.querySelectorAll<HTMLAnchorElement>('a[href^="#"]')) {
+      expect(document.getElementById(anchor.hash.slice(1))).not.toBeNull();
+    }
   });
 
-  it('copies the CLI and plugin install commands', async () => {
+  it('links the CLI and MCP setups to their docs', () => {
+    render(<LandingPage />);
+
+    expect(screen.getByRole('link', { name: 'or via CLI' }).getAttribute('href')).toBe('/docs/cli');
+    expect(screen.getByRole('link', { name: 'CLI reference' }).getAttribute('href')).toBe('/docs/cli');
+    expect(screen.getByRole('link', { name: 'MCP server guide' }).getAttribute('href')).toBe('/docs/mcp');
+    expect(screen.getByRole('link', { name: 'MCP server' }).getAttribute('href')).toBe('/docs/mcp');
+    expect(screen.getByRole('link', { name: 'MCP' }).getAttribute('href')).toBe('#mcp');
+    expect(document.getElementById('cli')?.textContent).toContain('entrify upload ./site');
+    expect(document.getElementById('mcp')?.textContent).toContain('npx -y entrify-deploy mcp with your token in ENTRIFY_TOKEN');
+  });
+
+  it('copies the CLI, plugin and MCP server commands', async () => {
     render(<LandingPage />);
 
     await act(async () => {
@@ -109,6 +126,11 @@ describe('LandingPage', () => {
     expect(writeText).toHaveBeenLastCalledWith(
       '/plugin install entrify --marketplace kpndevrootentri/entrify-cli'
     );
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Copy the Claude Code MCP command' }));
+    });
+    expect(writeText).toHaveBeenLastCalledWith(CLAUDE_MCP_ADD_COMMAND);
   });
 });
 
