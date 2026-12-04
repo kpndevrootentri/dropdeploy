@@ -46,69 +46,65 @@ function ResetPasswordForm(): React.ReactElement {
   };
 
   return (
-    <main className="min-h-screen flex flex-col items-center justify-center p-8">
-      <Card className="w-full max-w-sm">
-        <CardHeader>
-          <CardTitle className="text-center">Set your password</CardTitle>
-          <CardDescription className="text-center">
-            Choose a new password to continue
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="new-password">New password</Label>
-              <Input
-                id="new-password"
-                type="password"
-                autoComplete="new-password"
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                required
-                minLength={8}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="confirm-password">Confirm password</Label>
-              <Input
-                id="confirm-password"
-                type="password"
-                autoComplete="new-password"
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                required
-                minLength={8}
-              />
-            </div>
-            {error && (
-              <p className="text-sm text-destructive" role="alert">
-                {error}
-              </p>
-            )}
-            <Button type="submit" className="w-full" disabled={loading}>
-              {loading ? 'Saving…' : 'Set password'}
-            </Button>
-          </form>
-        </CardContent>
-      </Card>
-    </main>
+    <Card className="w-full max-w-sm">
+      <CardHeader>
+        <CardTitle as="h1" className="text-center">Set your password</CardTitle>
+        <CardDescription className="text-center">
+          Choose a new password to continue
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="space-y-2">
+            <Label htmlFor="new-password">New password</Label>
+            <Input
+              id="new-password"
+              type="password"
+              autoComplete="new-password"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              required
+              minLength={8}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="confirm-password">Confirm password</Label>
+            <Input
+              id="confirm-password"
+              type="password"
+              autoComplete="new-password"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              required
+              minLength={8}
+            />
+          </div>
+          {error && (
+            <p className="text-sm text-destructive" role="alert">
+              {error}
+            </p>
+          )}
+          <Button type="submit" className="w-full" disabled={loading}>
+            {loading ? 'Saving…' : 'Set password'}
+          </Button>
+        </form>
+      </CardContent>
+    </Card>
   );
 }
 
 export default function ResetPasswordPage(): React.ReactElement {
   return (
     <Suspense fallback={
-      <main className="min-h-screen flex flex-col items-center justify-center p-8">
-        <Card className="w-full max-w-sm">
-          <CardHeader>
-            <CardTitle className="text-center">Set your password</CardTitle>
-            <CardDescription className="text-center">Loading…</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="h-10 w-full rounded-md bg-muted animate-pulse" />
-          </CardContent>
-        </Card>
-      </main>
+      <Card className="w-full max-w-sm">
+        <CardHeader>
+          <CardTitle as="h1" className="text-center">Set your password</CardTitle>
+          <CardDescription className="text-center">Loading…</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="h-10 w-full rounded-md bg-muted animate-pulse" />
+        </CardContent>
+      </Card>
     }>
       <ResetPasswordForm />
     </Suspense>

@@ -148,7 +148,7 @@ export function ProjectList({
     return (
       <Card className={cn(className)}>
         <CardHeader>
-          <CardTitle>Your projects</CardTitle>
+          <CardTitle as="h2">Your projects</CardTitle>
           {errorNotice || (
             <CardDescription>
               {projects ? 'No projects yet. Create one above to get started.' : 'Loading…'}
@@ -162,7 +162,7 @@ export function ProjectList({
   return (
     <div className={cn('space-y-4', className)}>
       <div>
-        <h3 className="text-lg font-semibold">Your projects</h3>
+        <h2 className="text-lg font-semibold">Your projects</h2>
         <p className="text-sm text-muted-foreground">
           {projects.length} project{projects.length === 1 ? '' : 's'}
         </p>

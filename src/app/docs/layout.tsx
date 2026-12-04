@@ -2,6 +2,7 @@ import Link from 'next/link';
 import type { Metadata } from 'next';
 import { Button } from '@/components/ui/button';
 import { DocsMobileNav, DocsSidebar } from '@/components/docs/docs-sidebar';
+import { MAIN_CONTENT_ID } from '@/lib/main-content';
 
 export const metadata: Metadata = {
   title: 'Docs',
@@ -32,7 +33,7 @@ export default function DocsLayout({ children }: { children: React.ReactNode }):
             <DocsSidebar />
           </div>
         </aside>
-        <main className="flex-1 min-w-0 max-w-3xl">
+        <main id={MAIN_CONTENT_ID} tabIndex={-1} className="flex-1 min-w-0 max-w-3xl scroll-mt-20 focus:outline-hidden">
           <DocsMobileNav />
           {children}
         </main>

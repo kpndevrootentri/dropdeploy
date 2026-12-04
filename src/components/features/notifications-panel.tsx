@@ -102,7 +102,7 @@ export function NotificationsPanel({ projectId }: { projectId: string }): React.
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">Notifications</CardTitle>
+        <CardTitle as="h2" className="text-base">Notifications</CardTitle>
         <CardDescription>
           Post to Slack, Discord or any HTTPS URL when a deployment succeeds or fails, or when the site goes down or
           comes back up. Up to 3 per project.{' '}

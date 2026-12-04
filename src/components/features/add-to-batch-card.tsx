@@ -46,7 +46,7 @@ export function AddToBatchCard({ projectId, cohortId, onAdded }: AddToBatchCardP
     return (
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base"><GraduationCap className="h-4 w-4" aria-hidden />Batch</CardTitle>
+          <CardTitle as="h2" className="flex items-center gap-2 text-base"><GraduationCap className="h-4 w-4" aria-hidden />Batch</CardTitle>
           <CardDescription>In a batch: its mentors can see this project.</CardDescription>
         </CardHeader>
       </Card>
@@ -65,7 +65,7 @@ export function AddToBatchCard({ projectId, cohortId, onAdded }: AddToBatchCardP
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-base"><GraduationCap className="h-4 w-4" aria-hidden />Batch</CardTitle>
+        <CardTitle as="h2" className="flex items-center gap-2 text-base"><GraduationCap className="h-4 w-4" aria-hidden />Batch</CardTitle>
         <CardDescription>Made this before you joined {batch.name}? Add it so your mentors can see it.</CardDescription>
       </CardHeader>
       <CardContent>

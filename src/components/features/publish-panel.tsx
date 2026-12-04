@@ -171,7 +171,7 @@ export function PublishPanel({
       {/* Publication form */}
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Showcase Details</CardTitle>
+          <CardTitle as="h2" className="text-base">Showcase Details</CardTitle>
           <CardDescription>
             Tell others what your tool does. This appears on the public Explore page.
           </CardDescription>
@@ -314,7 +314,7 @@ export function PublishPanel({
       {/* Preview card */}
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Preview</CardTitle>
+          <CardTitle as="h2" className="text-base">Preview</CardTitle>
           <CardDescription>How your listing looks on the Explore page.</CardDescription>
         </CardHeader>
         <CardContent>

@@ -11,7 +11,7 @@ export function AdvancedPanel({ project }: { project: ProjectDetail }): React.Re
       {!liveDeployment ? (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">No Deployment</CardTitle>
+            <CardTitle as="h2" className="text-base">No Deployment</CardTitle>
             <CardDescription>
               Deploy your project first to open a terminal.
             </CardDescription>
@@ -20,7 +20,7 @@ export function AdvancedPanel({ project }: { project: ProjectDetail }): React.Re
       ) : (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Terminal</CardTitle>
+            <CardTitle as="h2" className="text-base">Terminal</CardTitle>
             <CardDescription>
               Run commands inside your container's shell
             </CardDescription>

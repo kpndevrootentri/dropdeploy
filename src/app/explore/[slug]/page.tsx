@@ -9,6 +9,7 @@ import { TAG_LABELS, type ShowcaseTag } from '@/lib/showcase-tags';
 import { showcaseRepository } from '@/repositories/showcase.repository';
 import { getSessionFromCookies } from '@/lib/get-session';
 import { SITE_URL, jsonLdScriptProps } from '@/lib/json-ld';
+import { MAIN_CONTENT_ID } from '@/lib/main-content';
 import { formatDate } from '@/lib/utils';
 import { ArrowLeft, ExternalLink, Github, Globe, Mail } from 'lucide-react';
 
@@ -97,7 +98,7 @@ export default async function ExploreToolPage({ params }: PageProps) {
         </div>
       </header>
 
-      <main className="max-w-3xl mx-auto px-4 py-12 space-y-8">
+      <main id={MAIN_CONTENT_ID} tabIndex={-1} className="max-w-3xl mx-auto px-4 py-12 space-y-8 scroll-mt-20 focus:outline-hidden">
         {/* Tool header */}
         <div className="flex items-start gap-4">
           <div className="shrink-0 mt-1">

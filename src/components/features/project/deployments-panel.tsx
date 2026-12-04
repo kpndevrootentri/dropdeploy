@@ -300,7 +300,7 @@ export function DeploymentsPanel({
     <Card>
       <CardHeader className="pb-4">
         <div className="flex items-center justify-between">
-          <CardTitle className="text-base">Deployments</CardTitle>
+          <CardTitle as="h2" className="text-base">Deployments</CardTitle>
           <div className="flex items-center gap-3">
             <span className="text-xs text-muted-foreground">
               {deploymentTotal !== null

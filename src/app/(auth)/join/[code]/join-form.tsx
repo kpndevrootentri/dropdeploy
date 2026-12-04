@@ -70,7 +70,7 @@ export function JoinForm({ code }: { code: string }): React.ReactElement {
     return (
       <Card className="w-full max-w-sm">
         <CardHeader>
-          <CardTitle className="text-center">Can&apos;t use this link</CardTitle>
+          <CardTitle as="h1" className="text-center">Can&apos;t use this link</CardTitle>
           <CardDescription className="text-center">{invalid}. Ask your mentor for a new one.</CardDescription>
         </CardHeader>
       </Card>
@@ -81,7 +81,7 @@ export function JoinForm({ code }: { code: string }): React.ReactElement {
   return (
     <Card className="w-full max-w-sm">
       <CardHeader>
-        <CardTitle className="text-center">Join {preview.name}</CardTitle>
+        <CardTitle as="h1" className="text-center">Join {preview.name}</CardTitle>
         <CardDescription className="text-center">
           {preview.program} · {formatDate(preview.startsAt)} – {formatDate(preview.endsAt)}
         </CardDescription>

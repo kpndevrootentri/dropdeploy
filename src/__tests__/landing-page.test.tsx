@@ -78,6 +78,18 @@ describe('LandingPage', () => {
     expect(document.querySelectorAll('#faq details')).toHaveLength(LANDING_FAQ_COUNT);
   });
 
+  it('puts the content between the navbar and footer in the skip link target, and has no dead links', () => {
+    render(<LandingPage />);
+
+    const main = screen.getByRole('main');
+    expect(main.id).toBe('main-content');
+    expect(main.getAttribute('tabindex')).toBe('-1');
+    expect(main.contains(screen.getByRole('heading', { level: 1 }))).toBe(true);
+    expect(main.contains(screen.getByRole('navigation', { name: 'Main navigation' }))).toBe(false);
+    expect(main.contains(screen.getByRole('contentinfo'))).toBe(false);
+    expect(document.querySelectorAll('a[href="#"]')).toHaveLength(0);
+  });
+
   it('copies the CLI and plugin install commands', async () => {
     render(<LandingPage />);
 
