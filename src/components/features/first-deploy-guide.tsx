@@ -79,7 +79,7 @@ export function FirstDeployGuide({
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Deploy your first project</CardTitle>
+        <CardTitle as="h2">Deploy your first project</CardTitle>
         <CardDescription>How do you want to start?</CardDescription>
       </CardHeader>
       <CardContent>

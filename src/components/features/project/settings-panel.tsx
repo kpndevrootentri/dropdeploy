@@ -185,7 +185,7 @@ export function SettingsPanel({
       {/* General Settings */}
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">General</CardTitle>
+          <CardTitle as="h2" className="text-base">General</CardTitle>
           <CardDescription>Update your project name, description, and framework.</CardDescription>
         </CardHeader>
         <CardContent>
@@ -333,7 +333,7 @@ export function SettingsPanel({
       {(project.source === 'GITHUB' || project.source === 'GITLAB') && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Auto-Deploy</CardTitle>
+            <CardTitle as="h2" className="text-base">Auto-Deploy</CardTitle>
             <CardDescription>
               When enabled, every push to the <span className="font-medium">{project.branch}</span> branch
               automatically triggers a new deployment.{' '}
@@ -409,7 +409,7 @@ export function SettingsPanel({
       {/* Privacy */}
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">URL Privacy</CardTitle>
+          <CardTitle as="h2" className="text-base">URL Privacy</CardTitle>
           <CardDescription>
             When enabled, only the owner and people you grant access to can open the deployed URL.
             Manage who has access below. Public URLs remain accessible to everyone.
@@ -451,7 +451,7 @@ export function SettingsPanel({
       {/* Danger Zone */}
       <Card className="border-destructive/50">
         <CardHeader>
-          <CardTitle className="text-base text-destructive">Danger Zone</CardTitle>
+          <CardTitle as="h2" className="text-base text-destructive">Danger Zone</CardTitle>
           <CardDescription>
             Permanently delete this project and all its deployments. This action cannot be undone.
           </CardDescription>

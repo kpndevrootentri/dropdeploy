@@ -125,7 +125,7 @@ export default function BatchProjectsPage({ params }: { params: Promise<{ cohort
     else openLogs(logsFor);
   };
 
-  if (error) return <p className="text-sm text-destructive" role="alert">{error}</p>;
+  if (error) return <><h1 className="sr-only">Batch</h1><p className="text-sm text-destructive" role="alert">{error}</p></>;
   if (!batch || !projects) return <p className="text-sm text-muted-foreground">Loading…</p>;
   const { cohort, joinLink, students } = batch;
   const stage = batchStage(cohort);

@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import '@/app/globals.css';
+import { SkipLink } from '@/components/skip-link';
 import { ThemeProvider } from '@/components/theme-provider';
 import { Toaster } from '@/components/ui/sonner';
 import { SITE_URL, TITLE_SUFFIX, jsonLdScriptProps } from '@/lib/json-ld';
@@ -39,6 +40,8 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning>
       <body>
+        {/* Every page that renders under this layout gives its <main> id={MAIN_CONTENT_ID} and tabIndex={-1}. */}
+        <SkipLink />
         <script {...jsonLdScriptProps(SITE_JSON_LD)} />
         <ThemeProvider>
           {children}

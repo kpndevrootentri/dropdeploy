@@ -243,7 +243,7 @@ export default function ProjectDetailPage(): React.ReactElement {
         </Button>
         <Card>
           <CardHeader>
-            <CardTitle>Error</CardTitle>
+            <CardTitle as="h1">Error</CardTitle>
             <CardDescription>{error ?? 'Project not found'}</CardDescription>
           </CardHeader>
         </Card>
@@ -269,7 +269,7 @@ export default function ProjectDetailPage(): React.ReactElement {
           </Button>
           <div className="min-w-0">
             <div className="flex items-center gap-2.5">
-              <h2 className="text-xl sm:text-2xl font-bold truncate">{project.name}</h2>
+              <h1 className="text-xl sm:text-2xl font-bold truncate">{project.name}</h1>
               <FrameworkLogo framework={framework} size={22} />
             </div>
             <p className="text-sm text-muted-foreground mt-1">

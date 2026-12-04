@@ -96,7 +96,7 @@ export function OverviewPanel({
       {/* Project details */}
       <Card>
         <CardHeader className="pb-4">
-          <CardTitle className="text-base">Project Details</CardTitle>
+          <CardTitle as="h2" className="text-base">Project Details</CardTitle>
         </CardHeader>
         <CardContent>
           <div className="grid gap-x-8 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">

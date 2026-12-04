@@ -429,7 +429,7 @@ export function EnvVarsPanel({
         <CardHeader>
           <div className="flex items-center justify-between gap-3">
             <div>
-              <CardTitle className="text-base">Environment Variables</CardTitle>
+              <CardTitle as="h2" className="text-base">Environment Variables</CardTitle>
               <CardDescription>
                 Secrets are encrypted at rest and injected at container runtime. They are never
                 baked into Docker images.
@@ -502,7 +502,7 @@ export function EnvVarsPanel({
       {/* Info card */}
       <Card className="border-blue-200 dark:border-blue-800">
         <CardHeader>
-          <CardTitle className="text-sm text-blue-600 dark:text-blue-400">
+          <CardTitle as="h2" className="text-sm text-blue-600 dark:text-blue-400">
             How environment variables work
           </CardTitle>
         </CardHeader>

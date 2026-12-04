@@ -245,7 +245,7 @@ export function AccessListPanel({ projectId }: { projectId: string }): React.Rea
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">Who can access this private URL</CardTitle>
+        <CardTitle as="h2" className="text-base">Who can access this private URL</CardTitle>
         <CardDescription>
           The owner always has access. Grant additional people by email, or open it up to a whole
           email domain. Everyone else sees an access-denied page.

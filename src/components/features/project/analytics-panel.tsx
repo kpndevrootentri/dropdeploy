@@ -53,7 +53,7 @@ export function AnalyticsPanel({ projectId }: { projectId: string }): React.Reac
     return (
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Analytics</CardTitle>
+          <CardTitle as="h2" className="text-base">Analytics</CardTitle>
           <CardDescription>{error ?? 'Failed to load'}</CardDescription>
         </CardHeader>
       </Card>
@@ -112,7 +112,7 @@ export function AnalyticsPanel({ projectId }: { projectId: string }): React.Reac
       {/* Deploy frequency */}
       <Card>
         <CardHeader className="pb-3">
-          <CardTitle className="text-base">Deploy frequency</CardTitle>
+          <CardTitle as="h2" className="text-base">Deploy frequency</CardTitle>
           <CardDescription>Deployments per day over the last 14 days</CardDescription>
         </CardHeader>
         <CardContent>
@@ -138,7 +138,7 @@ export function AnalyticsPanel({ projectId }: { projectId: string }): React.Reac
       {data.recentBuildTimes.length > 0 ? (
         <Card>
           <CardHeader className="pb-3">
-            <CardTitle className="text-base">Build time trend</CardTitle>
+            <CardTitle as="h2" className="text-base">Build time trend</CardTitle>
             <CardDescription>
               Duration of the last {data.recentBuildTimes.length} finished build{data.recentBuildTimes.length !== 1 ? 's' : ''}, oldest to newest
             </CardDescription>
@@ -160,7 +160,7 @@ export function AnalyticsPanel({ projectId }: { projectId: string }): React.Reac
       ) : (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Build time trend</CardTitle>
+            <CardTitle as="h2" className="text-base">Build time trend</CardTitle>
             <CardDescription>No finished builds in the last 30 days.</CardDescription>
           </CardHeader>
         </Card>
@@ -185,7 +185,7 @@ export function AnalyticsPanel({ projectId }: { projectId: string }): React.Reac
 
           <Card>
             <CardHeader className="pb-3">
-              <CardTitle className="text-base">Traffic (14 days)</CardTitle>
+              <CardTitle as="h2" className="text-base">Traffic (14 days)</CardTitle>
               <CardDescription>Unique proxy requests per day to your deployed app</CardDescription>
             </CardHeader>
             <CardContent>
@@ -202,7 +202,7 @@ export function AnalyticsPanel({ projectId }: { projectId: string }): React.Reac
           {data.traffic.totalHits > 0 && (
             <Card>
               <CardHeader className="pb-3">
-                <CardTitle className="text-base">Device breakdown</CardTitle>
+                <CardTitle as="h2" className="text-base">Device breakdown</CardTitle>
                 <CardDescription>Visitor devices over the last {data.traffic.retentionDays} days</CardDescription>
               </CardHeader>
               <CardContent>

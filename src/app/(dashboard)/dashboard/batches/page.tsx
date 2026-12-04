@@ -21,7 +21,7 @@ export default function MyBatchesPage(): React.ReactElement {
     apiRequest<Membership[]>('/api/cohorts').then(setMemberships).catch((e: Error) => setError(e.message));
   }, []);
 
-  if (error) return <p className="text-sm text-destructive" role="alert">{error}</p>;
+  if (error) return <><h1 className="sr-only">Your batches</h1><p className="text-sm text-destructive" role="alert">{error}</p></>;
   if (!memberships) return <p className="text-sm text-muted-foreground">Loading…</p>;
 
   return (

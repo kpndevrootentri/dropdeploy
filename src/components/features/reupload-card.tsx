@@ -100,7 +100,7 @@ export function ReuploadCard({ projectId, onSuccess, disabled = false }: Reuploa
       }}
     >
       <CardHeader className="pb-3">
-        <CardTitle className="text-base">Re-upload</CardTitle>
+        <CardTitle as="h2" className="text-base">Re-upload</CardTitle>
         <CardDescription>Replace the current deployment with a new file — click below or drop it here.</CardDescription>
       </CardHeader>
       <CardContent>

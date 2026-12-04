@@ -1,7 +1,10 @@
 'use client';
 
+import { MAIN_CONTENT_ID } from '@/lib/main-content';
+
 export const ERROR_PAGE_CSS = `
-  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  /* Layered so Tailwind utilities, such as the skip link's padding, still win under the root layout. */
+  @layer base { *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; } }
 
   .ep-root {
     min-height: 100vh;
@@ -89,7 +92,7 @@ export const ERROR_PAGE_CSS = `
     z-index: 1;
     text-align: center;
   }
-  .ep-label h2 {
+  .ep-label h1 {
     font-size: 21px;
     font-weight: 600;
     color: #e2e8f0;
@@ -152,7 +155,7 @@ interface ErrorPageProps {
 
 export function ErrorPageContent({ digits, title, description, actions }: ErrorPageProps): React.ReactElement {
   return (
-    <div className="ep-root">
+    <main id={MAIN_CONTENT_ID} tabIndex={-1} className="ep-root focus:outline-hidden">
       <style dangerouslySetInnerHTML={{ __html: ERROR_PAGE_CSS }} />
       <div className="ep-orb ep-orb-1" />
       <div className="ep-orb ep-orb-2" />
@@ -163,11 +166,11 @@ export function ErrorPageContent({ digits, title, description, actions }: ErrorP
         <span className="ep-d">{digits[2]}</span>
       </div>
       <div className="ep-label">
-        <h2>{title}</h2>
+        <h1>{title}</h1>
         <div className="ep-divider" />
         <p>{description}</p>
         {actions && <div className="ep-actions">{actions}</div>}
       </div>
-    </div>
+    </main>
   );
 }

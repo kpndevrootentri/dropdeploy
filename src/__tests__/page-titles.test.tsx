@@ -4,7 +4,7 @@
 import type { Metadata } from 'next';
 // Next 16's own (internal) title resolver; titleOf below mirrors its accumulateMetadata loop, so recheck both on a Next upgrade.
 import { resolveTitle } from 'next/dist/lib/metadata/resolvers/resolve-title';
-import { render, waitFor } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { metadata as root } from '@/app/layout';
 import { metadata as home } from '@/app/page';
 import { metadata as login } from '@/app/(auth)/login/layout';
@@ -101,5 +101,10 @@ describe('project page title', () => {
     await waitFor(() => expect(document.title).toBe('site · Entrify'));
     rerender(metadataTitle('site · Entrify'));
     expect(document.title).toBe('site · Entrify');
+  });
+
+  it('makes the project name the page h1', async () => {
+    render(<ProjectDetailPage />);
+    expect((await screen.findByRole('heading', { level: 1 })).textContent).toBe('site');
   });
 });

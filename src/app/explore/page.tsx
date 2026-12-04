@@ -7,6 +7,7 @@ import { cohortService } from '@/services/cohort';
 import { SHOWCASE_TAGS, TAG_LABELS, type ShowcaseTag } from '@/lib/showcase-tags';
 import { ExploreGrid } from '@/components/features/explore-grid';
 import { getSessionFromCookies } from '@/lib/get-session';
+import { MAIN_CONTENT_ID } from '@/lib/main-content';
 import { Search } from 'lucide-react';
 
 interface PageProps {
@@ -66,7 +67,7 @@ export default async function ExplorePage({ searchParams }: PageProps) {
         </div>
       </header>
 
-      <main className="max-w-5xl mx-auto px-4 py-12 space-y-10">
+      <main id={MAIN_CONTENT_ID} tabIndex={-1} className="max-w-5xl mx-auto px-4 py-12 space-y-10 scroll-mt-20 focus:outline-hidden">
         {/* Hero */}
         <div className="space-y-4 text-center">
           <h1 className="text-3xl font-bold tracking-tight">Explore Tools</h1>

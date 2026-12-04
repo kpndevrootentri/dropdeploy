@@ -125,7 +125,7 @@ export default function DashboardPage(): React.ReactElement {
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <h2 className="text-2xl font-bold">Dashboard</h2>
+        <h1 className="text-2xl font-bold">Dashboard</h1>
         <div className="flex flex-col items-end gap-3" data-tour="create_project">
           {quota && <QuotaBar quota={quota} />}
           <Dialog open={createOpen} onOpenChange={setCreateOpen}>

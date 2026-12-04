@@ -4,6 +4,7 @@ import { connection } from 'next/server';
 import { DashboardNav } from '@/components/features/dashboard-nav';
 import { ImpersonationBanner } from '@/components/features/impersonation-banner';
 import { EntrifyLogo } from '@/components/ui/entrify-logo';
+import { MAIN_CONTENT_ID } from '@/lib/main-content';
 import { platformSettingsService } from '@/services/platform-settings/platform-settings.service';
 
 async function MaintenanceBanner(): Promise<React.ReactElement | null> {
@@ -32,11 +33,9 @@ export default function DashboardLayout({
         <ImpersonationBanner />
         <header className="border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
           <div className="flex h-14 items-center justify-between px-4 sm:px-6">
-            <h1 className="text-base font-semibold tracking-tight">
-              <Link href="/dashboard" className="flex hover:opacity-80 transition-opacity">
-                <EntrifyLogo className="h-7 w-auto" />
-              </Link>
-            </h1>
+            <Link href="/dashboard" className="flex hover:opacity-80 transition-opacity">
+              <EntrifyLogo className="h-7 w-auto" />
+            </Link>
             <DashboardNav />
           </div>
         </header>
@@ -45,7 +44,7 @@ export default function DashboardLayout({
       <Suspense fallback={null}>
         <MaintenanceBanner />
       </Suspense>
-      <main className="p-4 sm:p-6">{children}</main>
+      <main id={MAIN_CONTENT_ID} tabIndex={-1} className="p-4 sm:p-6 scroll-mt-20 focus:outline-hidden">{children}</main>
     </div>
   );
 }

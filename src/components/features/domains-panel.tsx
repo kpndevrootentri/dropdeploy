@@ -589,7 +589,7 @@ export function DomainsPanel({ projectId, active = true }: { projectId: string; 
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">Custom domains</CardTitle>
+        <CardTitle as="h2" className="text-base">Custom domains</CardTitle>
         <CardDescription>
           Serve this project from a domain you own instead of its Entrify address. You add two DNS
           records; we handle the HTTPS certificate and keep it renewed.

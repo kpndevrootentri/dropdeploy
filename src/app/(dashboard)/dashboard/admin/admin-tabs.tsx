@@ -23,7 +23,7 @@ export function AdminTabs(): React.ReactElement {
   const pathname = usePathname();
 
   return (
-    <div className="flex items-center gap-1 border-b overflow-x-auto">
+    <nav aria-label="Admin sections" className="flex items-center gap-1 border-b overflow-x-auto">
       {tabs.map(({ href, label, icon: Icon, exact }) => {
         const isActive = exact ? pathname === href : pathname.startsWith(href);
         return (
@@ -47,6 +47,6 @@ export function AdminTabs(): React.ReactElement {
           </Link>
         );
       })}
-    </div>
+    </nav>
   );
 }
