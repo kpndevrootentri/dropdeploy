@@ -7,10 +7,11 @@ import { Input, CODE_FIELD_PROPS } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
+import { useCopyFeedback } from '@/components/ui/copy-value';
 import { apiRequest, failureMessage } from '@/lib/api-request';
 import { cn } from '@/lib/utils';
 import { Check, Copy, ExternalLink, Globe, Loader2, Rocket } from 'lucide-react';
-import { SHOWCASE_TAGS, type ShowcaseTag } from '@/services/showcase/showcase.service';
+import { SHOWCASE_TAGS, TAG_LABELS, type ShowcaseTag } from '@/lib/showcase-tags';
 
 interface ProjectShowcase {
   id: string;
@@ -31,18 +32,6 @@ interface PublishPanelProps {
   defaultLiveUrl?: string;
   defaultRepoUrl?: string;
 }
-
-const TAG_LABELS: Record<ShowcaseTag, string> = {
-  api: 'API',
-  dashboard: 'Dashboard',
-  bot: 'Bot',
-  data: 'Data Tool',
-  utility: 'Utility',
-  web: 'Web App',
-  ml: 'ML / AI',
-  cli: 'CLI',
-  other: 'Other',
-};
 
 export function PublishPanel({
   projectId,
@@ -71,9 +60,10 @@ export function PublishPanel({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [lastSaved, setLastSaved] = useState<'published' | 'draft' | 'unpublished' | null>(null);
-  const [copied, setCopied] = useState(false);
 
   const exploreUrl = `/explore/${projectSlug}`;
+  const shareUrl = `${typeof window !== 'undefined' ? window.location.origin : ''}${exploreUrl}`;
+  const { copied, copy: handleCopyLink } = useCopyFeedback(shareUrl);
 
   useEffect(() => {
     apiRequest<ProjectShowcase | null>(`/api/projects/${projectId}/showcase`)
@@ -126,14 +116,6 @@ export function PublishPanel({
     }
   };
 
-  const handleCopyLink = (): void => {
-    const url = `${window.location.origin}${exploreUrl}`;
-    void navigator.clipboard.writeText(url).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    });
-  };
-
   if (loading) {
     return (
       <div className="flex items-center justify-center py-20">
@@ -163,7 +145,7 @@ export function PublishPanel({
             <p className="text-sm font-medium text-green-700 dark:text-green-400">
               Listed on Explore
             </p>
-            <p className="text-xs text-muted-foreground truncate">{`${typeof window !== 'undefined' ? window.location.origin : ''}/explore/${projectSlug}`}</p>
+            <p className="text-xs text-muted-foreground truncate">{shareUrl}</p>
           </div>
           <div className="flex shrink-0 gap-4">
             <Button variant="ghost" size="icon-xs" onClick={handleCopyLink} title="Copy link" aria-label="Copy link">

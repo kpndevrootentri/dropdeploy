@@ -6,10 +6,10 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { FrameworkLogo, frameworkOf, getProjectUrl } from '@/components/ui/framework-logo';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { ExternalLink, Copy, Check, Link2Off, Rocket, Loader2, AlertCircle, Hammer, CheckCircle2 } from 'lucide-react';
+import { ExternalLink, Copy, Check, Link2Off, Rocket, Loader2, AlertCircle } from 'lucide-react';
 import { useFetchMutation } from '@/hooks/use-fetch-mutation';
 import { DeploymentFailure, previousVersionNotice } from '@/components/features/deployment-failure';
-import { cn } from '@/lib/utils';
+import { BuildProgress } from '@/components/features/project/deployment-ui';
 
 export interface ProjectItem {
   id: string;
@@ -225,49 +225,5 @@ export function ProjectTile({
         )}
       </CardContent>
     </Card>
-  );
-}
-
-const BUILD_STEPS = [
-  { key: 'CLONING', label: 'Cloning' },
-  { key: 'SCANNING', label: 'Scanning' },
-  { key: 'BUILDING_IMAGE', label: 'Building' },
-  { key: 'STARTING', label: 'Starting' },
-] as const;
-
-function BuildProgress({ currentStep }: { currentStep: string | null }): React.ReactElement {
-  const currentIdx = BUILD_STEPS.findIndex((s) => s.key === currentStep);
-
-  return (
-    <div className="flex items-center gap-1.5 mt-2">
-      {BUILD_STEPS.map((step, i) => {
-        const isDone = currentIdx > i;
-        const isActive = currentIdx === i;
-        return (
-          <div key={step.key} className="flex items-center gap-1.5">
-            {i > 0 && (
-              <div className={cn('h-px w-3', isDone || isActive ? 'bg-yellow-500' : 'bg-muted-foreground/30')} />
-            )}
-            <div className="flex items-center gap-1">
-              {isDone ? (
-                <CheckCircle2 className="h-3 w-3 text-green-500" />
-              ) : isActive ? (
-                <Loader2 className="h-3 w-3 animate-spin text-yellow-500" />
-              ) : (
-                <div className="h-3 w-3 rounded-full border border-muted-foreground/30" />
-              )}
-              <span
-                className={cn(
-                  'text-xs',
-                  isActive ? 'text-foreground font-medium' : 'text-muted-foreground'
-                )}
-              >
-                {step.label}
-              </span>
-            </div>
-          </div>
-        );
-      })}
-    </div>
   );
 }

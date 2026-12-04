@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { ChevronRight, Link2, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { copyToClipboard } from '@/components/ui/copy-value';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -69,10 +70,9 @@ export default function AdminBatchesPage(): React.ReactElement {
   };
 
   const copyJoinLink = async (cohort: AdminCohort): Promise<void> => {
-    try {
-      await navigator.clipboard.writeText(`${window.location.origin}/join/${cohort.joinCode}`);
+    if (await copyToClipboard(`${window.location.origin}/join/${cohort.joinCode}`)) {
       toast.success(`Join link for ${cohort.name} copied`);
-    } catch {
+    } else {
       toast.error('Could not copy. Open the batch to see its join link.');
     }
   };

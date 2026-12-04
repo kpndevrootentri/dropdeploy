@@ -23,7 +23,7 @@ import { DeploymentFailure, isOlderVersionLive } from '@/components/features/dep
 import { ProjectBulkBar, SelectAllCheckbox, RowCheckbox } from '@/components/admin/bulk-actions';
 import { apiRequest, failureMessage } from '@/lib/api-request';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
-import { cn, formatBytes, formatDateTime, formatStatus } from '@/lib/utils';
+import { cn, formatBytes, formatDateTime, formatDuration, formatStatus } from '@/lib/utils';
 
 interface Deployment {
   id: string;
@@ -184,10 +184,8 @@ const DEPLOY_STATUS_CLASS: Record<string, string> = {
   BUILDING: 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200',
 };
 
-function formatDuration(startedAt: string | null, completedAt: string | null): string {
-  if (!startedAt || !completedAt) return '—';
-  const s = Math.round((new Date(completedAt).getTime() - new Date(startedAt).getTime()) / 1000);
-  return s >= 60 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${s}s`;
+function buildTime(d: DeploymentSummary): string {
+  return d.startedAt && d.completedAt ? formatDuration(Date.parse(d.completedAt) - Date.parse(d.startedAt)) : '—';
 }
 
 /** Dark, scrollable pane for build and container logs. */
@@ -252,7 +250,7 @@ function DeploymentHistory({ projectId, latestStatus }: { projectId: string; lat
               {formatStatus(d.status)}
             </span>
             <span className="text-muted-foreground">{formatDateTime(d.createdAt)}</span>
-            <span className="text-muted-foreground">took {formatDuration(d.startedAt, d.completedAt)}</span>
+            <span className="text-muted-foreground">took {buildTime(d)}</span>
             {d.commitHash && <code className="font-mono">{d.commitHash.slice(0, 7)}</code>}
             {d.rollbackOfId && <span className="text-muted-foreground">rollback</span>}
             {d.status === 'BUILDING' && d.buildStep && <span className="text-muted-foreground">{d.buildStep}</span>}

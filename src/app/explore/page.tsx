@@ -4,22 +4,10 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { showcaseService } from '@/services/showcase/showcase.service';
 import { cohortService } from '@/services/cohort';
-import { SHOWCASE_TAGS, type ShowcaseTag } from '@/services/showcase/showcase.service';
+import { SHOWCASE_TAGS, TAG_LABELS, type ShowcaseTag } from '@/lib/showcase-tags';
 import { ExploreGrid } from '@/components/features/explore-grid';
 import { getSessionFromCookies } from '@/lib/get-session';
 import { Search } from 'lucide-react';
-
-const TAG_LABELS: Record<ShowcaseTag, string> = {
-  api: 'API',
-  dashboard: 'Dashboard',
-  bot: 'Bot',
-  data: 'Data Tool',
-  utility: 'Utility',
-  web: 'Web App',
-  ml: 'ML / AI',
-  cli: 'CLI',
-  other: 'Other',
-};
 
 interface PageProps {
   searchParams: Promise<{ tag?: string; q?: string; cohortId?: string }>;

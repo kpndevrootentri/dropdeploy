@@ -4,6 +4,7 @@ import { useEffect, useState, useRef, useCallback } from 'react';
 import { Card, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { ProjectTile, type ProjectItem } from '@/components/features/project-tile';
 import { Button } from '@/components/ui/button';
+import { copyToClipboard } from '@/components/ui/copy-value';
 import { fetchOrLogin } from '@/lib/fetch-or-login';
 import { cn } from '@/lib/utils';
 
@@ -117,7 +118,8 @@ export function ProjectList({
   }, [projects, hasInProgressDeployment, fetchProjects, applyResponse]);
 
   const handleCopyUrl = (url: string): void => {
-    void navigator.clipboard.writeText(url).then(() => {
+    void copyToClipboard(url).then((copied) => {
+      if (!copied) return;
       setCopiedUrl(url);
       setTimeout(() => setCopiedUrl(null), 2000);
     });
