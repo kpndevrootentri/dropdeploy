@@ -8,7 +8,7 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { CopyValue } from '@/components/ui/copy-value';
 import { AlertCircle, Download, KeySquare, Loader2 } from 'lucide-react';
-import { cn } from '@/lib/utils';
+import { cn, formatDate, NETWORK_ERROR } from '@/lib/utils';
 
 type Scope = 'DEPLOY' | 'FULL';
 
@@ -43,10 +43,6 @@ const EXPIRY_OPTIONS = [
   { value: 'never', label: 'No expiry' },
 ];
 
-function formatDate(value: string): string {
-  return new Date(value).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
-}
-
 export function ApiTokensCard(): React.ReactElement {
   const [tokens, setTokens] = useState<TokenView[]>([]);
   const [loading, setLoading] = useState(true);
@@ -69,7 +65,7 @@ export function ApiTokensCard(): React.ReactElement {
       if (res.ok) setTokens(data?.data?.tokens ?? []);
       else setError(data?.error?.message ?? 'Could not load your API tokens');
     } catch {
-      setError('Could not reach Entrify. Check your connection and try again.');
+      setError(NETWORK_ERROR);
     } finally {
       setLoading(false);
     }
@@ -99,7 +95,7 @@ export function ApiTokensCard(): React.ReactElement {
         void load();
       }
     } catch {
-      setError('Could not reach Entrify. Check your connection and try again.');
+      setError(NETWORK_ERROR);
     } finally {
       setCreating(false);
     }
@@ -118,7 +114,7 @@ export function ApiTokensCard(): React.ReactElement {
         void load();
       }
     } catch {
-      setError('Could not reach Entrify. Check your connection and try again.');
+      setError(NETWORK_ERROR);
     } finally {
       setRevokingId(null);
     }

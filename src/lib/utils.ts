@@ -45,3 +45,40 @@ export function prefersReducedMotion(): boolean {
 export function extractEmails(text: string): string[] {
   return [...new Set((text.match(/[^\s,;"'<>()]+@[^\s,;"'<>()]+/g) ?? []).map((e) => e.toLowerCase()))];
 }
+
+/** What a client shows when a request never got an answer (offline, DNS, dropped connection). */
+export const NETWORK_ERROR = 'Could not reach Entrify. Check your connection and try again.';
+
+/** "DEPLOYED" → "Deployed", "USER_ROLE_CHANGED" → "User role changed": how an enum value reads in the UI. */
+export function formatStatus(status: string): string {
+  return status.charAt(0) + status.slice(1).toLowerCase().replace(/_/g, ' ');
+}
+
+// A fixed locale so every page reads the same; the time zone is still the runtime's (the server's when rendered there).
+const DATE_PARTS: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', year: 'numeric' };
+
+/** "Dec 3, 2026". */
+export function formatDate(value: string | Date): string {
+  return new Date(value).toLocaleDateString('en-US', DATE_PARTS);
+}
+
+/** "Dec 3, 2026, 2:05 PM". */
+export function formatDateTime(value: string | Date): string {
+  return new Date(value).toLocaleString('en-US', { ...DATE_PARTS, hour: 'numeric', minute: '2-digit' });
+}
+
+/** "just now", "5m ago", "3h ago", "2d ago", "4mo ago", "1y ago". Pass `now` from a ticking clock to keep it current. */
+export function formatRelative(value: string | Date, now: number = Date.now()): string {
+  // A timestamp slightly ahead of this clock (server/client skew) reads as "just now", not negative.
+  const sec = Math.max(0, Math.floor((now - new Date(value).getTime()) / 1000));
+  if (sec < 60) return 'just now';
+  const min = Math.floor(sec / 60);
+  if (min < 60) return `${min}m ago`;
+  const hr = Math.floor(min / 60);
+  if (hr < 24) return `${hr}h ago`;
+  const day = Math.floor(hr / 24);
+  if (day < 30) return `${day}d ago`;
+  const mo = Math.floor(day / 30);
+  if (mo < 12) return `${mo}mo ago`;
+  return `${Math.floor(mo / 12)}y ago`;
+}

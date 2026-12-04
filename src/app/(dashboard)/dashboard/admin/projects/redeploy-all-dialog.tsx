@@ -6,6 +6,7 @@ import { Input, CODE_FIELD_PROPS } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { PROJECT_TYPES } from '@/types/project.types';
+import { NETWORK_ERROR } from '@/lib/utils';
 
 const CONFIRMATION = 'redeploy all';
 const SOURCES = ['GITHUB', 'GITLAB', 'UPLOAD'];
@@ -65,7 +66,7 @@ export function RedeployAllDialog({
       setPlan(body.data);
       if (!dryRun) onDone();
     } catch {
-      setError('Network error');
+      setError(NETWORK_ERROR);
     } finally {
       setBusy(false);
     }

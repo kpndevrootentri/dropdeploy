@@ -21,7 +21,7 @@ import {
 import { ProjectDetailsDrawer } from '@/components/admin/project-details-drawer';
 import { DeploymentFailure, isOlderVersionLive } from '@/components/features/deployment-failure';
 import { ProjectBulkBar, SelectAllCheckbox, RowCheckbox } from '@/components/admin/bulk-actions';
-import { cn, formatBytes } from '@/lib/utils';
+import { cn, formatBytes, formatDateTime, formatStatus, NETWORK_ERROR } from '@/lib/utils';
 
 interface Deployment {
   id: string;
@@ -249,9 +249,9 @@ function DeploymentHistory({ projectId, latestStatus }: { projectId: string; lat
         <li key={d.id} className="py-1.5">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             <span className={`inline-block px-2 py-0.5 rounded font-medium ${DEPLOY_STATUS_CLASS[d.status] ?? 'bg-muted text-muted-foreground'}`}>
-              {d.status}
+              {formatStatus(d.status)}
             </span>
-            <span className="text-muted-foreground">{new Date(d.createdAt).toLocaleString()}</span>
+            <span className="text-muted-foreground">{formatDateTime(d.createdAt)}</span>
             <span className="text-muted-foreground">took {formatDuration(d.startedAt, d.completedAt)}</span>
             {d.commitHash && <code className="font-mono">{d.commitHash.slice(0, 7)}</code>}
             {d.rollbackOfId && <span className="text-muted-foreground">rollback</span>}
@@ -384,7 +384,7 @@ function TransferDialog({
       }
       onDone();
     } catch {
-      setError('Network error');
+      setError(NETWORK_ERROR);
     } finally {
       setSaving(false);
     }
@@ -524,7 +524,7 @@ function AdminProjects(): React.ReactElement {
       // Silent keeps the table as it is; the row's spinner stays until its new state arrives.
       await reload({ silent: true });
     } catch {
-      toast.error('Network error');
+      toast.error(NETWORK_ERROR);
     } finally {
       setActing(null);
     }
@@ -623,11 +623,11 @@ function AdminProjects(): React.ReactElement {
                     <td className="py-3 pr-4">
                       {isStopped ? (
                         <span className="inline-block px-2 py-0.5 rounded text-xs font-medium bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200">
-                          STOPPED
+                          Stopped
                         </span>
                       ) : latestDeployment ? (
                         <span className={`inline-block px-2 py-0.5 rounded text-xs font-medium ${DEPLOY_STATUS_CLASS[latestDeployment.status] ?? 'bg-muted text-muted-foreground'}`}>
-                          {latestDeployment.status}
+                          {formatStatus(latestDeployment.status)}
                         </span>
                       ) : (
                         <span className="text-muted-foreground">—</span>

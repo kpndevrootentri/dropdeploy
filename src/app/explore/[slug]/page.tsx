@@ -8,6 +8,7 @@ import { showcaseService, type ShowcaseTag } from '@/services/showcase/showcase.
 import { showcaseRepository } from '@/repositories/showcase.repository';
 import { getSessionFromCookies } from '@/lib/get-session';
 import { SITE_URL, jsonLdScriptProps } from '@/lib/json-ld';
+import { formatDate } from '@/lib/utils';
 import { ArrowLeft, ExternalLink, Github, Globe, Mail } from 'lucide-react';
 
 const TAG_LABELS: Record<ShowcaseTag, string> = {
@@ -194,11 +195,7 @@ export default async function ExploreToolPage({ params }: PageProps) {
               <div>
                 <p className="text-xs text-muted-foreground mb-0.5">Published</p>
                 <span>
-                  {new Date(showcase.publishedAt).toLocaleDateString('en-US', {
-                    month: 'short',
-                    day: 'numeric',
-                    year: 'numeric',
-                  })}
+                  {formatDate(showcase.publishedAt)}
                 </span>
               </div>
             )}

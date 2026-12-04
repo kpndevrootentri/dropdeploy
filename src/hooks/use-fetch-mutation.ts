@@ -2,6 +2,7 @@
 
 import { useCallback, useState } from 'react';
 import { fetchOrLogin } from '@/lib/fetch-or-login';
+import { NETWORK_ERROR } from '@/lib/utils';
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
@@ -65,7 +66,7 @@ export function useFetchMutation<TData = unknown>(): FetchMutationResult<TData> 
         setLoading(false);
         return { data: json as T };
       } catch {
-        setError(DEFAULT_ERROR);
+        setError(NETWORK_ERROR);
         setLoading(false);
         return null;
       }

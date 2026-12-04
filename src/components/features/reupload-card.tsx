@@ -5,6 +5,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Button } from '@/components/ui/button';
 import { CheckCircle2, Loader2, Upload } from 'lucide-react';
 import { detectUploadFileType } from '@/lib/upload-utils';
+import { NETWORK_ERROR } from '@/lib/utils';
 
 type ReuploadState = 'idle' | 'uploading' | 'success' | 'error';
 
@@ -80,7 +81,7 @@ export function ReuploadCard({ projectId, onSuccess, disabled = false }: Reuploa
     xhr.onerror = () => {
       xhrRef.current = null;
       if (!mountedRef.current) return;
-      setError('Network error — please try again');
+      setError(NETWORK_ERROR);
       setState('error');
     };
 

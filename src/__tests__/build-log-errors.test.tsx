@@ -169,7 +169,7 @@ describe('mentor build log dialog', () => {
       ? new Promise((_, reject) => { failFirst = reject; })
       : Promise.resolve({ id, status: 'DEPLOYED', buildLog: 'Deployed fine\n' })));
 
-    fireEvent.click(await screen.findByRole('button', { name: /DEPLOYED/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Deployed/ }));
     expect(await screen.findByText(/Deployed fine/)).toBeTruthy();
     await act(async () => failFirst(new Error('Something went wrong')));
     expect(screen.queryByRole('alert')).toBeNull();
@@ -184,7 +184,7 @@ describe('mentor build log dialog', () => {
       : Promise.resolve({ id, status: 'FAILED', buildLog: 'Error: boom\n' })));
 
     // Picked again while the first request is still in flight.
-    fireEvent.click(await screen.findByRole('button', { name: /FAILED/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Failed/ }));
     expect(await screen.findByText(/Error: boom/)).toBeTruthy();
     await act(async () => failFirst(new Error('Something went wrong')));
     expect(screen.queryByRole('alert')).toBeNull();

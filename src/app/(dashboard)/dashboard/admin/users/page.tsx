@@ -8,7 +8,7 @@ import { Pagination } from '@/components/ui/pagination';
 import { Eye, KeyRound, Gauge, ShieldCheck, ShieldOff, Trash2, Loader2, UserX, UserCheck, LogOut, MailPlus } from 'lucide-react';
 import { UserBulkQuotaBar, SelectAllCheckbox, RowCheckbox } from '@/components/admin/bulk-actions';
 import { usePaginatedList } from '@/hooks/use-paginated-list';
-import { cn } from '@/lib/utils';
+import { cn, formatDate, formatDateTime, NETWORK_ERROR } from '@/lib/utils';
 import {
   CreateUserDialog,
   ImportUsersDialog,
@@ -108,7 +108,7 @@ function AdminUsers(): React.ReactElement {
       }
       await refresh();
     } catch {
-      toast.error('Network error');
+      toast.error(NETWORK_ERROR);
     } finally {
       track(key, false);
     }
@@ -182,7 +182,7 @@ function AdminUsers(): React.ReactElement {
       // A full load, so no admin state stays in memory under the user's session.
       window.location.href = '/dashboard';
     } catch {
-      toast.error('Network error');
+      toast.error(NETWORK_ERROR);
       track(`${user.id}:viewas`, false);
     }
   };
@@ -262,7 +262,7 @@ function AdminUsers(): React.ReactElement {
                       {u.suspendedAt && (
                         <span
                           className="ml-1.5 inline-block px-2 py-0.5 rounded text-xs font-medium bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200"
-                          title={`Suspended ${new Date(u.suspendedAt).toLocaleString()}`}
+                          title={`Suspended ${formatDateTime(u.suspendedAt)}`}
                         >
                           SUSPENDED
                         </span>
@@ -279,7 +279,7 @@ function AdminUsers(): React.ReactElement {
                       </span>
                     </td>
                     <td className="py-3 pr-4 text-muted-foreground">
-                      {new Date(u.createdAt).toLocaleDateString()}
+                      {formatDate(u.createdAt)}
                     </td>
                     <td className="py-3">
                       <div className="flex items-center gap-2">

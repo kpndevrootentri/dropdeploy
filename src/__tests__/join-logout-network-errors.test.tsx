@@ -8,7 +8,8 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { toast } from 'sonner';
 import { JoinForm } from '@/app/(auth)/join/[code]/join-form';
 import { DashboardNav } from '@/components/features/dashboard-nav';
-import { browser, NETWORK_ERROR_MESSAGE as NETWORK } from '@/lib/fetch-or-login';
+import { browser } from '@/lib/fetch-or-login';
+import { NETWORK_ERROR as NETWORK } from '@/lib/utils';
 
 const reply = (status: number, body: unknown = {}) => ({ status, ok: status < 400, json: async () => body });
 const offline = () => Promise.reject(new TypeError('Failed to fetch'));

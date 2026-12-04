@@ -26,7 +26,7 @@ import {
   Rocket,
   Info,
 } from 'lucide-react';
-import { cn, formatBytes, prefersReducedMotion } from '@/lib/utils';
+import { cn, formatBytes, NETWORK_ERROR, prefersReducedMotion } from '@/lib/utils';
 import {
   UPLOAD_MAX_EXTRACTED_BYTES,
   UPLOAD_MAX_FILE_BYTES,
@@ -384,7 +384,7 @@ export function DragDropZone({
       xhr.onerror = () => {
         xhrRef.current = null;
         if (!mountedRef.current) { resolve(); return; }
-        setErrorMessage('Network error — please try again');
+        setErrorMessage(NETWORK_ERROR);
         setUploadState('error');
         resolve();
       };

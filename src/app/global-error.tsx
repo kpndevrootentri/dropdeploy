@@ -13,7 +13,7 @@ export default function GlobalError({
       <head>
         <meta charSet="UTF-8" />
         <meta name="viewport" content="width=device-width,initial-scale=1" />
-        <title>500 Server Error</title>
+        <title>Something went wrong</title>
         <style dangerouslySetInnerHTML={{ __html: ERROR_PAGE_CSS }} />
       </head>
       <body>
@@ -27,9 +27,9 @@ export default function GlobalError({
             <span className="ep-d">0</span>
           </div>
           <div className="ep-label">
-            <h2>Internal Server Error</h2>
+            <h2>Something went wrong</h2>
             <div className="ep-divider" />
-            <p>Something went wrong on our end. Please try again.</p>
+            <p>This page hit an unexpected error. Please try again.</p>
             <div className="ep-actions">
               <button onClick={reset} className="ep-btn ep-btn-primary">
                 Try again

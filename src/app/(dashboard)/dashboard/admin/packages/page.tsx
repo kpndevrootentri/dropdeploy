@@ -11,6 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { adminRequest } from '@/components/admin/admin-request';
 import { normalizePackageName } from '@/lib/blocked-packages';
+import { formatDate } from '@/lib/utils';
 import { PACKAGE_NAME_MAX, PACKAGE_REASON_MAX } from '@/validators/package-rule.validator';
 
 interface Rule {
@@ -32,7 +33,7 @@ interface Lists {
 
 const API = '/api/admin/packages';
 
-const addedBy = (r: Rule): string => `${r.actorEmail}, ${new Date(r.createdAt).toLocaleDateString()}`;
+const addedBy = (r: Rule): string => `${r.actorEmail}, ${formatDate(r.createdAt)}`;
 
 export default function AdminPackagesPage(): React.ReactElement {
   const [lists, setLists] = useState<Lists | null>(null);

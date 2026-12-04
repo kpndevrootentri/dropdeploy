@@ -10,7 +10,8 @@ import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { CopyValue } from '@/components/ui/copy-value';
 import { adminRequest } from '@/components/admin/admin-request';
-import { JoiningPill, NoPasswordPill, RolePill, StagePill, batchStage, formatDay, isJoinable } from '@/components/admin/batch-status';
+import { JoiningPill, NoPasswordPill, RolePill, StagePill, batchStage, isJoinable } from '@/components/admin/batch-status';
+import { formatDate } from '@/lib/utils';
 import { AddStudentsDialog } from '@/components/features/add-students-dialog';
 import { ADMIN_TITLE_SUFFIX } from '@/lib/json-ld';
 
@@ -74,11 +75,11 @@ const MEMBER_FILTERS: { key: MemberFilter; label: string; match: (m: Member) => 
 function timeline(cohort: Detail['cohort']): { label: string; value: string } {
   const stage = batchStage(cohort);
   const daysUntil = (iso: string): number => Math.max(0, Math.ceil((new Date(iso).getTime() - Date.now()) / DAY_MS));
-  if (stage === 'Archived') return { label: 'Archived', value: formatDay(cohort.archivedAt as string) };
-  if (stage === 'Ended') return { label: 'Ended', value: formatDay(cohort.endsAt) };
+  if (stage === 'Archived') return { label: 'Archived', value: formatDate(cohort.archivedAt as string) };
+  if (stage === 'Ended') return { label: 'Ended', value: formatDate(cohort.endsAt) };
   const [verb, iso] = stage === 'Upcoming' ? ['Starts', cohort.startsAt] : ['Ends', cohort.endsAt];
   const days = daysUntil(iso);
-  if (days > COUNTDOWN_MAX_DAYS) return { label: verb, value: formatDay(iso) };
+  if (days > COUNTDOWN_MAX_DAYS) return { label: verb, value: formatDate(iso) };
   return { label: `${verb} in`, value: days === 1 ? '1 day' : `${days} days` };
 }
 
@@ -188,7 +189,7 @@ export default function AdminBatchPage({ params }: { params: Promise<{ cohortId:
               <JoiningPill open={joinable} long />
             </div>
             <p className="mt-1 text-sm text-muted-foreground">
-              {cohort.program} · {formatDay(cohort.startsAt)} – {formatDay(cohort.endsAt)}
+              {cohort.program} · {formatDate(cohort.startsAt)} – {formatDate(cohort.endsAt)}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -273,11 +274,11 @@ export default function AdminBatchPage({ params }: { params: Promise<{ cohortId:
                     {m.user.name && <div className="text-xs text-muted-foreground">{m.user.email}</div>}
                   </td>
                   <td className="px-4 py-3"><RolePill role={m.role} /></td>
-                  <td className="hidden whitespace-nowrap px-4 py-3 text-xs sm:table-cell">{formatDay(m.joinedAt)}</td>
+                  <td className="hidden whitespace-nowrap px-4 py-3 text-xs sm:table-cell">{formatDate(m.joinedAt)}</td>
                   <td className="px-4 py-3 text-right tabular-nums">{m.projectCount}</td>
                   <td className="whitespace-nowrap px-4 py-3 text-right">
                     {m.endedAt ? (
-                      <span className="text-xs">Left {formatDay(m.endedAt)}</span>
+                      <span className="text-xs">Left {formatDate(m.endedAt)}</span>
                     ) : (
                       <Button
                         variant="ghost"

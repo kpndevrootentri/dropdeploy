@@ -7,7 +7,7 @@ import { Loader2 } from 'lucide-react';
 import type { WorkerHeartbeat } from '@/lib/worker-health';
 import type { DiskUsage, SiteDiskUsage } from '@/lib/disk-usage';
 import { ProjectDetailsDrawer } from '@/components/admin/project-details-drawer';
-import { formatBytes } from '@/lib/utils';
+import { formatBytes, formatDateTime, formatStatus } from '@/lib/utils';
 
 const REFRESH_MS = 20_000;
 
@@ -109,7 +109,7 @@ export default function AdminSystemPage(): React.ReactElement {
                 </p>
                 {worker?.alive ? (
                   <p className="text-xs text-muted-foreground">
-                    Heartbeat {worker.secondsAgo}s ago · pid {worker.pid} · up since {new Date(worker.startedAt).toLocaleString()}
+                    Heartbeat {worker.secondsAgo}s ago · pid {worker.pid} · up since {formatDateTime(worker.startedAt)}
                   </p>
                 ) : (
                   <p className="text-xs text-muted-foreground">
@@ -241,7 +241,7 @@ export default function AdminSystemPage(): React.ReactElement {
                         <tr key={d.id} className="border-b">
                           <td className="py-2 pr-4 font-medium">{d.project.name}</td>
                           <td className="py-2 pr-4 text-xs text-muted-foreground">{d.project.user.email}</td>
-                          <td className="py-2 pr-4 text-xs">{d.status}</td>
+                          <td className="py-2 pr-4 text-xs">{formatStatus(d.status)}</td>
                           <td className="py-2 pr-4 text-xs text-muted-foreground">{d.buildStep ?? '—'}</td>
                           <td className="py-2 text-xs tabular-nums">{minutesSince(d.status === 'BUILDING' && d.startedAt ? d.startedAt : d.createdAt)} min</td>
                         </tr>

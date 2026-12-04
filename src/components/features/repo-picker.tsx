@@ -8,6 +8,7 @@ import { Loader2, Search, Lock, Globe, RefreshCw, GitBranch, ArrowLeft, Link2 } 
 import { useGitConnect } from '@/hooks/use-git-connect';
 import { GitReconnectRequiredError } from '@/lib/errors';
 import { GIT_SOURCE_LABELS, type GitSource } from '@/lib/git-url';
+import { formatRelative, NETWORK_ERROR } from '@/lib/utils';
 
 interface RepoItem {
   id: string;
@@ -24,17 +25,6 @@ export interface RepoPickerProps {
   provider: GitSource;
   onSelect: (repo: RepoItem) => void;
   onBack: () => void;
-}
-
-function formatRelative(dateStr: string): string {
-  const diffMs = Date.now() - new Date(dateStr).getTime();
-  const days = Math.floor(diffMs / (1000 * 60 * 60 * 24));
-  if (days === 0) return 'today';
-  if (days === 1) return 'yesterday';
-  if (days < 30) return `${days}d ago`;
-  const months = Math.floor(days / 30);
-  if (months < 12) return `${months}mo ago`;
-  return `${Math.floor(months / 12)}y ago`;
 }
 
 export function RepoPicker({ provider, onSelect, onBack }: RepoPickerProps): React.ReactElement {
@@ -63,7 +53,7 @@ export function RepoPicker({ provider, onSelect, onBack }: RepoPickerProps): Rea
       const params = new URLSearchParams({ q, page: String(page) });
       if (refresh) params.set('refresh', '1');
       const res = await fetch(`/api/git-providers/${provider.toLowerCase()}/repos?${params}`);
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (requestId !== requestRef.current) return;
       if (!res.ok) {
         if (!isLoadMore) setRepos([]);
@@ -83,7 +73,7 @@ export function RepoPicker({ provider, onSelect, onBack }: RepoPickerProps): Rea
     } catch {
       if (requestId !== requestRef.current) return;
       if (!isLoadMore) setRepos([]);
-      setError({ message: 'Something went wrong loading repositories', needsReconnect: false });
+      setError({ message: NETWORK_ERROR, needsReconnect: false });
     } finally {
       if (requestId === requestRef.current) {
         setLoading(false);

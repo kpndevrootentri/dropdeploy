@@ -1,6 +1,3 @@
-/** Shown when a request never reached the server. */
-export const NETWORK_ERROR_MESSAGE = 'Could not reach Entrify. Check your connection and try again.';
-
 /**
  * The page load, behind an object so tests can stub it (jsdom cannot navigate).
  * `leaving` is set once the page signs out or exits a view, so later 401s join it.

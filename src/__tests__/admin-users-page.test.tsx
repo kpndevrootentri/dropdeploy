@@ -5,6 +5,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { toast } from 'sonner';
 import AdminUsersPage from '@/app/(dashboard)/dashboard/admin/users/page';
 import { CreateUserDialog, ImportUsersDialog, QuotaDialog, ResetPasswordDialog } from '@/app/(dashboard)/dashboard/admin/users/user-dialogs';
+import { NETWORK_ERROR } from '@/lib/utils';
 
 // Counts renders of a per-row component, to see whether typing in a dialog re-renders the table.
 let mockRowRenders = 0;
@@ -200,7 +201,7 @@ it('shows a failed row action as a toast, not an alert', async () => {
 
   (global.fetch as jest.Mock).mockImplementation(() => Promise.reject(new Error('offline')));
   fireEvent.click(within(row).getByRole('button', { name: /Suspend/ }));
-  await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Network error'));
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith(NETWORK_ERROR));
   expect(alert).not.toHaveBeenCalled();
   expect(listUrls).toHaveLength(1);
 });
@@ -215,7 +216,7 @@ it('shows a dropped connection on a new invite link as a network error toast', a
   const row = (await screen.findByText('new@entri.me')).closest('tr') as HTMLElement;
 
   fireEvent.click(within(row).getByRole('button', { name: /Invite link/ }));
-  await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Network error'));
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith(NETWORK_ERROR));
 });
 
 it('typing in a dialog does not re-render the user rows', async () => {
@@ -303,7 +304,7 @@ describe('user dialogs on their own', () => {
     render(<CreateUserDialog open onOpenChange={jest.fn()} onCreated={onCreated} />);
     fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'ada@entri.me' } });
 
-    for (const message of ['User already exists', 'Failed to create user', 'Network error']) {
+    for (const message of ['User already exists', 'Failed to create user', NETWORK_ERROR]) {
       fireEvent.click(screen.getByRole('button', { name: 'Create User' }));
       await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(message));
     }
@@ -326,7 +327,7 @@ describe('user dialogs on their own', () => {
       .mockRejectedValueOnce(new TypeError('Failed to fetch'));
     render(<ResetPasswordDialog open onOpenChange={jest.fn()} user={quotaUser} onReset={jest.fn()} />);
 
-    for (const message of ['Failed to create a reset link', 'Network error']) {
+    for (const message of ['Failed to create a reset link', NETWORK_ERROR]) {
       fireEvent.click(screen.getByRole('button', { name: 'Email them a reset link' }));
       await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(message));
     }

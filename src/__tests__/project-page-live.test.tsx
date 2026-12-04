@@ -1,8 +1,9 @@
 /**
  * @jest-environment jsdom
  */
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { getProjectUrl } from '@/components/ui/framework-logo';
+import { NETWORK_ERROR } from '@/lib/utils';
 
 let mockTab: string | null = null;
 jest.mock('next/navigation', () => ({
@@ -21,6 +22,8 @@ const deployment = (id: string, status: string, extra: Record<string, unknown> =
 });
 const live = deployment('d1', 'DEPLOYED', { subdomain: 'shop', containerPort: 4001, createdAt: '2026-11-29T10:00:00.000Z' });
 const FAILED_NOTICE = 'Latest deploy failed. Your previous version is still live.';
+/** The Overview's site status, beside its "Status" label. */
+const siteStatus = (): string | null | undefined => screen.getByText('Status').nextElementSibling?.textContent;
 
 function serve(deployments: ReturnType<typeof deployment>[], liveDeployment: ReturnType<typeof deployment> | null, stoppedAt: string | null = null): void {
   const project = {
@@ -37,12 +40,12 @@ beforeEach(() => {
 });
 
 describe('project page live state', () => {
-  it('keeps the live URL after a failed deploy, says so, and calls the site Live', async () => {
+  it('keeps the live URL after a failed deploy, says so, and calls the site Deployed', async () => {
     serve([deployment('d2', 'FAILED'), live], live);
     render(<ProjectDetailPage />);
     expect(await screen.findByText(FAILED_NOTICE)).toBeTruthy();
     expect(screen.getByText(getProjectUrl('shop', 4001))).toBeTruthy();
-    expect(screen.getByText('Live')).toBeTruthy();
+    expect(siteStatus()).toBe('Deployed');
     expect(screen.queryByText('Inactive')).toBeNull();
   });
 
@@ -77,7 +80,8 @@ describe('project page live state', () => {
   it('shows no notice when the newest deploy is the live one', async () => {
     serve([live], live);
     render(<ProjectDetailPage />);
-    expect(await screen.findByText('Live')).toBeTruthy();
+    expect(await screen.findByText('Status')).toBeTruthy();
+    expect(siteStatus()).toBe('Deployed');
     expect(screen.getByText(getProjectUrl('shop', 4001))).toBeTruthy();
     expect(screen.queryByText(/previous version is still live/)).toBeNull();
   });
@@ -105,7 +109,8 @@ describe('project page live state', () => {
   it('shows no port in Project Details', async () => {
     serve([live], live);
     render(<ProjectDetailPage />);
-    expect(await screen.findByText('Live')).toBeTruthy();
+    expect(await screen.findByText('Status')).toBeTruthy();
+    expect(siteStatus()).toBe('Deployed');
     expect(screen.queryByText('Port')).toBeNull();
     expect(screen.queryByText('4001')).toBeNull();
   });
@@ -117,4 +122,20 @@ describe('project page live state', () => {
     expect(await screen.findByText('No Deployment')).toBeTruthy();
     expect(screen.queryByText('Terminal session')).toBeNull();
   });
+});
+
+it('shows the network message when a retry gets no answer, and the retry fallback for a non-JSON reply', async () => {
+  mockTab = 'deployments';
+  serve([deployment('d1', 'FAILED')], null);
+  const project = global.fetch;
+  const retry = jest.fn()
+    .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    .mockResolvedValueOnce({ ok: false, status: 502, json: async () => { throw new SyntaxError('not JSON'); } });
+  global.fetch = jest.fn((url: string, init?: RequestInit) => (url.endsWith('/retry') ? retry() : project(url, init))) as unknown as typeof fetch;
+  render(<ProjectDetailPage />);
+
+  for (const message of [NETWORK_ERROR, 'Retry failed']) {
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText(message)).toBeTruthy();
+  }
 });
