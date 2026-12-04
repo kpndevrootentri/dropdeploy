@@ -2,7 +2,7 @@
   "manifest_version": "0.2",
   "name": "entrify",
   "display_name": "Entrify",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "description": "Publish HTML pages that Claude makes as live websites on Entrify, and get the URL.",
   "long_description": "Entrify lets Claude Desktop publish an HTML page as a live website and reply with its URL. Ask Claude to make a page and \"deploy this page to Entrify\". Claude sends the page itself (HTML plus optional CSS, JavaScript and other text files), so it cannot publish files from your disk, and it asks before replacing a site you already have. Claude can also list your Entrify sites and how many new sites you have left. You need an Entrify API token: create one at https://entrify.site/settings under API tokens (Deploy only is enough).",
   "author": {
