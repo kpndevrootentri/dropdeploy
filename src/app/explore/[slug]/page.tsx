@@ -101,9 +101,9 @@ export default async function ExploreToolPage({ params }: PageProps) {
               </div>
             </Link>
           ) : (
-            <Link href="/login">
-              <Button variant="outline" size="sm">Sign in</Button>
-            </Link>
+            <Button variant="outline" size="sm" asChild>
+              <Link href="/login">Sign in</Link>
+            </Button>
           )}
         </div>
       </header>

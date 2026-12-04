@@ -22,6 +22,9 @@ interface ProjectTerminalProps {
 const MIN_HEIGHT = 150;
 const MAX_HEIGHT = 700;
 const DEFAULT_HEIGHT = 320;
+const KEY_STEP = 20;
+
+const clampHeight = (h: number): number => Math.min(MAX_HEIGHT, Math.max(MIN_HEIGHT, h));
 
 // ---------------------------------------------------------------------------
 // Slash command definitions (mirrored from backend for autocomplete)
@@ -123,10 +126,9 @@ function SlashCommandMenu({
                     <button
                         key={cmd.name}
                         type="button"
-                        onMouseDown={(e) => {
-                            e.preventDefault();
-                            onSelect(cmd.name);
-                        }}
+                        // Keeps focus in the input; the click (mouse, tap or screen reader) selects.
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => onSelect(cmd.name)}
                         className={cn(
                             'w-full flex items-center gap-3 px-3 py-2 text-left transition-colors',
                             i === selectedIndex
@@ -172,8 +174,7 @@ function useResizable(initialHeight: number) {
         const onMouseMove = (ev: MouseEvent) => {
             if (!isDragging.current) return;
             const delta = ev.clientY - startY.current;
-            const newHeight = Math.min(MAX_HEIGHT, Math.max(MIN_HEIGHT, startHeight.current + delta));
-            setHeight(newHeight);
+            setHeight(clampHeight(startHeight.current + delta));
         };
 
         const onMouseUp = () => {
@@ -190,7 +191,14 @@ function useResizable(initialHeight: number) {
         document.body.style.userSelect = 'none';
     }, [height]);
 
-    return { height, onMouseDown };
+    const onKeyDown = useCallback((e: React.KeyboardEvent) => {
+        const step = e.key === 'ArrowDown' ? KEY_STEP : e.key === 'ArrowUp' ? -KEY_STEP : 0;
+        if (!step) return;
+        e.preventDefault();
+        setHeight((h) => clampHeight(h + step));
+    }, []);
+
+    return { height, onMouseDown, onKeyDown };
 }
 
 // ---------------------------------------------------------------------------
@@ -207,7 +215,9 @@ export function ProjectTerminal({ projectId, containerName }: ProjectTerminalPro
 
     const scrollRef = useRef<HTMLDivElement>(null);
     const inputRef = useRef<HTMLInputElement>(null);
-    const { height, onMouseDown } = useResizable(DEFAULT_HEIGHT);
+    // Set when a command is run from the terminal, so only then does focus come back to the input.
+    const refocusRef = useRef(false);
+    const { height, onMouseDown, onKeyDown: onResizeKeyDown } = useResizable(DEFAULT_HEIGHT);
 
     // Collect unique commands for arrow-key navigation
     const commandHistory = history.map((e) => e.command);
@@ -242,9 +252,14 @@ export function ProjectTerminal({ projectId, containerName }: ProjectTerminalPro
         }
     }, [history, isExecuting]);
 
-    // Focus the input on mount and after every command finishes executing
+    // Return focus to the input after a command, unless the user moved it elsewhere meanwhile.
+    // Never on mount: on phones that opens the keyboard and scrolls the page.
     useEffect(() => {
-        if (!isExecuting) {
+        if (isExecuting || !refocusRef.current) return;
+        refocusRef.current = false;
+        const active = document.activeElement;
+        // The disabled input loses focus to the body while the command runs, or some browsers keep it there.
+        if (!active || active === document.body || active === inputRef.current) {
             inputRef.current?.focus();
         }
     }, [isExecuting]);
@@ -280,6 +295,7 @@ export function ProjectTerminal({ projectId, containerName }: ProjectTerminalPro
                 return;
             }
 
+            refocusRef.current = true;
             void execute(trimmed);
             setInput('');
             setHistoryIndex(-1);
@@ -449,11 +465,19 @@ export function ProjectTerminal({ projectId, containerName }: ProjectTerminalPro
 
             {/* Resize handle */}
             <div
+                role="separator"
+                aria-orientation="horizontal"
+                aria-label="Resize terminal"
+                aria-valuenow={height}
+                aria-valuemin={MIN_HEIGHT}
+                aria-valuemax={MAX_HEIGHT}
+                tabIndex={0}
                 onMouseDown={onMouseDown}
-                className="flex items-center justify-center py-1 cursor-ns-resize bg-[#24283b] border-t border-zinc-700/60 hover:bg-zinc-700/40 transition-colors group"
-                title="Drag to resize"
+                onKeyDown={onResizeKeyDown}
+                className="flex items-center justify-center py-1 cursor-ns-resize bg-[#24283b] border-t border-zinc-700/60 hover:bg-zinc-700/40 transition-colors group outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-400/70"
+                title="Drag or use the arrow keys to resize"
             >
-                <GripHorizontal className="h-3.5 w-3.5 text-zinc-600 group-hover:text-zinc-400 transition-colors" />
+                <GripHorizontal className="h-3.5 w-3.5 text-zinc-600 group-hover:text-zinc-400 transition-colors" aria-hidden />
             </div>
         </div>
     );

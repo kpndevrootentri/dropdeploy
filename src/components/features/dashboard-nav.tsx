@@ -82,9 +82,9 @@ export function DashboardNav(): React.ReactElement {
     return (
       <div className="flex items-center gap-2">
         <ThemeToggle variant="ghost" size="icon" />
-        <Link href="/login">
-          <Button variant="secondary" size="sm">Log in</Button>
-        </Link>
+        <Button variant="secondary" size="sm" asChild>
+          <Link href="/login">Log in</Link>
+        </Button>
       </div>
     );
   }

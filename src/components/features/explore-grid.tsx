@@ -104,9 +104,9 @@ export function ExploreGrid({ initialItems, initialTotal, tag, q, cohortId }: Ex
       <div className="text-center py-20 text-muted-foreground space-y-2">
         <p className="text-4xl">🔍</p>
         <p className="text-sm">No tools match your search.</p>
-        <Link href="/explore">
-          <Button variant="ghost" size="sm" className="mt-2">Clear filters</Button>
-        </Link>
+        <Button variant="ghost" size="sm" className="mt-2" asChild>
+          <Link href="/explore">Clear filters</Link>
+        </Button>
       </div>
     );
   }

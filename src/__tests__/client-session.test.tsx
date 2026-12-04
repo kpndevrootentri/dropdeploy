@@ -107,7 +107,7 @@ describe('session callers', () => {
   it('the header shows Log in when signed out or when the request fails', async () => {
     mockFetch(null, 500);
     render(<DashboardNav />);
-    expect(await screen.findByRole('button', { name: 'Log in' })).toBeTruthy();
+    expect(await screen.findByRole('link', { name: 'Log in' })).toBeTruthy();
   });
 
   it('the settings page shows the email and role, reusing the header request', async () => {

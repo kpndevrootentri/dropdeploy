@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type JSZip from 'jszip';
 import { Button } from '@/components/ui/button';
@@ -153,6 +153,8 @@ export function DragDropZone({
   const fileInputRef = useRef<HTMLInputElement>(null);
   // State rather than a ref: the spotlight needs the element as a prop.
   const [zone, setZone] = useState<HTMLButtonElement | null>(null);
+  const descriptionId = useId();
+  const noteId = useId();
   // A ref, so a parent passing a new function each render does not re-scroll the zone.
   const onDismissRef = useRef(onDismissHighlight);
   onDismissRef.current = onDismissHighlight;
@@ -428,6 +430,7 @@ export function DragDropZone({
 
   // Idle only: the naming dialog (dropState 'modal') must never sit under the click-catcher.
   const isSpotlit = highlighted && !disabled && dropState === 'idle';
+  const showNote = !disabled && dropState !== 'dragging';
 
   return (
     <>
@@ -452,6 +455,9 @@ export function DragDropZone({
         type="button"
         onClick={() => !disabled && fileInputRef.current?.click()}
         disabled={disabled}
+        // The file picker takes one ZIP or HTML file; folders can only be dropped.
+        aria-label="Browse files: choose a ZIP file or HTML page to publish"
+        aria-describedby={showNote ? `${descriptionId} ${noteId}` : descriptionId}
         data-tour="drop_zone"
         className={cn(
           'group w-full rounded-2xl border-2 border-dashed transition-all duration-200 text-left',
@@ -493,12 +499,12 @@ export function DragDropZone({
             )}>
               {dropState === 'dragging' ? 'Release to publish your site' : 'Publish your site in seconds'}
             </p>
-            <p className="text-sm text-muted-foreground max-w-sm mx-auto leading-relaxed">
+            <p id={descriptionId} className="text-sm text-muted-foreground max-w-sm mx-auto leading-relaxed">
               {disabled
                 ? 'Project quota reached — contact an admin to create more projects'
                 : !canCreate
                   ? 'Project quota reached — you can still drop a new version of one of your sites.'
-                  : 'Drop your files here, or click the button below to browse. No setup required.'}
+                  : 'Drop a site folder, ZIP file or HTML page here, or browse for a ZIP or HTML file. No setup required.'}
             </p>
           </div>
 
@@ -538,9 +544,9 @@ export function DragDropZone({
           )}
 
           {/* Pre-built note */}
-          {!disabled && dropState !== 'dragging' && (
+          {showNote && (
             <div className="flex flex-col items-center gap-1.5">
-              <div className="flex items-start gap-1.5 rounded-lg border border-amber-200/70 bg-amber-50/60 dark:border-amber-900/50 dark:bg-amber-950/20 px-3.5 py-2 max-w-sm text-left">
+              <div id={noteId} className="flex items-start gap-1.5 rounded-lg border border-amber-200/70 bg-amber-50/60 dark:border-amber-900/50 dark:bg-amber-950/20 px-3.5 py-2 max-w-sm text-left">
                 <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
                 <div className="space-y-0.5">
                   <p className="text-xs font-medium text-amber-800 dark:text-amber-300">Drop built output only — not source code</p>
