@@ -36,7 +36,7 @@ jest.mock('@/lib/logger', () => ({
 const mockPrune = jest.fn<Promise<number>, []>(async () => 12);
 jest.mock('@/services/admin/admin-tools.service', () => ({ adminToolsService: { pruneOldProxyHits: () => mockPrune() } }));
 jest.mock('@/lib/redis', () => ({ getRedisConnection: () => ({ set: async () => 'OK', del: async () => 1 }) }));
-jest.mock('@/lib/config', () => ({ getConfig: () => ({ BULLMQ_JOB_TIMEOUT_MS: 1000, BULLMQ_CONCURRENCY: 1, CONTAINER_READY_TIMEOUT_MS: 5000 }) }));
+jest.mock('@/lib/config', () => ({ getConfig: () => ({ BULLMQ_JOB_TIMEOUT_MS: 1000, BULLMQ_CONCURRENCY: 1 }) }));
 jest.mock('@/lib/queue', () => ({ NOTIFICATION_QUEUE: 'notifications' }));
 jest.mock('@/lib/docker-ops', () => ({ DOCKER_OPS_QUEUE: 'docker-ops' }));
 jest.mock('@/workers/docker-ops.processor', () => ({ processDockerOp: async () => undefined }));
@@ -101,7 +101,7 @@ describe('the deployment worker starts the deploy held behind a build', () => {
 });
 
 describe('a timed-out job keeps its worker slot while its build stops', () => {
-  const GRACE_MS = 5000 + 60_000; // CONTAINER_READY_TIMEOUT_MS plus a minute
+  const GRACE_MS = 60_000;
   /** The processor's run, and whether it has settled yet. */
   const start = () => {
     const state = { settled: false, error: undefined as unknown };

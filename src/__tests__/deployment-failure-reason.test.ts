@@ -45,7 +45,7 @@ const { DeploymentRepository } = require('@/repositories/deployment.repository')
 const { CohortRepository } = require('@/repositories/cohort.repository');
 const { ProjectRepository } = require('@/repositories/project.repository');
 const { UploadDeployService } = require('@/services/upload/upload.deploy.service');
-const { DockerService } = require('@/services/docker/docker.service');
+const { DockerService, candidateContainerName } = require('@/services/docker/docker.service');
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 afterAll(() => fs.rmSync(WORK_DIR, { recursive: true, force: true }));
@@ -384,6 +384,45 @@ describe('each way a deployment fails records where and why', () => {
     expect(row).toMatchObject({ status: 'FAILED', buildStep: 'BUILDING_IMAGE', failureReason: 'Stopped after 15 minutes, the longest a build may run.' });
     expect(docker.startContainer).not.toHaveBeenCalled();
     expect(docker.removeImage).toHaveBeenCalledWith('dropdeploy/shop:d-dep-1');
+  });
+
+  it('timeout: an abort once the candidate started ends the readiness wait and removes the candidate', async () => {
+    const { service, row, docker } = setup();
+    const controller = new AbortController();
+    docker.startContainer.mockImplementationOnce(async () => {
+      controller.abort();
+      return 4000;
+    });
+    // As the real one: an aborted signal ends the wait at once.
+    docker.waitUntilReady.mockImplementationOnce(async (...args: unknown[]) => {
+      (args[3] as AbortSignal).throwIfAborted();
+      return undefined;
+    });
+    await expect(service.buildAndDeploy('dep-1', controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
+    const candidate = candidateContainerName('shop', 'dep-1');
+    expect(docker.startContainer).toHaveBeenCalledWith(expect.objectContaining({ containerName: candidate, signal: controller.signal }));
+    expect(docker.waitUntilReady).toHaveBeenCalledWith(candidate, 4000, expect.any(Number), controller.signal);
+    expect(docker.stopAndRemoveContainer).toHaveBeenCalledWith(candidate);
+    expect(docker.promoteContainer).not.toHaveBeenCalled();
+    expect(row).toMatchObject({ status: 'FAILED', buildStep: 'STARTING', failureReason: 'Stopped after 15 minutes, the longest a build may run.' });
+    expect(docker.removeImage).toHaveBeenCalledWith('dropdeploy/shop:d-dep-1');
+  });
+
+  it('timeout: an abort during static extraction publishes nothing and removes the staged files', async () => {
+    const { service, row, docker, deploymentRepo } = setup({ project: { type: 'REACT', useStaticHosting: true } });
+    const controller = new AbortController();
+    const staged = path.join(WORK_DIR, 'shop.next-dep-1');
+    docker.extractStaticFiles.mockImplementationOnce(async (...args: unknown[]) => {
+      fs.mkdirSync(args[1] as string, { recursive: true });
+      controller.abort();
+      (args[2] as AbortSignal).throwIfAborted();
+      return undefined;
+    });
+    await expect(service.buildAndDeploy('dep-1', controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
+    expect(docker.extractStaticFiles).toHaveBeenCalledWith('dropdeploy/shop:latest', staged, controller.signal);
+    expect(fs.existsSync(staged)).toBe(false);
+    expect(deploymentRepo.activate).not.toHaveBeenCalled();
+    expect(row).toMatchObject({ status: 'FAILED', buildStep: 'EXTRACTING', failureReason: 'Stopped after 15 minutes, the longest a build may run.' });
   });
 
   it('a platform slug, and a project with no repository', async () => {

@@ -121,6 +121,29 @@ describe('startContainer', () => {
     await expect(svc.startContainer(startOpts)).rejects.toThrow('Image dropdeploy/shop:latest was not found');
     expect(docker.createContainer).not.toHaveBeenCalled();
   });
+
+  it('creates nothing once the build is aborted', async () => {
+    const { svc, docker } = service();
+    const controller = new AbortController();
+    controller.abort();
+    await expect(svc.startContainer({ ...startOpts, signal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' });
+    expect(docker.image.inspect).not.toHaveBeenCalled();
+    expect(docker.createContainer).not.toHaveBeenCalled();
+  });
+
+  it('removes the container it created, without starting it, when the abort arrives first', async () => {
+    const { svc, docker } = service();
+    jest.spyOn(svc, 'findAvailablePort').mockResolvedValue(4321);
+    const controller = new AbortController();
+    docker.createContainer.mockImplementationOnce(async () => {
+      controller.abort();
+      return docker.container;
+    });
+    await expect(svc.startContainer({ ...startOpts, signal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' });
+    expect(docker.container.start).not.toHaveBeenCalled();
+    expect(docker.container.remove).toHaveBeenCalledWith({ v: true });
+    expect(docker.createContainer).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('the tenant network', () => {
@@ -310,6 +333,40 @@ describe('extractStaticFiles', () => {
     const { svc, docker } = service();
     docker.container.getArchive.mockRejectedValue(new Error('no such path'));
     await expect(svc.extractStaticFiles('dropdeploy/shop:latest', path.join(tmp, 'site'))).rejects.toThrow('no such path');
+    expect(docker.container.remove).toHaveBeenCalled();
+  });
+
+  it('creates no container once the build is aborted', async () => {
+    const { svc, docker } = service();
+    const controller = new AbortController();
+    controller.abort();
+    await expect(svc.extractStaticFiles('dropdeploy/shop:latest', path.join(tmp, 'site'), controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
+    expect(docker.createContainer).not.toHaveBeenCalled();
+  });
+
+  it('copies nothing, and removes the container, when the abort arrives while it is created', async () => {
+    const { svc, docker } = service();
+    const controller = new AbortController();
+    docker.createContainer.mockImplementationOnce(async () => {
+      controller.abort();
+      return docker.container;
+    });
+    await expect(svc.extractStaticFiles('dropdeploy/shop:latest', path.join(tmp, 'site'), controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
+    expect(docker.container.getArchive).not.toHaveBeenCalled();
+    expect(docker.container.remove).toHaveBeenCalled();
+  });
+
+  it('fails once the copy ends, and removes the container, when the abort arrives during it', async () => {
+    const pack = tarStream.pack();
+    pack.entry({ name: 'html/index.html' }, '<h1>hi</h1>');
+    pack.finalize();
+    const { svc, docker } = service();
+    const controller = new AbortController();
+    docker.container.getArchive.mockImplementationOnce(async () => {
+      controller.abort();
+      return pack;
+    });
+    await expect(svc.extractStaticFiles('dropdeploy/shop:latest', path.join(tmp, 'site'), controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
     expect(docker.container.remove).toHaveBeenCalled();
   });
 });
