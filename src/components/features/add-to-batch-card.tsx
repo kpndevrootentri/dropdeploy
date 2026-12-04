@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import { GraduationCap, Loader2 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { adminRequest } from '@/components/admin/admin-request';
+import { apiRequest } from '@/lib/api-request';
 
 interface AddToBatchCardProps {
   projectId: string;
@@ -32,7 +32,7 @@ export function AddToBatchCard({ projectId, cohortId, onAdded }: AddToBatchCardP
   useEffect(() => {
     if (cohortId !== null) return;
     let ignore = false;
-    adminRequest<Membership[]>('/api/cohorts')
+    apiRequest<Membership[]>('/api/cohorts')
       // Newest-joined first, so the first STUDENT row is the batch the server will pick.
       .then((memberships) => {
         if (!ignore) setBatch(memberships.find((m) => m.role === 'STUDENT')?.cohort ?? null);
@@ -57,7 +57,7 @@ export function AddToBatchCard({ projectId, cohortId, onAdded }: AddToBatchCardP
     if (!confirm(`Current and future mentors of ${batch.name} can open this project's private site and read its build logs, including builds from before today. This stays if you leave the batch. Only an admin can undo it.`)) return;
     setAdding(true);
     try {
-      const result = await adminRequest<{ name: string }>(`/api/projects/${projectId}/cohort`, { method: 'POST', body: { cohortId: batch.id } });
+      const result = await apiRequest<{ name: string }>(`/api/projects/${projectId}/cohort`, { method: 'POST', body: { cohortId: batch.id } });
       toast.success(`Added to ${result.name}`);
       setAdded(true);
       onAdded();

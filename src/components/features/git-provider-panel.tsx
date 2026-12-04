@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Loader2, Link2, Link2Off, Github, AlertCircle } from 'lucide-react';
 import { useGitConnect } from '@/hooks/use-git-connect';
+import { apiRequest, failureMessage } from '@/lib/api-request';
 
 interface ProviderInfo {
   id: string;
@@ -31,9 +32,7 @@ export function GitProviderPanel(): React.ReactElement {
 
   const fetchProviders = useCallback(async (): Promise<void> => {
     try {
-      const res = await fetch('/api/git-providers');
-      const data = await res.json();
-      if (res.ok) setProviders(data.data ?? []);
+      setProviders((await apiRequest<ProviderInfo[] | undefined>('/api/git-providers')) ?? []);
     } catch {
       // non-fatal
     } finally {
@@ -58,15 +57,10 @@ export function GitProviderPanel(): React.ReactElement {
     setDisconnecting(provider);
     setError(null);
     try {
-      const res = await fetch(`/api/git-providers/${provider.toLowerCase()}`, { method: 'DELETE' });
-      if (!res.ok) {
-        const data = await res.json();
-        setError(data?.error?.message ?? 'Failed to disconnect');
-      } else {
-        setProviders((prev) => prev.filter((p) => p.provider !== provider));
-      }
-    } catch {
-      setError('Something went wrong');
+      await apiRequest(`/api/git-providers/${provider.toLowerCase()}`, { method: 'DELETE', fallback: 'Failed to disconnect' });
+      setProviders((prev) => prev.filter((p) => p.provider !== provider));
+    } catch (err) {
+      setError(failureMessage(err));
     } finally {
       setDisconnecting(null);
     }

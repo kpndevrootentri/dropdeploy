@@ -11,8 +11,8 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { CopyValue } from '@/components/ui/copy-value';
-import { adminRequest } from '@/components/admin/admin-request';
-import { extractEmails, NETWORK_ERROR } from '@/lib/utils';
+import { apiRequest, failureMessage } from '@/lib/api-request';
+import { extractEmails } from '@/lib/utils';
 import type { PasswordLinkKind } from '@/services/invite';
 
 interface BulkResult {
@@ -41,17 +41,12 @@ interface DialogProps {
 /** Issues a one-time password link and emails it; the link also comes back, once. */
 export function issuePasswordLink(userId: string, kind: PasswordLinkKind): Promise<{ invitePath: string; emailed: boolean }> {
   const fallback = kind === 'reset' ? 'Failed to create a reset link' : 'Failed to create an invite link';
-  return adminRequest(`/api/admin/users/${userId}/invite`, { method: 'POST', body: { kind }, fallback });
+  return apiRequest(`/api/admin/users/${userId}/invite`, { method: 'POST', body: { kind }, fallback });
 }
 
 /** Invite links are returned as paths; the admin shares the full URL. */
 export function inviteUrl(path: string): string {
   return `${window.location.origin}${path}`;
-}
-
-/** adminRequest's errors carry the API's message, or NETWORK_ERROR when no answer came back. */
-export function failureMessage(err: unknown): string {
-  return err instanceof Error ? err.message : NETWORK_ERROR;
 }
 
 export function CreateUserDialog({
@@ -70,7 +65,7 @@ export function CreateUserDialog({
     setError(null);
     setInviting(true);
     try {
-      const data = await adminRequest<{ invitePath: string; emailed?: boolean }>('/api/admin/users', {
+      const data = await apiRequest<{ invitePath: string; emailed?: boolean }>('/api/admin/users', {
         method: 'POST',
         body: { email },
         fallback: 'Failed to create user',
@@ -160,7 +155,7 @@ export function ImportUsersDialog({ open, onOpenChange, onImported }: DialogProp
     setError(null);
     setImporting(true);
     try {
-      setResult(await adminRequest<BulkResult>('/api/admin/users/bulk', { method: 'POST', body: { emails }, fallback: 'Failed to import users' }));
+      setResult(await apiRequest<BulkResult>('/api/admin/users/bulk', { method: 'POST', body: { emails }, fallback: 'Failed to import users' }));
       onImported();
     } catch (err) {
       setError(failureMessage(err));
@@ -307,7 +302,7 @@ export function ResetPasswordDialog({
     setError(null);
     setResetting(true);
     try {
-      const data = await adminRequest<{ generatedPassword: string }>(`/api/admin/users/${user.id}/reset-password`, {
+      const data = await apiRequest<{ generatedPassword: string }>(`/api/admin/users/${user.id}/reset-password`, {
         method: 'PATCH',
         body: { generate: true },
         fallback: 'Failed to reset password',
@@ -327,7 +322,7 @@ export function ResetPasswordDialog({
     setError(null);
     setResetting(true);
     try {
-      await adminRequest(`/api/admin/users/${user.id}/reset-password`, {
+      await apiRequest(`/api/admin/users/${user.id}/reset-password`, {
         method: 'PATCH',
         body: { newPassword: password },
         fallback: 'Failed to reset password',
@@ -469,7 +464,7 @@ export function QuotaDialog({
     setError(null);
     setSaving(true);
     try {
-      await adminRequest(`/api/admin/users/${user.id}/quota`, {
+      await apiRequest(`/api/admin/users/${user.id}/quota`, {
         method: 'PATCH',
         body: { projectQuota: parsed, domainQuota: parsedDomains },
         fallback: 'Failed to update quota',

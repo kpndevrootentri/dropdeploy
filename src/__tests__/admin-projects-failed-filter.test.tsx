@@ -273,3 +273,30 @@ it('links the older live version and keeps Stop on when the newest deploy failed
   expect(screen.getByRole('link', { name: /broken-site/ })).toBeTruthy();
   expect((screen.getByRole('button', { name: 'Stop' }) as HTMLButtonElement).disabled).toBe(false);
 });
+
+it('drops a failed deployment-history load once the refetch for a newer status succeeds', async () => {
+  mockQuery = '';
+  rows = [project('p-build', 'busy-site', 'BUILDING')];
+  const server = fetchMock.getMockImplementation()!;
+  let historyFails = true;
+  fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (url === '/api/admin/projects/p-build/container') return { ok: true, json: async () => ({ success: true, data: null }) };
+    if (url === '/api/admin/projects/p-build/deployments') {
+      if (historyFails) return { ok: false, status: 500, json: async () => ({ success: false, error: { message: 'History unavailable' } }) };
+      const deployment = { ...project('p-build', 'busy-site', 'DEPLOYED').deployments[0], startedAt: null, completedAt: null, commitHash: null, rollbackOfId: null };
+      return { ok: true, json: async () => ({ success: true, data: [deployment] }) };
+    }
+    return server(url, init);
+  });
+  render(<AdminProjectsPage />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Show details' }));
+  expect(await screen.findByText('History unavailable')).toBeTruthy();
+
+  // The build finishes; the next poll brings the new status, which loads the history again.
+  historyFails = false;
+  rows = [project('p-build', 'busy-site', 'DEPLOYED')];
+  act(() => setHidden(true));
+  await act(async () => { setHidden(false); });
+  expect(await screen.findByRole('button', { name: 'View log' })).toBeTruthy();
+  expect(screen.queryByText('History unavailable')).toBeNull();
+});

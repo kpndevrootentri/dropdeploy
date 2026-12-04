@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { GraduationCap } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { adminRequest } from '@/components/admin/admin-request';
+import { apiRequest } from '@/lib/api-request';
 import { formatDate } from '@/lib/utils';
 
 interface Membership {
@@ -18,7 +18,7 @@ export default function MyBatchesPage(): React.ReactElement {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    adminRequest<Membership[]>('/api/cohorts').then(setMemberships).catch((e: Error) => setError(e.message));
+    apiRequest<Membership[]>('/api/cohorts').then(setMemberships).catch((e: Error) => setError(e.message));
   }, []);
 
   if (error) return <p className="text-sm text-destructive" role="alert">{error}</p>;

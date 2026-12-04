@@ -9,7 +9,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { adminRequest } from '@/components/admin/admin-request';
+import { apiRequest } from '@/lib/api-request';
 import { normalizePackageName } from '@/lib/blocked-packages';
 import { formatDate } from '@/lib/utils';
 import { PACKAGE_NAME_MAX, PACKAGE_REASON_MAX } from '@/validators/package-rule.validator';
@@ -47,7 +47,7 @@ export default function AdminPackagesPage(): React.ReactElement {
   const loaded = useRef(false);
 
   const load = useCallback(() => {
-    adminRequest<Lists>(API)
+    apiRequest<Lists>(API)
       .then((data) => {
         loaded.current = true;
         setLists(data);
@@ -77,7 +77,7 @@ export default function AdminPackagesPage(): React.ReactElement {
     e.preventDefault();
     const name = form.name.trim();
     const body = { name, action: 'BLOCK', reason: form.reason };
-    if (await run(() => adminRequest(API, { method: 'POST', body }), `Blocked ${normalizePackageName(name)}`)) setForm({ name: '', reason: '' });
+    if (await run(() => apiRequest(API, { method: 'POST', body }), `Blocked ${normalizePackageName(name)}`)) setForm({ name: '', reason: '' });
   };
 
   const openAllow = (name: string): void => {
@@ -90,11 +90,11 @@ export default function AdminPackagesPage(): React.ReactElement {
     const name = allowing;
     if (!name) return;
     const body = { name, action: 'ALLOW', reason: allowReason };
-    if (await run(() => adminRequest(API, { method: 'POST', body }), `Allowed ${name}`)) setAllowing(null);
+    if (await run(() => apiRequest(API, { method: 'POST', body }), `Allowed ${name}`)) setAllowing(null);
   };
 
   const remove = (name: string, done: string): void => {
-    void run(() => adminRequest(`${API}?name=${encodeURIComponent(name)}`, { method: 'DELETE' }), done);
+    void run(() => apiRequest(`${API}?name=${encodeURIComponent(name)}`, { method: 'DELETE' }), done);
   };
 
   if (error) return <p className="text-sm text-destructive" role="alert">{error}</p>;

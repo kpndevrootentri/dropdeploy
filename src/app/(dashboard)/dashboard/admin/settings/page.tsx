@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { adminRequest } from '@/components/admin/admin-request';
+import { apiRequest } from '@/lib/api-request';
 import { MaintenancePanel } from '@/components/admin/maintenance-panel';
 
 interface Settings {
@@ -40,7 +40,7 @@ export default function AdminSettingsPage(): React.ReactElement {
   };
 
   useEffect(() => {
-    adminRequest<Settings>('/api/admin/settings').then(apply).catch((e: Error) => setError(e.message));
+    apiRequest<Settings>('/api/admin/settings').then(apply).catch((e: Error) => setError(e.message));
   }, []);
 
   const save = async (e: React.FormEvent): Promise<void> => {
@@ -68,7 +68,7 @@ export default function AdminSettingsPage(): React.ReactElement {
     }
     setSaving(true);
     try {
-      apply(await adminRequest<Settings>('/api/admin/settings', { method: 'PATCH', body }));
+      apply(await apiRequest<Settings>('/api/admin/settings', { method: 'PATCH', body }));
       toast.success('Settings saved');
     } catch (err) {
       toast.error((err as Error).message);

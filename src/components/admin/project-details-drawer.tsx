@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Loader2, Trash2 } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { adminRequest } from '@/components/admin/admin-request';
+import { apiRequest } from '@/lib/api-request';
 import { formatBytes } from '@/lib/utils';
 
 interface Details {
@@ -39,7 +39,7 @@ export function ProjectDetailsDrawer({
 
   const load = useCallback(() => {
     if (!projectId) return;
-    adminRequest<Details>(`/api/admin/projects/${projectId}/details`)
+    apiRequest<Details>(`/api/admin/projects/${projectId}/details`)
       .then((d) => { setDetails(d); setError(null); })
       .catch((e: Error) => setError(e.message));
   }, [projectId]);
@@ -52,7 +52,7 @@ export function ProjectDetailsDrawer({
     if (!projectId || !confirm(`Remove ${label}'s access to "${project?.name}"?`)) return;
     setRevoking(accessId);
     try {
-      await adminRequest(`/api/admin/projects/${projectId}/access/${accessId}`, { method: 'DELETE' });
+      await apiRequest(`/api/admin/projects/${projectId}/access/${accessId}`, { method: 'DELETE' });
       toast.success(`Removed ${label}`);
       load();
     } catch (e) {

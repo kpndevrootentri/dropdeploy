@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { adminRequest } from '@/components/admin/admin-request';
+import { apiRequest } from '@/lib/api-request';
 import type { CleanupResult } from '@/services/admin/admin-tools.service';
 
 /** Summarises a bulk run; failures name the item so the admin can follow up. */
@@ -85,7 +85,7 @@ export function ProjectBulkBar({
   const run = async (action: 'stop' | 'redeploy' | 'delete', verb: string): Promise<void> => {
     setBusy(action);
     try {
-      const results = await adminRequest<CleanupResult[]>(`/api/admin/projects/bulk/${action}`, {
+      const results = await apiRequest<CleanupResult[]>(`/api/admin/projects/bulk/${action}`, {
         method: 'POST',
         body: { projectIds: selected, ...(action === 'delete' ? { confirm: typed } : {}) },
       });
@@ -164,7 +164,7 @@ export function UserBulkQuotaBar({
     e.preventDefault();
     setSaving(true);
     try {
-      const results = await adminRequest<CleanupResult[]>('/api/admin/users/bulk-quota', {
+      const results = await apiRequest<CleanupResult[]>('/api/admin/users/bulk-quota', {
         method: 'POST',
         body: {
           userIds: selected,

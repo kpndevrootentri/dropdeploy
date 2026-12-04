@@ -85,6 +85,19 @@ describe('useFetchMutation', () => {
     expect(assign).not.toHaveBeenCalled();
   });
 
+  it('adds the JSON Content-Type to a copy, leaving the caller headers as they were', async () => {
+    global.fetch = jest.fn(async () => reply(200, {})) as never;
+    const headers = { 'X-Upload': '1' };
+    const { result } = renderHook(() => useFetchMutation());
+    await act(async () => {
+      await result.current.execute({ url: '/api/projects', method: 'POST', body: { name: 'a' }, headers });
+    });
+    expect(headers).toEqual({ 'X-Upload': '1' });
+    expect(global.fetch).toHaveBeenCalledWith('/api/projects', expect.objectContaining({
+      headers: { 'X-Upload': '1', 'Content-Type': 'application/json' },
+    }));
+  });
+
   it('says the server could not be reached when the request never gets an answer', async () => {
     global.fetch = jest.fn(async () => { throw new TypeError('Failed to fetch'); }) as never;
     const { result } = renderHook(() => useFetchMutation());

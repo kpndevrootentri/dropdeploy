@@ -37,7 +37,9 @@ export function useFetchMutation<TData = unknown>(): FetchMutationResult<TData> 
 
   const execute = useCallback(
     async <T = TData>(config: FetchMutationConfig): Promise<{ data: T } | null> => {
-      const { url, method, body, headers: customHeaders = {} } = config;
+      const { url, method, body } = config;
+      // A copy: the caller's object may be reused for other requests.
+      const headers = { ...config.headers };
       setError(null);
       setLoading(true);
       try {
@@ -48,11 +50,11 @@ export function useFetchMutation<TData = unknown>(): FetchMutationResult<TData> 
             // Do not set Content-Type for FormData; browser sets it with boundary
           } else {
             init.body = JSON.stringify(body);
-            customHeaders['Content-Type'] = customHeaders['Content-Type'] ?? 'application/json';
+            headers['Content-Type'] = headers['Content-Type'] ?? 'application/json';
           }
         }
-        if (Object.keys(customHeaders).length > 0) {
-          init.headers = customHeaders;
+        if (Object.keys(headers).length > 0) {
+          init.headers = headers;
         }
         const res = await fetchOrLogin(url, init);
         const json = await res.json().catch(() => ({}));

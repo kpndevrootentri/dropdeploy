@@ -21,7 +21,8 @@ import {
 import { ProjectDetailsDrawer } from '@/components/admin/project-details-drawer';
 import { DeploymentFailure, isOlderVersionLive } from '@/components/features/deployment-failure';
 import { ProjectBulkBar, SelectAllCheckbox, RowCheckbox } from '@/components/admin/bulk-actions';
-import { cn, formatBytes, formatDateTime, formatStatus, NETWORK_ERROR } from '@/lib/utils';
+import { apiRequest, failureMessage } from '@/lib/api-request';
+import { cn, formatBytes, formatDateTime, formatStatus } from '@/lib/utils';
 
 interface Deployment {
   id: string;
@@ -83,9 +84,8 @@ function ContainerDetails({ projectId }: { projectId: string }): React.ReactElem
   const [info, setInfo] = useState<ContainerInfo | null | 'loading' | 'none'>('loading');
 
   useEffect(() => {
-    fetch(`/api/admin/projects/${projectId}/container`)
-      .then((r) => r.json())
-      .then((res) => setInfo(res.data ?? 'none'))
+    apiRequest<ContainerInfo | null>(`/api/admin/projects/${projectId}/container`)
+      .then((data) => setInfo(data ?? 'none'))
       .catch(() => setInfo('none'));
   }, [projectId]);
 
@@ -207,13 +207,16 @@ function DeploymentHistory({ projectId, latestStatus }: { projectId: string; lat
   const [logs, setLogs] = useState<Record<string, string>>({});
 
   useEffect(() => {
-    fetch(`/api/admin/projects/${projectId}/deployments`)
-      .then((r) => r.json())
-      .then((body) => {
-        if (!body.success) throw new Error(body?.error?.message ?? body?.error ?? 'Failed to load deployments');
-        setDeployments(body.data);
+    // A successful refetch clears an earlier error, and a reply for an older status must not overwrite a newer one.
+    let current = true;
+    apiRequest<DeploymentSummary[]>(`/api/admin/projects/${projectId}/deployments`, { fallback: 'Failed to load deployments' })
+      .then((data) => {
+        if (!current) return;
+        setDeployments(data);
+        setError(null);
       })
-      .catch((err: Error) => setError(err.message || 'Failed to load deployments'));
+      .catch((err) => { if (current) setError(failureMessage(err)); });
+    return () => { current = false; };
   }, [projectId, latestStatus]);
 
   const toggleLog = (deploymentId: string): void => {
@@ -224,13 +227,9 @@ function DeploymentHistory({ projectId, latestStatus }: { projectId: string; lat
     setOpenLogId(deploymentId);
     const setLog = (text: string): void => setLogs((prev) => ({ ...prev, [deploymentId]: text }));
     // Re-fetched on every open: a building deployment's log keeps growing.
-    fetch(`/api/admin/projects/${projectId}/deployments/${deploymentId}/logs`)
-      .then((r) => r.json())
-      .then((body) => {
-        if (!body.success) throw new Error(body?.error?.message ?? body?.error ?? 'Failed to load the log');
-        setLog(body.data.buildLog || 'No build log was recorded for this deployment.');
-      })
-      .catch((err: Error) => setLog(err.message || 'Failed to load the log'));
+    apiRequest<{ buildLog: string | null }>(`/api/admin/projects/${projectId}/deployments/${deploymentId}/logs`, { fallback: 'Failed to load the log' })
+      .then((data) => setLog(data.buildLog || 'No build log was recorded for this deployment.'))
+      .catch((err: Error) => setLog(err.message));
   };
 
   if (error) return <p className="text-xs text-destructive py-1" role="alert">{error}</p>;
@@ -285,13 +284,11 @@ function ContainerLogsDialog({ project, onClose }: { project: AdminProject | nul
     // A response for an earlier project or tail must not overwrite the current one.
     let current = true;
     setLogs(null);
-    fetch(`/api/admin/projects/${project.id}/container/logs?tail=${tail}`)
-      .then((r) => r.json())
-      .then((body) => {
-        if (!body.success) throw new Error(body?.error?.message ?? body?.error ?? 'Failed to load the logs');
-        if (current) setLogs(body.data.logs === null ? 'No container found for this project.' : body.data.logs || '(no output)');
+    apiRequest<{ logs: string | null }>(`/api/admin/projects/${project.id}/container/logs?tail=${tail}`, { fallback: 'Failed to load the logs' })
+      .then((data) => {
+        if (current) setLogs(data.logs === null ? 'No container found for this project.' : data.logs || '(no output)');
       })
-      .catch((err: Error) => { if (current) setLogs(err.message || 'Failed to load the logs'); });
+      .catch((err: Error) => { if (current) setLogs(err.message); });
     return () => { current = false; };
   }, [project, tail, refreshes]);
 
@@ -352,13 +349,9 @@ function TransferDialog({
     setNewOwnerId('');
     setError(null);
     setUsers(null);
-    fetch('/api/admin/users')
-      .then((r) => r.json())
-      .then((body) => {
-        if (!body.success) throw new Error(body?.error?.message ?? body?.error ?? 'Failed to load users');
-        setUsers(body.data);
-      })
-      .catch((err: Error) => setError(err.message || 'Failed to load users'));
+    apiRequest<OwnerCandidate[]>('/api/admin/users', { fallback: 'Failed to load users' })
+      .then(setUsers)
+      .catch((err: Error) => setError(err.message));
   }, [project]);
 
   // A suspended user cannot sign in to manage the project.
@@ -372,19 +365,10 @@ function TransferDialog({
     setSaving(true);
     setError(null);
     try {
-      const res = await fetch(`/api/admin/projects/${project.id}/transfer`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ newOwnerId }),
-      });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(body?.error?.message ?? body?.error ?? 'Transfer failed');
-        return;
-      }
+      await apiRequest(`/api/admin/projects/${project.id}/transfer`, { method: 'PATCH', body: { newOwnerId }, fallback: 'Transfer failed' });
       onDone();
-    } catch {
-      setError(NETWORK_ERROR);
+    } catch (err) {
+      setError(failureMessage(err));
     } finally {
       setSaving(false);
     }
@@ -515,16 +499,11 @@ function AdminProjects(): React.ReactElement {
   const action = async (url: string, method: string, key: string): Promise<void> => {
     setActing(key);
     try {
-      const res = await fetch(url, { method });
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        toast.error(body?.error?.message ?? body?.error ?? 'Action failed');
-        return;
-      }
+      await apiRequest(url, { method, fallback: 'Action failed' });
       // Silent keeps the table as it is; the row's spinner stays until its new state arrives.
       await reload({ silent: true });
-    } catch {
-      toast.error(NETWORK_ERROR);
+    } catch (err) {
+      toast.error(failureMessage(err));
     } finally {
       setActing(null);
     }
