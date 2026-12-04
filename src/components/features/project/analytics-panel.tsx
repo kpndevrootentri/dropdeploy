@@ -2,160 +2,27 @@
 
 import { useEffect, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
-import { cn, formatDuration, formatLiveDuration, formatShortDate, formatStatus } from '@/lib/utils';
+import { formatDateTime, formatDuration, formatLiveDuration, formatStatus } from '@/lib/utils';
+import { BarChart, StatCard, countDayBars, deployDayBars, type ChartBar } from '@/components/features/analytics-charts';
 import { Activity, Loader2, Rocket, TrendingUp, Wifi, Zap } from 'lucide-react';
 import type { AnalyticsData, TrafficData } from './types';
 
-function StatCard({
-  label,
-  value,
-  icon,
-  sub,
-}: {
-  label: string;
-  value: string | number;
-  icon: React.ReactNode;
-  sub?: string;
-}): React.ReactElement {
-  return (
-    <Card>
-      <CardContent className="pt-5 pb-4">
-        <div className="flex items-center gap-2 text-muted-foreground mb-2">
-          {icon}
-          <p className="text-xs uppercase tracking-wide">{label}</p>
-        </div>
-        <p className="text-2xl font-bold">{value}</p>
-        {sub && <p className="text-xs text-muted-foreground mt-0.5">{sub}</p>}
-      </CardContent>
-    </Card>
-  );
-}
-
-function FrequencyChart({
-  days,
-}: {
-  days: { date: string; total: number; succeeded: number; failed: number }[];
-}): React.ReactElement {
-  const maxCount = Math.max(...days.map((d) => d.total), 1);
-  return (
-    <div>
-      <div className="flex items-end gap-0.5 sm:gap-1 h-20">
-        {days.map((day) => {
-          const heightPct = day.total > 0 ? Math.max((day.total / maxCount) * 100, 8) : 0;
-          const barColor =
-            day.total === 0
-              ? ''
-              : day.failed === 0
-                ? 'bg-green-500'
-                : day.succeeded === 0
-                  ? 'bg-destructive'
-                  : 'bg-yellow-500';
-          return (
-            <div key={day.date} className="flex-1 relative group flex flex-col justify-end h-full">
-              {day.total > 0 ? (
-                <div
-                  className={cn('w-full rounded-t-sm transition-opacity group-hover:opacity-70', barColor)}
-                  style={{ height: `${heightPct}%` }}
-                />
-              ) : (
-                <div className="w-full bg-border rounded-sm" style={{ height: '2px' }} />
-              )}
-              {day.total > 0 && (
-                <div className="absolute bottom-full mb-1.5 left-1/2 -translate-x-1/2 hidden group-hover:flex flex-col items-center z-10 bg-popover border rounded px-2 py-1 text-xs whitespace-nowrap shadow-sm pointer-events-none">
-                  <span className="font-medium">{formatShortDate(day.date)}</span>
-                  <span>{day.total} deploy{day.total !== 1 ? 's' : ''}</span>
-                  {day.succeeded > 0 && <span className="text-success">{day.succeeded} ok</span>}
-                  {day.failed > 0 && <span className="text-destructive">{day.failed} failed</span>}
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-      <div className="flex gap-0.5 sm:gap-1 mt-1">
-        {days.map((day, i) => (
-          <div key={day.date} className="flex-1 text-center">
-            {(i === 0 || i === 6 || i === 13) && (
-              <span className="text-xs text-muted-foreground">{formatShortDate(day.date)}</span>
-            )}
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function BuildTimeChart({
-  builds,
-}: {
-  builds: { createdAt: string; durationMs: number; status: string }[];
-}): React.ReactElement {
-  const maxMs = Math.max(...builds.map((b) => b.durationMs), 1);
-  return (
-    <div className="flex items-end gap-0.5 sm:gap-1 h-20">
-      {builds.map((build, i) => {
-        const heightPct = Math.max((build.durationMs / maxMs) * 100, 8);
-        const isOk = build.status === 'DEPLOYED';
-        return (
-          <div key={i} className="flex-1 relative group flex flex-col justify-end h-full">
-            <div
-              className={cn(
-                'w-full rounded-t-sm transition-opacity group-hover:opacity-70',
-                isOk ? 'bg-green-500' : 'bg-destructive'
-              )}
-              style={{ height: `${heightPct}%` }}
-            />
-            <div className="absolute bottom-full mb-1.5 left-1/2 -translate-x-1/2 hidden group-hover:flex flex-col items-center z-10 bg-popover border rounded px-2 py-1 text-xs whitespace-nowrap shadow-sm pointer-events-none">
-              <span className="font-medium">{formatDuration(build.durationMs)}</span>
-              <span className={isOk ? 'text-success' : 'text-destructive'}>
-                {formatStatus(build.status)}
-              </span>
-            </div>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-function TrafficChart({ days }: { days: { date: string; count: number }[] }): React.ReactElement {
-  const maxCount = Math.max(...days.map((d) => d.count), 1);
-  return (
-    <div>
-      <div className="flex items-end gap-0.5 sm:gap-1 h-20">
-        {days.map((day) => {
-          const heightPct = day.count > 0 ? Math.max((day.count / maxCount) * 100, 8) : 0;
-          return (
-            <div key={day.date} className="flex-1 relative group flex flex-col justify-end h-full">
-              {day.count > 0 ? (
-                <div
-                  className="w-full rounded-t-sm bg-blue-500 transition-opacity group-hover:opacity-70"
-                  style={{ height: `${heightPct}%` }}
-                />
-              ) : (
-                <div className="w-full bg-border rounded-sm" style={{ height: '2px' }} />
-              )}
-              {day.count > 0 && (
-                <div className="absolute bottom-full mb-1.5 left-1/2 -translate-x-1/2 hidden group-hover:flex flex-col items-center z-10 bg-popover border rounded px-2 py-1 text-xs whitespace-nowrap shadow-sm pointer-events-none">
-                  <span className="font-medium">{formatShortDate(day.date)}</span>
-                  <span>{day.count} visit{day.count !== 1 ? 's' : ''}</span>
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-      <div className="flex gap-0.5 sm:gap-1 mt-1">
-        {days.map((day, i) => (
-          <div key={day.date} className="flex-1 text-center">
-            {(i === 0 || i === 6 || i === 13) && (
-              <span className="text-xs text-muted-foreground">{formatShortDate(day.date)}</span>
-            )}
-          </div>
-        ))}
-      </div>
-    </div>
-  );
+function buildTimeBars(builds: AnalyticsData['recentBuildTimes']): ChartBar[] {
+  return builds.map((build, i) => {
+    const isOk = build.status === 'DEPLOYED';
+    return {
+      key: String(i),
+      value: build.durationMs,
+      color: isOk ? 'bg-green-500' : 'bg-destructive',
+      label: `${formatDateTime(build.createdAt)}: ${formatDuration(build.durationMs)}, ${formatStatus(build.status)}`,
+      tooltip: (
+        <>
+          <span className="font-medium">{formatDuration(build.durationMs)}</span>
+          <span className={isOk ? 'text-success' : 'text-destructive'}>{formatStatus(build.status)}</span>
+        </>
+      ),
+    };
+  });
 }
 
 export function AnalyticsPanel({ projectId }: { projectId: string }): React.ReactElement {
@@ -249,7 +116,7 @@ export function AnalyticsPanel({ projectId }: { projectId: string }): React.Reac
           <CardDescription>Deployments per day over the last 14 days</CardDescription>
         </CardHeader>
         <CardContent>
-          <FrequencyChart days={data.deploysByDay} />
+          <BarChart bars={deployDayBars(data.deploysByDay)} />
           <div className="flex items-center gap-4 mt-3 text-xs text-muted-foreground">
             <span className="flex items-center gap-1.5">
               <span className="inline-block w-2.5 h-2.5 rounded-sm bg-green-500" />
@@ -277,7 +144,7 @@ export function AnalyticsPanel({ projectId }: { projectId: string }): React.Reac
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <BuildTimeChart builds={data.recentBuildTimes} />
+            <BarChart bars={buildTimeBars(data.recentBuildTimes)} />
             <div className="flex items-center gap-4 mt-3 text-xs text-muted-foreground">
               <span className="flex items-center gap-1.5">
                 <span className="inline-block w-2.5 h-2.5 rounded-sm bg-green-500" />
@@ -327,7 +194,7 @@ export function AnalyticsPanel({ projectId }: { projectId: string }): React.Reac
                   No traffic recorded yet — visits to your deployed app will appear here.
                 </p>
               ) : (
-                <TrafficChart days={data.traffic.hitsByDay} />
+                <BarChart bars={countDayBars(data.traffic.hitsByDay, 'bg-blue-500', 'visit')} />
               )}
             </CardContent>
           </Card>

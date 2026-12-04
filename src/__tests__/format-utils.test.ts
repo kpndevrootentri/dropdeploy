@@ -1,4 +1,4 @@
-import { formatDate, formatDateTime, formatRelative, formatStatus } from '@/lib/utils';
+import { formatDate, formatDateTime, formatDuration, formatRelative, formatStatus } from '@/lib/utils';
 
 // Newer ICU puts a narrow no-break space before AM/PM.
 const plain = (s: string): string => s.replace(/\s/g, ' ');
@@ -55,5 +55,19 @@ describe('formatStatus', () => {
     expect(formatStatus('DEPLOYED')).toBe('Deployed');
     expect(formatStatus('CANCELLED')).toBe('Cancelled');
     expect(formatStatus('USER_ROLE_CHANGED')).toBe('User role changed');
+  });
+});
+
+describe('formatDuration', () => {
+  it.each([
+    [0, '0s'],
+    [999, '0s'],
+    [45_900, '45s'],
+    [59_999, '59s'],
+    [60_000, '1m 0s'],
+    [65_000, '1m 5s'],
+    [3_725_000, '62m 5s'],
+  ])('%d ms reads %s', (ms, text) => {
+    expect(formatDuration(ms)).toBe(text);
   });
 });

@@ -4,24 +4,13 @@ import type { Metadata } from 'next';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { FRAMEWORK_CONFIG } from '@/components/ui/framework-logo';
-import { showcaseService, type ShowcaseTag } from '@/services/showcase/showcase.service';
+import { showcaseService } from '@/services/showcase/showcase.service';
+import { TAG_LABELS, type ShowcaseTag } from '@/lib/showcase-tags';
 import { showcaseRepository } from '@/repositories/showcase.repository';
 import { getSessionFromCookies } from '@/lib/get-session';
 import { SITE_URL, jsonLdScriptProps } from '@/lib/json-ld';
 import { formatDate } from '@/lib/utils';
 import { ArrowLeft, ExternalLink, Github, Globe, Mail } from 'lucide-react';
-
-const TAG_LABELS: Record<ShowcaseTag, string> = {
-  api: 'API',
-  dashboard: 'Dashboard',
-  bot: 'Bot',
-  data: 'Data Tool',
-  utility: 'Utility',
-  web: 'Web App',
-  ml: 'ML / AI',
-  cli: 'CLI',
-  other: 'Other',
-};
 
 interface PageProps {
   params: Promise<{ slug: string }>;

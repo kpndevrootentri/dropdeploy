@@ -4,7 +4,8 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { ProjectDetailsDrawer } from '@/components/admin/project-details-drawer';
-import { formatBytes, formatDateTime, formatDuration, formatShortDate } from '@/lib/utils';
+import { formatBytes, formatDateTime, formatDuration } from '@/lib/utils';
+import { BarChart, StatCard, countDayBars, deployDayBars } from '@/components/features/analytics-charts';
 import {
   Users, FolderGit2, Rocket, Wifi, TrendingUp, Activity,
   BarChart2, Eye, Loader2, ExternalLink,
@@ -81,131 +82,10 @@ const RANGES = [7, 14, 30, 90] as const;
 /** A site past this share of its daily bandwidth cap shows red. */
 const BANDWIDTH_WARN_SHARE = 0.8;
 
-/** Label the first, middle and last bar, whatever the range. */
-function showsLabel(i: number, n: number): boolean {
-  return i === 0 || i === Math.floor((n - 1) / 2) || i === n - 1;
-}
-
 function formatSeconds(seconds: number | null): string {
   if (seconds === null) return '—';
   // Round to whole seconds first; the shared helper floors.
   return formatDuration(Math.round(seconds) * 1000);
-}
-
-// ---------------------------------------------------------------------------
-// Chart: simple bar (single colour)
-// ---------------------------------------------------------------------------
-
-function SimpleBarChart({ days, color = 'bg-blue-500' }: { days: DayCount[]; color?: string }): React.ReactElement {
-  const max = Math.max(...days.map((d) => d.count), 1);
-  return (
-    <div>
-      <div className="flex items-end gap-px sm:gap-0.5 h-16">
-        {days.map((day) => {
-          const h = day.count > 0 ? Math.max((day.count / max) * 100, 8) : 0;
-          return (
-            <div key={day.date} className="flex-1 relative group flex flex-col justify-end h-full">
-              {day.count > 0 ? (
-                <div className={`w-full rounded-t-sm ${color} transition-opacity group-hover:opacity-70`} style={{ height: `${h}%` }} />
-              ) : (
-                <div className="w-full bg-border rounded-sm" style={{ height: '2px' }} />
-              )}
-              {day.count > 0 && (
-                <div className="absolute bottom-full mb-1 left-1/2 -translate-x-1/2 hidden group-hover:flex flex-col items-center z-10 bg-popover border rounded px-2 py-1 text-xs whitespace-nowrap shadow-sm pointer-events-none">
-                  <span className="font-medium">{formatShortDate(day.date)}</span>
-                  <span>{day.count}</span>
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-      <div className="flex gap-px sm:gap-0.5 mt-0.5">
-        {days.map((day, i) => (
-          <div key={day.date} className="flex-1 text-center">
-            {showsLabel(i, days.length) && (
-              <span className="text-[10px] text-muted-foreground">{formatShortDate(day.date)}</span>
-            )}
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Chart: deploy frequency (green/red/yellow)
-// ---------------------------------------------------------------------------
-
-function DeployBarChart({ days }: { days: DeployDay[] }): React.ReactElement {
-  const max = Math.max(...days.map((d) => d.total), 1);
-  return (
-    <div>
-      <div className="flex items-end gap-px sm:gap-0.5 h-16">
-        {days.map((day) => {
-          const h = day.total > 0 ? Math.max((day.total / max) * 100, 8) : 0;
-          const color =
-            day.total === 0 ? ''
-            : day.failed === 0 ? 'bg-green-500'
-            : day.succeeded === 0 ? 'bg-destructive'
-            : 'bg-yellow-500';
-          return (
-            <div key={day.date} className="flex-1 relative group flex flex-col justify-end h-full">
-              {day.total > 0 ? (
-                <div className={`w-full rounded-t-sm ${color} transition-opacity group-hover:opacity-70`} style={{ height: `${h}%` }} />
-              ) : (
-                <div className="w-full bg-border rounded-sm" style={{ height: '2px' }} />
-              )}
-              {day.total > 0 && (
-                <div className="absolute bottom-full mb-1 left-1/2 -translate-x-1/2 hidden group-hover:flex flex-col items-center z-10 bg-popover border rounded px-2 py-1 text-xs whitespace-nowrap shadow-sm pointer-events-none">
-                  <span className="font-medium">{formatShortDate(day.date)}</span>
-                  <span>{day.total} deploys</span>
-                  {day.succeeded > 0 && <span className="text-success">{day.succeeded} ok</span>}
-                  {day.failed > 0 && <span className="text-destructive">{day.failed} failed</span>}
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-      <div className="flex gap-px sm:gap-0.5 mt-0.5">
-        {days.map((day, i) => (
-          <div key={day.date} className="flex-1 text-center">
-            {showsLabel(i, days.length) && (
-              <span className="text-[10px] text-muted-foreground">{formatShortDate(day.date)}</span>
-            )}
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Stat card
-// ---------------------------------------------------------------------------
-
-function StatCard({
-  label, value, sub, icon, accent,
-}: {
-  label: string;
-  value: string | number;
-  sub?: React.ReactNode;
-  icon: React.ReactNode;
-  accent?: string;
-}): React.ReactElement {
-  return (
-    <Card>
-      <CardContent className="pt-5 pb-4">
-        <div className={`flex items-center gap-2 mb-2 ${accent ?? 'text-muted-foreground'}`}>
-          {icon}
-          <p className="text-xs uppercase tracking-wide">{label}</p>
-        </div>
-        <p className="text-2xl font-bold tabular-nums">{value}</p>
-        {sub && <p className="text-xs text-muted-foreground mt-0.5">{sub}</p>}
-      </CardContent>
-    </Card>
-  );
 }
 
 /** This range's count against the one before it; nothing when there is no earlier range to compare. */
@@ -477,7 +357,7 @@ export default function AdminAnalyticsPage(): React.ReactElement {
             <CardDescription className="text-xs">Deployments per day — last {data.range} days</CardDescription>
           </CardHeader>
           <CardContent>
-            <DeployBarChart days={data.deployments.byDay} />
+            <BarChart compact bars={deployDayBars(data.deployments.byDay)} />
             <div className="flex items-center gap-3 mt-2 text-[10px] text-muted-foreground">
               <span className="flex items-center gap-1"><span className="inline-block w-2 h-2 rounded-sm bg-green-500" />All ok</span>
               <span className="flex items-center gap-1"><span className="inline-block w-2 h-2 rounded-sm bg-yellow-500" />Mixed</span>
@@ -495,7 +375,7 @@ export default function AdminAnalyticsPage(): React.ReactElement {
             <CardDescription className="text-xs">Requests via subdomain proxy — last {data.range} days</CardDescription>
           </CardHeader>
           <CardContent>
-            <SimpleBarChart days={data.traffic.byDay} color="bg-blue-500" />
+            <BarChart compact bars={countDayBars(data.traffic.byDay, 'bg-blue-500', 'request')} />
           </CardContent>
         </Card>
       </div>
@@ -511,7 +391,7 @@ export default function AdminAnalyticsPage(): React.ReactElement {
             <CardDescription className="text-xs">User registrations — last {data.range} days</CardDescription>
           </CardHeader>
           <CardContent>
-            <SimpleBarChart days={data.users.byDay} color="bg-violet-500" />
+            <BarChart compact bars={countDayBars(data.users.byDay, 'bg-violet-500', 'signup')} />
           </CardContent>
         </Card>
 
@@ -524,7 +404,7 @@ export default function AdminAnalyticsPage(): React.ReactElement {
             <CardDescription className="text-xs">Projects created — last {data.range} days</CardDescription>
           </CardHeader>
           <CardContent>
-            <SimpleBarChart days={data.projects.byDay} color="bg-orange-500" />
+            <BarChart compact bars={countDayBars(data.projects.byDay, 'bg-orange-500', 'project')} />
           </CardContent>
         </Card>
       </div>

@@ -6,6 +6,16 @@ import { cn } from '@/lib/utils';
 
 const COPIED_FEEDBACK_MS = 1500;
 
+/** Writes `text` to the clipboard; false when the browser refused (no clipboard outside a secure context, or permission denied). */
+export async function copyToClipboard(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Copies `text` to the clipboard; `copied` stays true for `feedbackMs` afterwards. */
 export function useCopyFeedback(
   text: string,
@@ -20,13 +30,8 @@ export function useCopyFeedback(
   }, [copied, feedbackMs]);
 
   const copy = async (): Promise<void> => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-    } catch {
-      // No clipboard outside a secure context. The value is selectable on
-      // screen, so there is nothing useful to report here.
-    }
+    // On failure the value is still selectable on screen, so there is nothing useful to report.
+    if (await copyToClipboard(text)) setCopied(true);
   };
 
   return { copied, copy };

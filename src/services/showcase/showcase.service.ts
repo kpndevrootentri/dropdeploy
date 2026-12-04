@@ -10,9 +10,7 @@ import {
 import { projectRepository, type IProjectRepository } from '@/repositories/project.repository';
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/errors';
 import type { ProjectShowcase } from '@prisma/client';
-
-export const SHOWCASE_TAGS = ['api', 'dashboard', 'bot', 'data', 'utility', 'web', 'ml', 'cli', 'other'] as const;
-export type ShowcaseTag = (typeof SHOWCASE_TAGS)[number];
+import { SHOWCASE_TAGS, type ShowcaseTag } from '@/lib/showcase-tags';
 
 const MAX_LINK_LENGTH = 2048;
 

@@ -7,21 +7,9 @@ import { Button } from '@/components/ui/button';
 import { FRAMEWORK_CONFIG } from '@/components/ui/framework-logo';
 import { Globe, Loader2 } from 'lucide-react';
 import type { ShowcaseWithProject } from '@/repositories/showcase.repository';
-import type { ShowcaseTag } from '@/services/showcase/showcase.service';
+import { TAG_LABELS, type ShowcaseTag } from '@/lib/showcase-tags';
 
 const PAGE_SIZE = 12;
-
-const TAG_LABELS: Record<ShowcaseTag, string> = {
-  api: 'API',
-  dashboard: 'Dashboard',
-  bot: 'Bot',
-  data: 'Data Tool',
-  utility: 'Utility',
-  web: 'Web App',
-  ml: 'ML / AI',
-  cli: 'CLI',
-  other: 'Other',
-};
 
 interface ExploreGridProps {
   initialItems: ShowcaseWithProject[];
