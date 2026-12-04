@@ -1,3 +1,6 @@
+/** How often the project page polls while a build runs; the build log reloads at this pace after its stream fails. */
+export const BUILD_POLL_MS = 2500;
+
 export interface Deployment {
   id: string;
   status: string;

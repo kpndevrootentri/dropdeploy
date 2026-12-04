@@ -15,7 +15,7 @@ import { chunkErrorFallback } from '@/lib/chunk-error';
 import { TITLE_SUFFIX } from '@/lib/json-ld';
 import { OverviewPanel } from '@/components/features/project/overview-panel';
 import { DeploymentsPanel } from '@/components/features/project/deployments-panel';
-import type { ProjectDetail, Tab } from '@/components/features/project/types';
+import { BUILD_POLL_MS, type ProjectDetail, type Tab } from '@/components/features/project/types';
 import {
   ArrowLeft,
   Globe,
@@ -28,8 +28,6 @@ import {
   BarChart2,
   BookOpen,
 } from 'lucide-react';
-
-const POLL_INTERVAL_MS = 2500;
 
 // The other tabs load on first open; Overview and Deployments, the most used, ship with the page.
 const panelLoading = (): React.ReactElement => (
@@ -162,7 +160,7 @@ export default function ProjectDetailPage(): React.ReactElement {
   useEffect(() => {
     if (hasInProgress === undefined) return;
 
-    const intervalMs = hasInProgress ? POLL_INTERVAL_MS : 15_000;
+    const intervalMs = hasInProgress ? BUILD_POLL_MS : 15_000;
 
     if (pollRef.current) {
       clearInterval(pollRef.current);
