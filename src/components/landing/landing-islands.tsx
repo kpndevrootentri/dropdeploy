@@ -1,37 +1,19 @@
 'use client';
 
 // The landing page's only interactive parts; everything else renders on the server.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { Check, Copy } from 'lucide-react';
 import { useCopyFeedback } from '@/components/ui/copy-value';
+import { prefersReducedMotion } from '@/lib/utils';
 
 const COPIED_FEEDBACK_MS = 2000;
 const PARALLAX_FACTOR = 0.2;
 
-function useInView(threshold = 0.12) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [inView, setInView] = useState(false);
-
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) {
-          setInView(true);
-          observer.disconnect();
-        }
-      },
-      { threshold }
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [threshold]);
-
-  return { ref, inView };
-}
-
-/** Fades and slides its children in the first time they scroll into view; `delay` is in ms. */
+/**
+ * Fades and slides its children in the first time they scroll into view; `delay` is in ms.
+ * Renders visible, so the page reads without JavaScript; after mount it hides only a section
+ * that is still below the fold, and never when the visitor asks for reduced motion.
+ */
 export function AnimatedSection({
   children,
   className,
@@ -41,20 +23,37 @@ export function AnimatedSection({
   className?: string;
   delay?: number;
 }) {
-  const { ref, inView } = useInView();
-  return (
-    <div
-      ref={ref}
-      className={className}
-      style={{
-        opacity: inView ? 1 : 0,
-        transform: inView ? 'translateY(0)' : 'translateY(28px)',
-        transition: `opacity 0.55s ease ${delay}ms, transform 0.55s ease ${delay}ms`,
-      }}
-    >
-      {children}
-    </div>
-  );
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = ref.current;
+    // Already on screen (or scrolled past): hiding it now would flash, so it stays.
+    if (!el || el.getBoundingClientRect().top < window.innerHeight) return;
+    if (prefersReducedMotion()) return;
+
+    // Written to the DOM, like ParallaxGrid, so React never re-renders the section.
+    el.style.opacity = '0';
+    el.style.transform = 'translateY(28px)';
+    el.style.transition = `opacity 0.55s ease ${delay}ms, transform 0.55s ease ${delay}ms`;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry.isIntersecting) return;
+        el.style.opacity = '';
+        el.style.transform = '';
+        observer.disconnect();
+      },
+      { threshold: 0.12 }
+    );
+    observer.observe(el);
+    // Unhide too, so a re-run that skips the observer cannot leave the section invisible.
+    return () => {
+      observer.disconnect();
+      el.style.opacity = '';
+      el.style.transform = '';
+    };
+  }, [delay]);
+
+  return <div ref={ref} className={className}>{children}</div>;
 }
 
 const COPY_ICON_CLASSES = {
@@ -100,11 +99,12 @@ export function CopyButton({
   );
 }
 
-/** The hero's faint background grid, drifting with scroll. Writes the DOM directly so scrolling never re-renders React. */
+/** The hero's faint background grid, drifting with scroll unless the visitor asks for reduced motion. Writes the DOM directly so scrolling never re-renders React. */
 export function ParallaxGrid() {
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    if (prefersReducedMotion()) return;
     let frame = 0;
     const update = () => {
       frame = 0;
