@@ -4,7 +4,7 @@ import { projectService } from '@/services/project';
 import { webhookService, type GitLabWebhookSetup } from '@/services/webhook';
 import { deploymentService } from '@/services/deployment';
 import { handleApiError } from '@/lib/api-error';
-import { toPublicProject } from '@/lib/public-project';
+import { toPublicProject, withPublicDeployments } from '@/lib/public-project';
 import { updateProjectSchema } from '@/validators/project.validator';
 import { ValidationError } from '@/lib/errors';
 import { auditLogRepository } from '@/repositories/audit-log.repository';
@@ -24,7 +24,7 @@ export async function GET(
     const { id } = await params;
     const project = await projectService.getByIdWithDeployments(id, session.userId);
     const previousDeployedCommit = await deploymentService.previousDeployedCommit(id, project.deployments);
-    return NextResponse.json({ success: true, data: { ...toPublicProject(project), previousDeployedCommit } });
+    return NextResponse.json({ success: true, data: { ...toPublicProject(withPublicDeployments(project)), previousDeployedCommit } });
   } catch (error) {
     return handleApiError(error);
   }

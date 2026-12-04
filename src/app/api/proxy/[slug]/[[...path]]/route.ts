@@ -7,6 +7,7 @@ import { isOverDailyLimit, mayHandOff, meterResponse, secondsUntilUtcMidnight } 
 import { recordProxyHit } from '@/lib/proxy-hits';
 import { getSiteToken, isAuthSetCookie, withoutAuthCookie } from '@/lib/auth-cookie';
 import { getConfig } from '@/lib/config';
+import { isLocalDev } from '@/lib/project-url';
 import { isPlatformHost, mayServeTenant } from '@/lib/platform-host';
 import { publicLocation } from '@/lib/upstream-location';
 import { secretMatches } from '@/lib/secret-matches';
@@ -434,18 +435,17 @@ async function handler(
   const targetPath = path.length > 0 ? `/${path.join('/')}${trailingSlash}` : '/';
 
   if (deployment.servingMethod === 'STATIC_FILES') {
-    const { STATIC_SERVE_DIR, NEXT_PUBLIC_APP_URL, INTERNAL_EDGE_TOKEN } = getConfig();
+    const { STATIC_SERVE_DIR, INTERNAL_EDGE_TOKEN } = getConfig();
     const serveDir = nodePath.join(STATIC_SERVE_DIR, slug);
-    // Path rewriting is only needed in localhost dev where the site is served under
-    // /api/proxy/{slug}/. In production the site owns its own subdomain so absolute
-    // paths (/_next/static/...) resolve correctly without any rewriting.
-    const isLocalDev = NODE_ENV !== 'production' && !!NEXT_PUBLIC_APP_URL?.includes('localhost');
     // Off without a configured token: then no client and no other proxy can switch it on.
     const handOff = !!INTERNAL_EDGE_TOKEN && ['GET', 'HEAD'].includes(request.method)
       && secretMatches(request.headers.get(STATIC_EDGE_HEADER), INTERNAL_EDGE_TOKEN) && mayHandOff(request);
     const startedAt = performance.now();
     const response = await serveStaticFile(serveDir, targetPath, {
-      slug: isLocalDev ? slug : undefined,
+      // Path rewriting is only needed in localhost dev where the site is served under
+      // /api/proxy/{slug}/. In production the site owns its own subdomain so absolute
+      // paths (/_next/static/...) resolve correctly without any rewriting.
+      slug: isLocalDev() ? slug : undefined,
       ifNoneMatch: request.headers.get('if-none-match'),
       edgeRoot: handOff ? STATIC_SERVE_DIR : undefined,
     });
