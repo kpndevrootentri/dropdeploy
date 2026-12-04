@@ -108,6 +108,11 @@ export const FRAMEWORK_CONFIG = {
   },
 } as const;
 
+/** The project's framework, or STATIC for a type this UI has no entry for. */
+export function frameworkOf(type: string): keyof typeof FRAMEWORK_CONFIG {
+  return type in FRAMEWORK_CONFIG ? (type as keyof typeof FRAMEWORK_CONFIG) : 'STATIC';
+}
+
 export interface FrameworkLogoProps {
   framework: 'STATIC' | 'NODEJS' | 'NEXTJS' | 'DJANGO' | 'REACT' | 'FASTAPI' | 'FLASK' | 'VUE' | 'SVELTE' | 'GO' | 'RUST' | 'JAVA' | 'WORDPRESS';
   size?: number;

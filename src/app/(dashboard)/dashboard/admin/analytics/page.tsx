@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { ProjectDetailsDrawer } from '@/components/admin/project-details-drawer';
-import { formatBytes, formatDateTime } from '@/lib/utils';
+import { formatBytes, formatDateTime, formatDuration, formatShortDate } from '@/lib/utils';
 import {
   Users, FolderGit2, Rocket, Wifi, TrendingUp, Activity,
   BarChart2, Eye, Loader2, ExternalLink,
@@ -65,11 +65,6 @@ interface AdminAnalytics {
 // Helpers
 // ---------------------------------------------------------------------------
 
-function formatShortDate(dateStr: string): string {
-  const d = new Date(dateStr + 'T12:00:00');
-  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-}
-
 function errorRate({ views, errors }: SiteHealth): string {
   if (views === 0) return '—';
   const pct = (errors / views) * 100;
@@ -91,12 +86,10 @@ function showsLabel(i: number, n: number): boolean {
   return i === 0 || i === Math.floor((n - 1) / 2) || i === n - 1;
 }
 
-function formatDuration(seconds: number | null): string {
+function formatSeconds(seconds: number | null): string {
   if (seconds === null) return '—';
-  // Round once up front, or 119.6 would read "1m 60s".
-  const total = Math.round(seconds);
-  if (total < 60) return `${total}s`;
-  return `${Math.floor(total / 60)}m ${total % 60}s`;
+  // Round to whole seconds first; the shared helper floors.
+  return formatDuration(Math.round(seconds) * 1000);
 }
 
 // ---------------------------------------------------------------------------
@@ -603,11 +596,11 @@ export default function AdminAnalyticsPage(): React.ReactElement {
           <CardContent>
             <div className="grid grid-cols-3 gap-3 text-center">
               <div>
-                <p className="text-2xl font-bold tabular-nums">{formatDuration(data.deployments.buildTimes.p50Seconds)}</p>
+                <p className="text-2xl font-bold tabular-nums">{formatSeconds(data.deployments.buildTimes.p50Seconds)}</p>
                 <p className="text-xs text-muted-foreground mt-0.5">Median (p50)</p>
               </div>
               <div>
-                <p className="text-2xl font-bold tabular-nums">{formatDuration(data.deployments.buildTimes.p95Seconds)}</p>
+                <p className="text-2xl font-bold tabular-nums">{formatSeconds(data.deployments.buildTimes.p95Seconds)}</p>
                 <p className="text-xs text-muted-foreground mt-0.5">Slowest 5% (p95)</p>
               </div>
               <div>

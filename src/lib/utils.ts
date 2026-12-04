@@ -82,3 +82,28 @@ export function formatRelative(value: string | Date, now: number = Date.now()): 
   if (mo < 12) return `${mo}mo ago`;
   return `${Math.floor(mo / 12)}y ago`;
 }
+
+/** "45s", "3m 12s": a build or elapsed time in milliseconds. */
+export function formatDuration(ms: number): string {
+  const sec = Math.floor(ms / 1000);
+  if (sec < 60) return `${sec}s`;
+  const min = Math.floor(sec / 60);
+  const remainSec = sec % 60;
+  return `${min}m ${remainSec}s`;
+}
+
+/** "2026-12-03" → "Dec 3": a chart day label. */
+export function formatShortDate(dateStr: string): string {
+  const d = new Date(dateStr + 'T12:00:00'); // noon to avoid UTC-offset day-shift
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
+
+/** "3d", "5h", "12m": how long something has been up, never under 1m. */
+export function formatLiveDuration(ms: number): string {
+  const days = Math.floor(ms / (24 * 60 * 60 * 1000));
+  if (days > 0) return `${days}d`;
+  const hours = Math.floor(ms / (60 * 60 * 1000));
+  if (hours > 0) return `${hours}h`;
+  const minutes = Math.floor(ms / (60 * 1000));
+  return `${Math.max(minutes, 1)}m`;
+}

@@ -3,9 +3,7 @@
 import { useCallback } from 'react';
 import Link from 'next/link';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { FrameworkLogo, FRAMEWORK_CONFIG, getProjectUrl } from '@/components/ui/framework-logo';
-
-type FrameworkType = keyof typeof FRAMEWORK_CONFIG;
+import { FrameworkLogo, frameworkOf, getProjectUrl } from '@/components/ui/framework-logo';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { ExternalLink, Copy, Check, Link2Off, Rocket, Loader2, AlertCircle, Hammer, CheckCircle2 } from 'lucide-react';
@@ -57,7 +55,7 @@ export function ProjectTile({
 }: ProjectTileProps): React.ReactElement {
   const { execute, loading, error, reset } = useFetchMutation();
 
-  const framework: FrameworkType = (project.type in FRAMEWORK_CONFIG ? project.type : 'STATIC') as FrameworkType;
+  const framework = frameworkOf(project.type);
   const latestDeployment = project.deployments?.[0];
   const liveDeployment = project.liveDeployment;
   const status = latestDeployment?.status;
