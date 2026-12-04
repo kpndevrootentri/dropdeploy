@@ -31,6 +31,7 @@ import {
   MessageSquare,
 } from 'lucide-react';
 import { FAQ, LANDING_FAQ_COUNT } from '@/components/docs/faq-data';
+import { CLAUDE_MCP_ADD_COMMAND, MCP_SERVER_COMMAND } from '@/components/docs/docs-ui';
 import { SITE_URL } from '@/lib/json-ld';
 import { MAIN_CONTENT_ID } from '@/lib/main-content';
 import { AnimatedSection, CopyButton, ParallaxGrid } from '@/components/landing/landing-islands';
@@ -189,7 +190,8 @@ export function LandingPage() {
               <Link href="/" className="flex items-center" aria-label="Entrify home">
                 <EntrifyLogo className="h-8 w-auto" aria-hidden="true" />
               </Link>
-              <div className="hidden md:flex items-center gap-6 text-sm text-muted-foreground">
+              {/* From lg up and on one line: below about 1024px the links would push the sign-in buttons off screen. */}
+              <div className="hidden lg:flex items-center gap-4 xl:gap-6 whitespace-nowrap text-sm text-muted-foreground">
                 <a href="#features" className="hover:text-foreground transition-colors">Features</a>
                 <a href="#how-it-works" className="hover:text-foreground transition-colors">How It Works</a>
                 <a href="#cli" className="hover:text-foreground transition-colors flex items-center gap-1.5">
@@ -199,6 +201,10 @@ export function LandingPage() {
                 <a href="#claude-code" className="hover:text-foreground transition-colors flex items-center gap-1.5">
                   <Bot className="h-3.5 w-3.5" aria-hidden="true" />
                   Claude Code
+                </a>
+                <a href="#mcp" className="hover:text-foreground transition-colors flex items-center gap-1.5">
+                  <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
+                  MCP
                 </a>
                 <Link href="/explore" className="hover:text-foreground transition-colors flex items-center gap-1.5">
                   <Compass className="h-3.5 w-3.5" aria-hidden="true" />
@@ -265,7 +271,7 @@ export function LandingPage() {
 
             {/* CLI hint */}
             <div className="flex items-center justify-center gap-2.5 mb-14">
-              <span className="text-xs text-muted-foreground">or via CLI</span>
+              <Link href="/docs/cli" className="text-xs text-muted-foreground hover:text-foreground hover:underline">or via CLI</Link>
               <CopyButton
                 text="npm install -g entrify-deploy"
                 label="Copy CLI install command"
@@ -607,6 +613,12 @@ export function LandingPage() {
                       <p className="text-green-400 pt-1 font-semibold">✓ Deployed successfully</p>
                       <p className="text-zinc-400">  Live URL → <span className="text-blue-400">https://my-app.entrify.site</span></p>
                     </div>
+                    <p className="text-zinc-400 pt-2"># no repo? publish a page, folder or .zip</p>
+                    <p>
+                      <span className="text-blue-400">$</span>
+                      <span className="text-zinc-200"> entrify upload ./site</span>
+                    </p>
+                    <p className="text-xs text-zinc-400">  Live URL → <span className="text-blue-400">https://my-page.entrify.site</span></p>
                     <p className="text-zinc-400 pt-2"># check, debug and undo</p>
                     <p>
                       <span className="text-blue-400">$</span>
@@ -635,7 +647,8 @@ export function LandingPage() {
                     Deploy without leaving your terminal.
                   </h2>
                   <p className="text-lg text-muted-foreground leading-relaxed">
-                    Install <code className="rounded bg-muted px-1.5 py-0.5 text-sm font-mono">entrify-deploy</code> once and deploy any project with a single command — no browser required.
+                    Install <code className="rounded bg-muted px-1.5 py-0.5 text-sm font-mono">entrify-deploy</code> once, then deploy a repo with <code className="rounded bg-muted px-1.5 py-0.5 text-sm font-mono whitespace-nowrap">entrify deploy</code> or publish a page with <code className="rounded bg-muted px-1.5 py-0.5 text-sm font-mono whitespace-nowrap">entrify upload</code> — no browser required. Every command is in the{' '}
+                    <Link href="/docs/cli" className="text-blue-500 hover:underline">CLI reference</Link>.
                   </p>
                 </div>
 
@@ -650,6 +663,11 @@ export function LandingPage() {
                       icon: Zap,
                       title: 'Auto-detects your framework',
                       desc: 'No flags needed. The CLI reads your repo and picks the right build pipeline. New repo? entrify deploy --create sets up the project as it deploys.',
+                    },
+                    {
+                      icon: Globe,
+                      title: 'Publish a page, no git',
+                      desc: 'entrify upload publishes an .html file, a folder or a .zip as a static site. No repository and no build.',
                     },
                     {
                       icon: Eye,
@@ -826,8 +844,8 @@ export function LandingPage() {
           </div>
         </section>
 
-        {/* ── Claude Desktop ── */}
-        <section id="claude-desktop" className="py-24 bg-muted/30 border-y border-border" aria-labelledby="claude-desktop-heading">
+        {/* ── AI assistants (MCP): Claude Desktop's one-click extension, then any other MCP client ── */}
+        <section id="mcp" className="py-24 bg-muted/30 border-y border-border" aria-labelledby="mcp-heading">
           <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
             <div className="grid lg:grid-cols-2 gap-16 items-center">
 
@@ -836,13 +854,13 @@ export function LandingPage() {
                 <div>
                   <div className="inline-flex items-center gap-2 rounded-full border border-orange-500/30 bg-orange-500/5 px-3 py-1 text-xs font-medium text-orange-700 dark:text-orange-400 uppercase tracking-widest mb-4">
                     <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
-                    Claude Desktop
+                    AI assistants · MCP
                   </div>
-                  <h2 id="claude-desktop-heading" className="text-4xl sm:text-5xl font-bold mb-4">
-                    Ask Claude Desktop to <span className="text-orange-600 dark:text-orange-400">publish a page.</span>
+                  <h2 id="mcp-heading" className="text-4xl sm:text-5xl font-bold mb-4">
+                    Ask your AI assistant to <span className="text-orange-600 dark:text-orange-400">publish a page.</span>
                   </h2>
                   <p className="text-lg text-muted-foreground leading-relaxed">
-                    Add the Entrify extension once. When Claude makes a page, say “deploy this page” and it replies with a live link. No terminal, nothing else to install.
+                    When Claude makes a page, say “deploy this page” and it replies with a live link. Claude Desktop gets the Entrify extension in one click, with no terminal. Claude Code adds Entrify&apos;s MCP server with one command, and any other MCP client can run it too.
                   </p>
                 </div>
 
@@ -890,6 +908,27 @@ export function LandingPage() {
                     </Link>
                   </Button>
                 </div>
+
+                <div className="rounded-lg border border-border bg-background p-4 space-y-3">
+                  <p className="text-sm">
+                    <span className="font-semibold">Using Claude Code?</span>{' '}
+                    <span className="text-muted-foreground">Create an API token, then run this with your token in place of ent_your_token:</span>
+                  </p>
+                  <CopyButton
+                    text={CLAUDE_MCP_ADD_COMMAND}
+                    label="Copy the Claude Code MCP command"
+                    className="w-full flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 font-mono text-xs text-foreground hover:bg-muted/70 transition-colors cursor-pointer group text-left"
+                  >
+                    <span className="flex-1 break-words">{CLAUDE_MCP_ADD_COMMAND}</span>
+                  </CopyButton>
+                  <p className="text-sm text-muted-foreground">
+                    In another MCP client, run <code className="font-mono text-xs text-foreground whitespace-nowrap">{MCP_SERVER_COMMAND}</code> with your token in <code className="font-mono text-xs text-foreground">ENTRIFY_TOKEN</code>.
+                  </p>
+                  <Link href="/docs/mcp" className="inline-flex items-center gap-1.5 text-sm font-medium text-orange-700 dark:text-orange-400 hover:underline">
+                    MCP server guide
+                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </Link>
+                </div>
               </AnimatedSection>
 
               {/* Claude Desktop mockup */}
@@ -897,7 +936,7 @@ export function LandingPage() {
                 <div
                   className="rounded-xl border border-orange-500/20 bg-zinc-950 overflow-hidden shadow-2xl"
                   role="img"
-                  aria-label="Claude Desktop publishing a page with Entrify and replying with its live URL"
+                  aria-label="Claude publishing a page with Entrify and replying with its live URL"
                 >
                   <div className="flex items-center gap-2 px-4 py-3 border-b border-zinc-800">
                     <div className="w-3 h-3 rounded-full bg-red-500/80" />
@@ -923,7 +962,7 @@ export function LandingPage() {
                 </div>
 
                 <div className="mt-4 rounded-lg border border-border bg-background p-4 text-xs text-muted-foreground space-y-1.5">
-                  <p className="font-medium text-foreground">What Claude can do with the extension</p>
+                  <p className="font-medium text-foreground">What Claude can do with the MCP server</p>
                   <p><code className="font-mono text-foreground">deploy_to_entrify</code> publishes a page and returns its URL</p>
                   <p><code className="font-mono text-foreground">list_my_sites</code> lists your sites before it updates one</p>
                 </div>
@@ -1009,8 +1048,10 @@ export function LandingPage() {
             <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-sm text-muted-foreground">
               <Link href="/explore" className="hover:text-foreground transition-colors">Explore</Link>
               <Link href="/docs" className="hover:text-foreground transition-colors">Docs</Link>
+              <Link href="/docs/cli" className="hover:text-foreground transition-colors">CLI</Link>
               <a href="#claude-code" className="hover:text-foreground transition-colors">Claude Code</a>
-              <a href="#claude-desktop" className="hover:text-foreground transition-colors">Claude Desktop</a>
+              <a href="#mcp" className="hover:text-foreground transition-colors">Claude Desktop</a>
+              <Link href="/docs/mcp" className="hover:text-foreground transition-colors">MCP server</Link>
               <Link href="/docs/faq" className="hover:text-foreground transition-colors">FAQ</Link>
               <Link href="/acceptable-use" className="hover:text-foreground transition-colors">Acceptable Use</Link>
             </div>

@@ -19,7 +19,7 @@ const JSON_LD = [
     operatingSystem: 'Web, macOS, Windows, Linux',
     url: SITE_URL,
     description:
-      'Entrify deploys static sites, apps and single HTML pages to their own URL, from the dashboard, the entrify CLI, Claude Code or Claude Desktop.',
+      'Entrify deploys static sites, apps and single HTML pages to their own URL, from the dashboard, the entrify CLI, Claude Code, Claude Desktop or any MCP client.',
     // Free: the app has no plans or billing, only per-account project and domain quotas.
     offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
   },
