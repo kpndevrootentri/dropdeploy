@@ -28,6 +28,22 @@ const HEARTBEAT_TTL_S = 90;
 const RETENTION_INTERVAL_MS = 24 * 60 * 60 * 1000;
 /** How long a QUEUED deployment's row goes unchanged before the minute check queues its job again, if it has none. */
 const REQUEUE_AFTER_MS = 60_000;
+/** How long a timed-out job keeps its worker slot while its aborted build stops: the readiness wait, the longest step that ignores the abort, plus a minute. */
+const buildStopGraceMs = (): number => getConfig().CONTAINER_READY_TIMEOUT_MS + 60_000;
+
+/**
+ * Waits for the aborted build to settle, for at most the grace period: a step that ignores the abort must not hold the slot for ever.
+ * True only when the build succeeded anyway (the timeout came after its last abort check); false when it failed or is still running.
+ */
+async function buildSucceededDuringGrace(build: Promise<unknown>, deploymentId: string): Promise<boolean> {
+  const graceMs = buildStopGraceMs();
+  let graceHandle: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<'running'>((resolve) => { graceHandle = setTimeout(resolve, graceMs, 'running'); });
+  const outcome = await Promise.race([build.then(() => 'succeeded' as const, () => 'failed' as const), expired]);
+  clearTimeout(graceHandle);
+  if (outcome === 'running') log.warn('Timed-out build still running after the grace period; freeing its worker slot', { deploymentId, graceMs });
+  return outcome === 'succeeded';
+}
 
 async function processJob(job: Job<DeploymentJob>): Promise<void> {
   const { deploymentId, projectId } = job.data;
@@ -46,14 +62,19 @@ async function processJob(job: Job<DeploymentJob>): Promise<void> {
   });
 
   const build = deploymentService.buildAndDeploy(deploymentId, controller.signal);
-  // Once the build has really ended (a timeout stops waiting before it has), so its row has left BUILDING.
+  // Once the build has really ended (a timed-out run stops waiting for it after the grace period), so its row has left BUILDING.
   // Not in the 'completed'/'failed' handlers: neither fires for a run whose lock BullMQ lost.
   void build.catch(() => null).then(() => deploymentService.enqueueNextForProject(projectId)).catch((err) =>
     log.error('enqueueNextForProject error after a build', { projectId, error: String(err) })
   );
 
   try {
-    const result = await Promise.race([build, timeoutPromise]);
+    const result = await Promise.race([build, timeoutPromise]).catch(async (error: unknown) => {
+      // Keeps the worker slot until the aborted build has stopped, so no more builds run at once than BULLMQ_CONCURRENCY.
+      // BullMQ renews the job's lock while this runs, so the wait cannot get the job marked stalled.
+      if (controller.signal.aborted && (await buildSucceededDuringGrace(build, deploymentId))) return build;
+      throw error;
+    });
     if (result) {
       let details: Record<string, unknown>;
       if (result.servingMethod === 'STATIC_FILES') {

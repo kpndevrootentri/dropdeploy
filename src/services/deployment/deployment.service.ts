@@ -636,6 +636,8 @@ export class DeploymentService {
         await this.deploymentRepo.update(deploymentId, { imageTag: createdTag });
       }
 
+      // A timeout that fired after the last step that watches the signal (the image build): publish or start nothing.
+      signal?.throwIfAborted();
       const isStaticDeploy = STATIC_CAPABLE_TYPES.has(project.type) && project.useStaticHosting;
 
       if (isStaticDeploy) {

@@ -29,13 +29,14 @@ jest.mock('@/services/deployment', () => ({
 }));
 const mockLogError = jest.fn();
 const mockLogInfo = jest.fn();
+const mockLogWarn = jest.fn();
 jest.mock('@/lib/logger', () => ({
-  createLogger: () => ({ info: (...args: unknown[]) => mockLogInfo(...args), warn: () => undefined, error: (...args: unknown[]) => mockLogError(...args) }),
+  createLogger: () => ({ info: (...args: unknown[]) => mockLogInfo(...args), warn: (...args: unknown[]) => mockLogWarn(...args), error: (...args: unknown[]) => mockLogError(...args) }),
 }));
 const mockPrune = jest.fn<Promise<number>, []>(async () => 12);
 jest.mock('@/services/admin/admin-tools.service', () => ({ adminToolsService: { pruneOldProxyHits: () => mockPrune() } }));
 jest.mock('@/lib/redis', () => ({ getRedisConnection: () => ({ set: async () => 'OK', del: async () => 1 }) }));
-jest.mock('@/lib/config', () => ({ getConfig: () => ({ BULLMQ_JOB_TIMEOUT_MS: 1000, BULLMQ_CONCURRENCY: 1 }) }));
+jest.mock('@/lib/config', () => ({ getConfig: () => ({ BULLMQ_JOB_TIMEOUT_MS: 1000, BULLMQ_CONCURRENCY: 1, CONTAINER_READY_TIMEOUT_MS: 5000 }) }));
 jest.mock('@/lib/queue', () => ({ NOTIFICATION_QUEUE: 'notifications' }));
 jest.mock('@/lib/docker-ops', () => ({ DOCKER_OPS_QUEUE: 'docker-ops' }));
 jest.mock('@/workers/docker-ops.processor', () => ({ processDockerOp: async () => undefined }));
@@ -80,14 +81,14 @@ describe('the deployment worker starts the deploy held behind a build', () => {
     expect(mockEnqueueNext.mock.calls).toEqual([['p1']]);
   });
 
-  it('once a timed-out build has finished failing, not when the timeout gives up on it', async () => {
+  it('once a timed-out build has finished failing, not when the timeout fires', async () => {
     let fail!: (err: Error) => void;
     mockBuild.mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }));
     const run = expect(deployments().processor(job)).rejects.toThrow('Job timed out after 1000ms');
     await jest.advanceTimersByTimeAsync(1000);
-    await run;
     expect(mockEnqueueNext).not.toHaveBeenCalled(); // the row is still BUILDING until the build's own catch marks it FAILED
     fail(new Error('The operation was aborted'));
+    await run;
     await jest.advanceTimersByTimeAsync(0);
     expect(mockEnqueueNext.mock.calls).toEqual([['p1']]);
   });
@@ -96,6 +97,76 @@ describe('the deployment worker starts the deploy held behind a build', () => {
     deployments().handlers.completed({ id: 'dep-1', data: { projectId: 'p1' } });
     deployments().handlers.failed({ id: 'dep-1', data: { projectId: 'p1' } }, new Error('boom'));
     expect(mockEnqueueNext).not.toHaveBeenCalled();
+  });
+});
+
+describe('a timed-out job keeps its worker slot while its build stops', () => {
+  const GRACE_MS = 5000 + 60_000; // CONTAINER_READY_TIMEOUT_MS plus a minute
+  /** The processor's run, and whether it has settled yet. */
+  const start = () => {
+    const state = { settled: false, error: undefined as unknown };
+    const done = deployments().processor(job).then(
+      () => { state.settled = true; },
+      (err: unknown) => { state.settled = true; state.error = err; },
+    );
+    return { state, done, signal: () => mockBuild.mock.calls.at(-1)![1] as AbortSignal };
+  };
+  beforeEach(() => { mockLogWarn.mockClear(); mockLogInfo.mockClear(); });
+
+  it('aborts the build at the timeout, then rejects with the timeout only once the build has settled', async () => {
+    let fail!: (err: Error) => void;
+    mockBuild.mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }));
+    const { state, done, signal } = start();
+    await jest.advanceTimersByTimeAsync(1000);
+    expect(signal().aborted).toBe(true);
+    await jest.advanceTimersByTimeAsync(GRACE_MS - 1);
+    expect(state.settled).toBe(false);
+    fail(new Error('The operation was aborted'));
+    await done;
+    expect((state.error as Error).message).toBe('Job timed out after 1000ms');
+    expect(mockLogWarn).not.toHaveBeenCalled();
+  });
+
+  it('a build already past its last abort check that goes live in the grace period is reported as completed', async () => {
+    let finish!: (result: unknown) => void;
+    mockBuild.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    const { state, done } = start();
+    await jest.advanceTimersByTimeAsync(1000 + GRACE_MS - 1);
+    finish({ slug: 'shop', servingMethod: 'CONTAINER', containerPort: 4000, commitHash: 'abc', projectType: 'NODEJS' });
+    await done;
+    expect(state.error).toBeUndefined();
+    expect(mockLogInfo).toHaveBeenCalledWith('Deployment completed', expect.objectContaining({ deploymentId: 'dep-1', slug: 'shop' }));
+    expect(mockLogWarn).not.toHaveBeenCalled();
+  });
+
+  it('frees the slot after the grace period when the build ignores the abort, and logs it', async () => {
+    mockBuild.mockReturnValueOnce(new Promise(() => undefined));
+    const { state, done } = start();
+    await jest.advanceTimersByTimeAsync(1000 + GRACE_MS - 1);
+    expect(state.settled).toBe(false);
+    await jest.advanceTimersByTimeAsync(1);
+    await done;
+    expect((state.error as Error).message).toBe('Job timed out after 1000ms');
+    expect(mockLogWarn).toHaveBeenCalledWith('Timed-out build still running after the grace period; freeing its worker slot', { deploymentId: 'dep-1', graceMs: GRACE_MS });
+    expect(mockEnqueueNext).not.toHaveBeenCalled(); // the build has not ended
+  });
+
+  it('a build that succeeds resolves at once, and its timeout no longer fires', async () => {
+    mockBuild.mockResolvedValueOnce({ slug: 'shop', servingMethod: 'CONTAINER', containerPort: 4000, commitHash: 'abc', projectType: 'NODEJS' });
+    const { state, done, signal } = start();
+    await done;
+    expect(state.error).toBeUndefined();
+    await jest.advanceTimersByTimeAsync(1000);
+    expect(signal().aborted).toBe(false);
+  });
+
+  it('a build that fails rejects at once with its own error, without the grace wait', async () => {
+    mockBuild.mockRejectedValueOnce(new Error('npm error Missing script: "build"'));
+    const { state, done, signal } = start();
+    await done;
+    expect((state.error as Error).message).toBe('npm error Missing script: "build"');
+    expect(signal().aborted).toBe(false);
+    expect(mockLogWarn).not.toHaveBeenCalled();
   });
 });
 
