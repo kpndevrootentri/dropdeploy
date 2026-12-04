@@ -28,7 +28,7 @@ export function matchTenantSubdomain(hostname: string, baseDomain: string): stri
  * never be looked up as custom domains.
  *
  * IP literals count as platform hosts: local development and LAN testing reach
- * the app by raw IP (see `src/lib/local-ip.ts`), and health checks often do
+ * the app by raw IP, and health checks often do
  * too. Treating them as unknown tenant hosts would 404 all of that.
  *
  * `PLATFORM_EXTRA_HOSTS` is the escape hatch for every other named host an

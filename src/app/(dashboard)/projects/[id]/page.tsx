@@ -4,7 +4,6 @@ import { useEffect, useState, useCallback, useRef } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
-import { Accordion, AccordionItem, AccordionTrigger, AccordionContent } from '@/components/ui/accordion';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input, CODE_FIELD_PROPS } from '@/components/ui/input';
@@ -23,8 +22,7 @@ import { AccessListPanel } from '@/components/features/access-list-panel';
 import { NotificationsPanel } from '@/components/features/notifications-panel';
 import { AddToBatchCard } from '@/components/features/add-to-batch-card';
 import { DomainsPanel } from '@/components/features/domains-panel';
-import { CopyValue } from '@/components/ui/copy-value';
-import { getLocalIP } from '@/lib/local-ip';
+import { CopyValue, useCopyFeedback } from '@/components/ui/copy-value';
 import { compareUrl } from '@/lib/git-url';
 import type { GitLabWebhookSetup } from '@/services/webhook';
 import { emptyBuildLogText } from '@/lib/build-log-retention';
@@ -1625,51 +1623,8 @@ function SettingsPanel({
 // ---------------------------------------------------------------------------
 
 function AdvancedPanel({ project }: { project: ProjectDetail }): React.ReactElement {
-  const [copiedCommand, setCopiedCommand] = useState<string | null>(null);
-
   const liveDeployment = project.liveDeployment;
   const containerName = `dropdeploy-${project.slug}`;
-  const imageName = `dropdeploy/${project.slug}:latest`;
-
-  const handleCopyCommand = (command: string): void => {
-    void navigator.clipboard.writeText(command).then(() => {
-      setCopiedCommand(command);
-      setTimeout(() => setCopiedCommand(null), 2000);
-    });
-  };
-
-  const commands = [
-    {
-      title: 'Access Container Shell',
-      description: 'Execute bash inside the running container',
-      command: `docker exec -it ${containerName} /bin/sh`,
-    },
-    {
-      title: 'View Container Logs',
-      description: 'Stream real-time logs from the container',
-      command: `docker logs -f ${containerName}`,
-    },
-    {
-      title: 'Inspect Container',
-      description: 'View detailed container configuration',
-      command: `docker inspect ${containerName}`,
-    },
-    {
-      title: 'Container Stats',
-      description: 'Monitor CPU and memory usage',
-      command: `docker stats ${containerName}`,
-    },
-    {
-      title: 'Restart Container',
-      description: 'Restart the running container',
-      command: `docker restart ${containerName}`,
-    },
-    {
-      title: 'Stop Container',
-      description: 'Stop the running container',
-      command: `docker stop ${containerName}`,
-    },
-  ];
 
   return (
     <div className="space-y-6">
@@ -1678,167 +1633,22 @@ function AdvancedPanel({ project }: { project: ProjectDetail }): React.ReactElem
           <CardHeader>
             <CardTitle className="text-base">No Deployment</CardTitle>
             <CardDescription>
-              Deploy your project first to access Docker connection details and debugging commands.
+              Deploy your project first to open a terminal.
             </CardDescription>
           </CardHeader>
         </Card>
       ) : (
-        <>
-          {/* Connection Details */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Container Details</CardTitle>
-              <CardDescription>
-                Information about your deployed Docker container
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-4">
-                <div>
-                  <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-1">
-                    Container Name
-                  </p>
-                  <div className="flex items-center gap-2">
-                    <code className="text-sm font-mono bg-muted px-2 py-1 rounded">
-                      {containerName}
-                    </code>
-                    <Button
-                      variant="ghost"
-                      size="icon-xs"
-                      className="h-6 w-6"
-                      onClick={() => handleCopyCommand(containerName)}
-                      title="Copy container name"
-                      aria-label="Copy container name"
-                    >
-                      {copiedCommand === containerName ? (
-                        <Check className="h-3.5 w-3.5 text-green-600" />
-                      ) : (
-                        <Copy className="h-3.5 w-3.5" />
-                      )}
-                    </Button>
-                  </div>
-                </div>
-
-                <div>
-                  <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-1">
-                    Image Name
-                  </p>
-                  <div className="flex items-center gap-2">
-                    <code className="text-sm font-mono bg-muted px-2 py-1 rounded">
-                      {imageName}
-                    </code>
-                    <Button
-                      variant="ghost"
-                      size="icon-xs"
-                      className="h-6 w-6"
-                      onClick={() => handleCopyCommand(imageName)}
-                      title="Copy image name"
-                      aria-label="Copy image name"
-                    >
-                      {copiedCommand === imageName ? (
-                        <Check className="h-3.5 w-3.5 text-green-600" />
-                      ) : (
-                        <Copy className="h-3.5 w-3.5" />
-                      )}
-                    </Button>
-                  </div>
-                </div>
-
-                {liveDeployment.containerPort && (
-                  <div>
-                    <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-1">
-                      Host Port
-                    </p>
-                    <code className="text-sm font-mono bg-muted px-2 py-1 rounded">
-                      {liveDeployment.containerPort}
-                    </code>
-                  </div>
-                )}
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Interactive Terminal */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Terminal</CardTitle>
-              <CardDescription>
-                Run commands inside your container's shell
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <ProjectTerminal projectId={project.id} containerName={containerName} />
-            </CardContent>
-          </Card>
-
-          {/* Docker Commands */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Docker Commands</CardTitle>
-              <CardDescription>
-                Useful commands for debugging and managing your container
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <Accordion type="single" collapsible className="w-full">
-                {commands.map((cmd, idx) => (
-                  <AccordionItem key={idx} value={`cmd-${idx}`}>
-                    <AccordionTrigger className="text-sm hover:no-underline">
-                      {cmd.title}
-                    </AccordionTrigger>
-                    <AccordionContent>
-                      <p className="text-xs text-muted-foreground mb-2">
-                        {cmd.description}
-                      </p>
-                      <div className="flex items-center gap-2">
-                        <code className="flex-1 text-xs font-mono bg-muted px-3 py-2 rounded-md border overflow-x-auto">
-                          {cmd.command}
-                        </code>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-8 w-8 shrink-0"
-                          onClick={() => handleCopyCommand(cmd.command)}
-                          title="Copy command"
-                          aria-label="Copy command"
-                        >
-                          {copiedCommand === cmd.command ? (
-                            <Check className="h-3.5 w-3.5 text-green-600" />
-                          ) : (
-                            <Copy className="h-3.5 w-3.5" />
-                          )}
-                        </Button>
-                      </div>
-                    </AccordionContent>
-                  </AccordionItem>
-                ))}
-              </Accordion>
-            </CardContent>
-          </Card>
-
-          {/* Warning */}
-          <Card className="border-yellow-500/50">
-            <CardHeader>
-              <CardTitle className="text-base text-warning">
-                ⚠️ Important Notes
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="text-sm text-muted-foreground space-y-2">
-              <p>
-                • These commands require Docker CLI access on the host machine where the
-                containers are running.
-              </p>
-              <p>
-                • Container names are based on the project slug. If you redeploy, a new
-                container may be created.
-              </p>
-              <p>
-                • Use <code className="bg-muted px-1 py-0.5 rounded text-xs">docker ps</code> to
-                verify the container is running.
-              </p>
-            </CardContent>
-          </Card>
-        </>
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Terminal</CardTitle>
+            <CardDescription>
+              Run commands inside your container's shell
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ProjectTerminal projectId={project.id} containerName={containerName} />
+          </CardContent>
+        </Card>
       )}
     </div>
   );
@@ -2047,9 +1857,6 @@ function OverviewPanel({
   onDeploy: () => void;
   onRetried: () => void;
 }): React.ReactElement {
-  const [copiedUrl, setCopiedUrl] = useState(false);
-  const [localIP, setLocalIP] = useState<string | null>(null);
-
   const framework = (project.type in FRAMEWORK_CONFIG ? project.type : 'STATIC') as FrameworkType;
 
   const latestDeployment = project.deployments[0];
@@ -2057,28 +1864,7 @@ function OverviewPanel({
   const isDeployed = !!project.liveDeployment;
   const notice = previousVersionNotice(latestDeployment, project.liveDeployment, project.stoppedAt);
   const deployUrl = getProjectUrl(project.slug, livePort ?? undefined);
-
-  // Get local IP for network access
-  useEffect(() => {
-    if (livePort) {
-      getLocalIP().then(ip => {
-        if (ip) {
-          setLocalIP(ip);
-        }
-      });
-    }
-  }, [livePort]);
-
-  const localUrl = localIP && livePort
-    ? `http://${localIP}:${livePort}`
-    : null;
-
-  const handleCopyUrl = (url: string): void => {
-    void navigator.clipboard.writeText(url).then(() => {
-      setCopiedUrl(true);
-      setTimeout(() => setCopiedUrl(false), 2000);
-    });
-  };
+  const { copied: copiedUrl, copy: copyUrl } = useCopyFeedback(deployUrl);
 
   return (
     <div className="space-y-6">
@@ -2113,7 +1899,7 @@ function OverviewPanel({
               <Button
                 variant="ghost"
                 size="icon-xs"
-                onClick={() => handleCopyUrl(deployUrl)}
+                onClick={copyUrl}
                 title="Copy URL"
                 aria-label="Copy URL"
               >
@@ -2130,42 +1916,6 @@ function OverviewPanel({
               </Button>
             </div>
           </div>
-
-          {/* Local Network URL */}
-          {localUrl ? (
-            <div className="flex items-center gap-3 rounded-lg border border-dashed border-blue-500/30 bg-blue-50/50 dark:bg-blue-950/20 px-4 py-2.5">
-              <Wifi className="h-3.5 w-3.5 shrink-0 text-blue-500" />
-              <div className="flex-1 min-w-0">
-                <p className="text-xs text-blue-600 dark:text-blue-400 font-medium mb-0.5">
-                  Local Network Access
-                </p>
-                <span className="text-xs font-mono truncate block" title={localUrl}>
-                  {localUrl}
-                </span>
-              </div>
-              <div className="flex shrink-0 gap-4">
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  className="h-6 w-6"
-                  onClick={() => handleCopyUrl(localUrl)}
-                  title="Copy local URL"
-                  aria-label="Copy local URL"
-                >
-                  {copiedUrl ? (
-                    <Check className="h-3 w-3 text-green-600" />
-                  ) : (
-                    <Copy className="h-3 w-3" />
-                  )}
-                </Button>
-                <Button variant="ghost" size="icon-xs" className="h-6 w-6" asChild>
-                  <a href={localUrl} target="_blank" rel="noopener noreferrer" title="Open via local network" aria-label="Open via local network">
-                    <ExternalLink className="h-3 w-3" />
-                  </a>
-                </Button>
-              </div>
-            </div>
-          ) : null}
         </div>
       )}
 
@@ -2221,12 +1971,6 @@ function OverviewPanel({
               <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-1">Slug</p>
               <p className="text-sm font-mono">{project.slug}</p>
             </div>
-            {livePort && (
-              <div>
-                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-1">Port</p>
-                <p className="text-sm font-mono">{livePort}</p>
-              </div>
-            )}
             <div>
               <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-1">Last Updated</p>
               <p className="text-sm">{formatDate(project.updatedAt)}</p>

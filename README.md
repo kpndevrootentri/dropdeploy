@@ -23,7 +23,6 @@ graph LR
 - **Branch switching** -- Choose which branch to deploy, switch between deploys
 - **Build progress** -- Step-by-step indicators (cloning → building → starting)
 - **Interactive terminal** -- Run commands inside deployed containers with slash commands
-- **Local network access** -- Access deployed apps from other devices on your network
 - **Authentication** -- Email/password with JWT sessions
 
 ---
@@ -148,7 +147,7 @@ sequenceDiagram
 1. **Create project** -- Provide a name, GitHub URL, and framework type.
 2. **Deploy** -- Click "Deploy" to queue a build job.
 3. **Worker builds** -- The BullMQ worker clones the repo, builds a Docker image, and starts a container.
-4. **Live URL** -- Access your app at `https://{slug}.domain.in` or via local network URL.
+4. **Live URL** -- Access your app at `https://{slug}.domain.in`.
 
 ---
 

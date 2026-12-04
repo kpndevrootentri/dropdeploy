@@ -178,7 +178,6 @@ dropDeploy/
 │   │   ├── config.ts                  # Zod-validated env (PROJECTS_DIR, DOCKER_DATA_DIR, STATIC_SERVE_DIR, ...)
 │   │   ├── errors.ts                  # AppError hierarchy
 │   │   ├── get-session.ts             # JWT → { userId } extraction
-│   │   ├── local-ip.ts               # WebRTC-based local IP detection
 │   │   ├── pagination.ts              # parsePageQuery() / toPage() for page-number list endpoints
 │   │   ├── prisma.ts                  # Singleton Prisma client
 │   │   ├── queue.ts                   # IDeploymentQueue interface + BullMQ impl
