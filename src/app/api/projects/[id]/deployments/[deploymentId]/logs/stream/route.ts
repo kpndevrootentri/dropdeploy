@@ -1,7 +1,8 @@
 import { NextRequest } from 'next/server';
 import { getSession } from '@/lib/get-session';
 import { deploymentService } from '@/services/deployment';
-import { buildLogChannel, logAfter, loggedChars, type BuildLogMessage } from '@/services/deployment/build-log';
+import { buildLogChannel, type BuildLogMessage } from '@/services/deployment/build-log';
+import { logAfter, loggedChars } from '@/lib/build-log';
 import { createRedisConnection } from '@/lib/redis';
 import { getConfig } from '@/lib/config';
 import { createLogger } from '@/lib/logger';

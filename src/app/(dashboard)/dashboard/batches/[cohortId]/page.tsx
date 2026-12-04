@@ -1,6 +1,6 @@
 'use client';
 
-import { use, useCallback, useEffect, useState } from 'react';
+import { use, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { toast } from 'sonner';
 import { ExternalLink, ScrollText, Users } from 'lucide-react';
@@ -75,6 +75,10 @@ export default function BatchProjectsPage({ params }: { params: Promise<{ cohort
   const [deployments, setDeployments] = useState<DeploymentRow[] | null>(null);
   const [log, setLog] = useState<BuildLog | null>(null);
   const [logError, setLogError] = useState<string | null>(null);
+  /** The deployment whose log was asked for last, so Retry can ask again. */
+  const logIdRef = useRef<string | null>(null);
+  /** Numbers each request, so a reply that comes back after a later request is dropped. */
+  const requestRef = useRef(0);
 
   const loadBatch = useCallback(() => adminRequest<BatchView>(`/api/cohorts/${cohortId}`).then(setBatch), [cohortId]);
 
@@ -89,22 +93,35 @@ export default function BatchProjectsPage({ params }: { params: Promise<{ cohort
   const base = (projectId: string): string => `/api/cohorts/${cohortId}/projects/${projectId}/deployments`;
 
   const showLog = (projectId: string, deploymentId: string): void => {
+    const request = ++requestRef.current;
+    logIdRef.current = deploymentId;
     setLog(null);
     setLogError(null);
-    adminRequest<BuildLog>(`${base(projectId)}/${deploymentId}/log`).then(setLog).catch((e: Error) => setLogError(e.message));
+    adminRequest<BuildLog>(`${base(projectId)}/${deploymentId}/log`)
+      .then((buildLog) => { if (requestRef.current === request) setLog(buildLog); })
+      .catch((e: Error) => { if (requestRef.current === request) setLogError(e.message); });
   };
 
   const openLogs = (project: CohortProject): void => {
+    const request = ++requestRef.current;
+    logIdRef.current = null;
     setLogsFor(project);
     setDeployments(null);
     setLog(null);
     setLogError(null);
     adminRequest<DeploymentRow[]>(base(project.id))
       .then((rows) => {
+        if (requestRef.current !== request) return;
         setDeployments(rows);
         if (rows[0]) showLog(project.id, rows[0].id);
       })
-      .catch((e: Error) => setLogError(e.message));
+      .catch((e: Error) => { if (requestRef.current === request) setLogError(e.message); });
+  };
+
+  const retryLog = (): void => {
+    if (!logsFor) return;
+    if (logIdRef.current) showLog(logsFor.id, logIdRef.current);
+    else openLogs(logsFor);
   };
 
   if (error) return <p className="text-sm text-destructive" role="alert">{error}</p>;
@@ -288,10 +305,16 @@ export default function BatchProjectsPage({ params }: { params: Promise<{ cohort
               ))}
             </div>
           )}
-          {logError && <p className="text-sm text-destructive" role="alert">{logError}</p>}
-          <pre className="max-h-[50vh] overflow-auto rounded-md bg-zinc-950 p-3 text-xs text-zinc-200 whitespace-pre-wrap break-words">
-            {log ? log.buildLog || 'This deployment has no log.' : 'Loading…'}
-          </pre>
+          {logError ? (
+            <div className="flex flex-wrap items-center gap-4">
+              <p className="text-sm text-destructive" role="alert">{logError}</p>
+              <Button size="xs" variant="outline" onClick={retryLog}>Retry</Button>
+            </div>
+          ) : (
+            <pre className="max-h-[50vh] overflow-auto rounded-md bg-zinc-950 p-3 text-xs text-zinc-200 whitespace-pre-wrap break-words">
+              {log ? log.buildLog || 'This deployment has no log.' : 'Loading…'}
+            </pre>
+          )}
         </DialogContent>
       </Dialog>
     </div>

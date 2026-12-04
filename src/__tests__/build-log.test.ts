@@ -1,4 +1,4 @@
-import { capBuildLog, logAfter, loggedChars } from '@/services/deployment/build-log';
+import { capBuildLog, logAfter, loggedChars } from '@/lib/build-log';
 
 const MARKER = /^… \d+ characters of earlier output truncated \(log over 1 MB\) …\n/;
 /** True when every surrogate is half of a pair: a lone one is a code point of its own under the u flag. */
