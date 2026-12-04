@@ -3,6 +3,8 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { toast } from 'sonner';
+import { browser } from '@/lib/fetch-or-login';
 import { ThemeToggle } from '@/components/theme-toggle';
 import {
   DropdownMenu,
@@ -46,6 +48,7 @@ function UserAvatar({ email }: { email: string }): React.ReactElement {
 export function DashboardNav(): React.ReactElement {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loggingOut, setLoggingOut] = useState(false);
   const pathname = usePathname();
   const isAdminRoute = pathname.startsWith('/dashboard/admin');
   const isContributor = session?.role === 'CONTRIBUTOR';
@@ -61,10 +64,20 @@ export function DashboardNav(): React.ReactElement {
   }, []);
 
   const handleLogout = async (): Promise<void> => {
-    await fetch('/api/auth/logout', { method: 'POST' });
+    setLoggingOut(true);
+    const res = await fetch('/api/auth/logout', { method: 'POST' }).catch(() => null);
+    // Only the logout route clears the httpOnly cookie, and it answers 200. Anything else
+    // (offline, a gateway error while the app restarts) left the user signed in.
+    if (!res?.ok) {
+      toast.error('Could not reach Entrify, so you are still signed in. Check your connection and try again.');
+      setLoggingOut(false);
+      return;
+    }
+    // 401s from polls still in flight join this page load, not send the browser to /login.
+    browser.leaving = new Promise<never>(() => {});
     // A full page load, not router.push: the client router may still hold a signed-in
     // prefetch of /login (a redirect to /dashboard, e.g. from the home page's links).
-    window.location.assign('/');
+    browser.assign('/');
   };
 
   if (loading) {
@@ -186,6 +199,7 @@ export function DashboardNav(): React.ReactElement {
 
           <DropdownMenuItem
             onClick={handleLogout}
+            disabled={loggingOut}
             className="cursor-pointer text-destructive focus:text-destructive"
           >
             <LogOut />
