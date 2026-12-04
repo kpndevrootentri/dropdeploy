@@ -7,7 +7,7 @@ import { ExternalLink, ScrollText, Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { CopyValue } from '@/components/ui/copy-value';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { adminRequest } from '@/components/admin/admin-request';
+import { apiRequest } from '@/lib/api-request';
 import { NoPasswordPill, batchStage } from '@/components/admin/batch-status';
 import { formatDate, formatDateTime, formatStatus } from '@/lib/utils';
 import { AddStudentsDialog } from '@/components/features/add-students-dialog';
@@ -81,14 +81,14 @@ export default function BatchProjectsPage({ params }: { params: Promise<{ cohort
   /** Numbers each request, so a reply that comes back after a later request is dropped. */
   const requestRef = useRef(0);
 
-  const loadBatch = useCallback(() => adminRequest<BatchView>(`/api/cohorts/${cohortId}`).then(setBatch), [cohortId]);
+  const loadBatch = useCallback(() => apiRequest<BatchView>(`/api/cohorts/${cohortId}`).then(setBatch), [cohortId]);
 
   useEffect(() => {
     loadBatch().catch((e: Error) => setError(e.message));
   }, [loadBatch]);
 
   useEffect(() => {
-    adminRequest<CohortProject[]>(`/api/cohorts/${cohortId}/projects`).then(setProjects).catch((e: Error) => setError(e.message));
+    apiRequest<CohortProject[]>(`/api/cohorts/${cohortId}/projects`).then(setProjects).catch((e: Error) => setError(e.message));
   }, [cohortId]);
 
   const base = (projectId: string): string => `/api/cohorts/${cohortId}/projects/${projectId}/deployments`;
@@ -98,7 +98,7 @@ export default function BatchProjectsPage({ params }: { params: Promise<{ cohort
     logIdRef.current = deploymentId;
     setLog(null);
     setLogError(null);
-    adminRequest<BuildLog>(`${base(projectId)}/${deploymentId}/log`)
+    apiRequest<BuildLog>(`${base(projectId)}/${deploymentId}/log`)
       .then((buildLog) => { if (requestRef.current === request) setLog(buildLog); })
       .catch((e: Error) => { if (requestRef.current === request) setLogError(e.message); });
   };
@@ -110,7 +110,7 @@ export default function BatchProjectsPage({ params }: { params: Promise<{ cohort
     setDeployments(null);
     setLog(null);
     setLogError(null);
-    adminRequest<DeploymentRow[]>(base(project.id))
+    apiRequest<DeploymentRow[]>(base(project.id))
       .then((rows) => {
         if (requestRef.current !== request) return;
         setDeployments(rows);

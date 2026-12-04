@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { toast } from 'sonner';
 import { ExternalLink, Eye, EyeOff, Loader2, Star } from 'lucide-react';
-import { adminRequest } from '@/components/admin/admin-request';
+import { apiRequest } from '@/lib/api-request';
 
 interface AdminShowcase {
   projectId: string;
@@ -23,7 +23,7 @@ export default function AdminShowcasePage(): React.ReactElement {
   const [acting, setActing] = useState<string | null>(null);
 
   const load = useCallback(() => {
-    adminRequest<AdminShowcase[]>('/api/admin/showcase')
+    apiRequest<AdminShowcase[]>('/api/admin/showcase')
       .then((data) => { setEntries(data); setError(null); })
       .catch((e: Error) => setError(e.message))
       .finally(() => setLoading(false));
@@ -34,7 +34,7 @@ export default function AdminShowcasePage(): React.ReactElement {
   const setFlags = async (s: AdminShowcase, flags: { isPublished?: boolean; featured?: boolean }): Promise<void> => {
     setActing(s.projectId);
     try {
-      await adminRequest(`/api/admin/showcase/${s.projectId}`, { method: 'PATCH', body: flags });
+      await apiRequest(`/api/admin/showcase/${s.projectId}`, { method: 'PATCH', body: flags });
       load();
     } catch (e) {
       toast.error((e as Error).message);

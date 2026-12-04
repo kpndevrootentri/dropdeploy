@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { adminRequest } from '@/components/admin/admin-request';
+import { apiRequest } from '@/lib/api-request';
 import type { EmailUsage, TestEmailResult } from '@/services/email';
 import type { SesAccount } from '@/lib/email';
 import { formatDateTime } from '@/lib/utils';
@@ -34,7 +34,7 @@ function toForm(usage: EmailUsage): Record<QuotaKey, string> {
   return Object.fromEntries(QUOTA_FIELDS.map(({ key }) => [key, String(quotas[key])])) as Record<QuotaKey, string>;
 }
 
-const fetchUsage = (): Promise<EmailUsage> => adminRequest<EmailUsage>('/api/admin/email');
+const fetchUsage = (): Promise<EmailUsage> => apiRequest<EmailUsage>('/api/admin/email');
 
 function UsageBar({ label, used, limit }: { label: string; used: number; limit: number }): React.ReactElement {
   // Floor, so the bar turns red only once the limit is actually reached.
@@ -135,7 +135,7 @@ export default function AdminEmailPage(): React.ReactElement {
     }
     setSaving(true);
     try {
-      await adminRequest('/api/admin/settings', { method: 'PATCH', body });
+      await apiRequest('/api/admin/settings', { method: 'PATCH', body });
       toast.success('Quotas saved');
       await load(true);
     } catch (err) {
@@ -148,7 +148,7 @@ export default function AdminEmailPage(): React.ReactElement {
   const sendTest = async (): Promise<void> => {
     setTesting(true);
     try {
-      const result = await adminRequest<TestEmailResult>('/api/admin/email/test', { method: 'POST' });
+      const result = await apiRequest<TestEmailResult>('/api/admin/email/test', { method: 'POST' });
       if (result.sent) toast.success('Test email sent. Check your inbox.');
       else toast.error(`Not sent: ${result.error}`);
       await load(false);

@@ -7,6 +7,7 @@ import { Input, CODE_FIELD_PROPS } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
+import { apiRequest, failureMessage } from '@/lib/api-request';
 import { cn } from '@/lib/utils';
 import { Check, Copy, ExternalLink, Globe, Loader2, Rocket } from 'lucide-react';
 import { SHOWCASE_TAGS, type ShowcaseTag } from '@/services/showcase/showcase.service';
@@ -75,21 +76,16 @@ export function PublishPanel({
   const exploreUrl = `/explore/${projectSlug}`;
 
   useEffect(() => {
-    fetch(`/api/projects/${projectId}/showcase`)
-      .then((r) => r.json())
-      .then((res: { success: boolean; data?: ProjectShowcase }) => {
-        if (res.success && res.data) {
-          const s = res.data;
-          setShowcase(s);
-          setShortDescription(s.shortDescription);
-          setTags(s.tags);
-          setLiveUrl((cur) => s.liveUrl ?? cur);
-          setRepoUrl((cur) => s.repoUrl ?? cur);
-          setContactUrl(s.contactUrl ?? '');
-          setIsPublished(s.isPublished);
-        } else if (!res.success) {
-          setLoadFailed(true);
-        }
+    apiRequest<ProjectShowcase | null>(`/api/projects/${projectId}/showcase`)
+      .then((s) => {
+        if (!s) return;
+        setShowcase(s);
+        setShortDescription(s.shortDescription);
+        setTags(s.tags);
+        setLiveUrl((cur) => s.liveUrl ?? cur);
+        setRepoUrl((cur) => s.repoUrl ?? cur);
+        setContactUrl(s.contactUrl ?? '');
+        setIsPublished(s.isPublished);
       })
       .catch(() => setLoadFailed(true))
       .finally(() => setLoading(false));
@@ -106,30 +102,25 @@ export function PublishPanel({
     setLastSaved(null);
     setSaving(true);
     try {
-      const res = await fetch(`/api/projects/${projectId}/showcase`, {
+      const saved = await apiRequest<ProjectShowcase | undefined>(`/api/projects/${projectId}/showcase`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+        body: {
           shortDescription: shortDescription.trim(),
           tags,
           liveUrl: liveUrl.trim() || null,
           repoUrl: repoUrl.trim() || null,
           contactUrl: contactUrl.trim() || null,
           isPublished: publish,
-        }),
+        },
+        fallback: 'Failed to save',
       });
-      const data = await res.json() as { success: boolean; data?: ProjectShowcase; error?: { message: string } };
-      if (!res.ok) {
-        setSaveError(data.error?.message ?? 'Failed to save');
-      } else {
-        setShowcase(data.data ?? null);
-        setIsPublished(publish);
-        const outcome = publish ? 'published' : isPublished ? 'unpublished' : 'draft';
-        setLastSaved(outcome);
-        setTimeout(() => setLastSaved(null), 2500);
-      }
-    } catch {
-      setSaveError('Something went wrong');
+      setShowcase(saved ?? null);
+      setIsPublished(publish);
+      const outcome = publish ? 'published' : isPublished ? 'unpublished' : 'draft';
+      setLastSaved(outcome);
+      setTimeout(() => setLastSaved(null), 2500);
+    } catch (err) {
+      setSaveError(failureMessage(err));
     } finally {
       setSaving(false);
     }

@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { adminRequest } from '@/components/admin/admin-request';
+import { apiRequest } from '@/lib/api-request';
 import { formatBytes, formatDate, formatDateTime } from '@/lib/utils';
 import type { CleanupResult } from '@/services/admin/admin-tools.service';
 
@@ -34,7 +34,7 @@ function CleanupCard<T>({
     setBusy('preview');
     setResults(null);
     try {
-      setPreview(await adminRequest<T>(`/api/admin/maintenance/${action}`));
+      setPreview(await apiRequest<T>(`/api/admin/maintenance/${action}`));
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
@@ -48,7 +48,7 @@ function CleanupCard<T>({
     if (!confirm(`${summary}\n\n${warning}\n\nThis cannot be undone. Continue?`)) return;
     setBusy('run');
     try {
-      const data = await adminRequest<CleanupResult[] | { deleted: number }>(`/api/admin/maintenance/${action}`, { method: 'POST', body: runBody(preview) });
+      const data = await apiRequest<CleanupResult[] | { deleted: number }>(`/api/admin/maintenance/${action}`, { method: 'POST', body: runBody(preview) });
       if (Array.isArray(data)) {
         setResults(data);
         const failed = data.filter((r) => !r.ok).length;

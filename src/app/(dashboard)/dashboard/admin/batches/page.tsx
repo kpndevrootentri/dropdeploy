@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { adminRequest } from '@/components/admin/admin-request';
+import { apiRequest } from '@/lib/api-request';
 import { JoiningPill, StagePill, batchStage, isJoinable } from '@/components/admin/batch-status';
 import { formatDate } from '@/lib/utils';
 
@@ -39,7 +39,7 @@ export default function AdminBatchesPage(): React.ReactElement {
   const [saving, setSaving] = useState(false);
 
   const load = useCallback(() => {
-    adminRequest<{ cohorts: AdminCohort[]; enabled: boolean }>('/api/admin/cohorts')
+    apiRequest<{ cohorts: AdminCohort[]; enabled: boolean }>('/api/admin/cohorts')
       .then((d) => { setCohorts(d.cohorts); setEnabled(d.enabled); setError(null); })
       .catch((e: Error) => setError(e.message));
   }, []);
@@ -56,7 +56,7 @@ export default function AdminBatchesPage(): React.ReactElement {
     setSaving(true);
     try {
       // The end date is inclusive: the batch runs until the end of that day.
-      const created = await adminRequest<{ id: string }>('/api/admin/cohorts', { method: 'POST', body: { ...form, endsAt: `${form.endsAt}T23:59:59` } });
+      const created = await apiRequest<{ id: string }>('/api/admin/cohorts', { method: 'POST', body: { ...form, endsAt: `${form.endsAt}T23:59:59` } });
       toast.success(`Created ${form.name}`);
       setCreating(false);
       // Next steps (share the join link, add mentors) are on the batch's page.

@@ -3,6 +3,7 @@
  */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { EnvVarsPanel, type EnvVar } from '@/components/features/env-vars-panel';
+import { NETWORK_ERROR } from '@/lib/utils';
 
 const row = (over: Partial<EnvVar>): EnvVar => ({
   id: 'v1',
@@ -115,6 +116,12 @@ describe('EnvVarsPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add variable' }));
     const options = Array.from((screen.getByLabelText('Environment') as HTMLSelectElement).options).map((o) => o.value);
     expect(options).toEqual(['ALL', 'PRODUCTION']);
+  });
+
+  it('shows the network wording when the list load gets no answer', async () => {
+    global.fetch = jest.fn().mockRejectedValue(new TypeError('Failed to fetch')) as never;
+    render(<EnvVarsPanel projectId="p1" />);
+    expect(await screen.findByText(NETWORK_ERROR)).toBeTruthy();
   });
 
   it('has no reveal toggle, since values cannot be read back', async () => {

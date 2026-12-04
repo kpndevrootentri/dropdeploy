@@ -7,6 +7,7 @@ import { Input, CODE_FIELD_PROPS } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
+import { apiRequest, failureMessage } from '@/lib/api-request';
 import { cn } from '@/lib/utils';
 import { checkEnvFile, MAX_BULK_ENV_VARS, MAX_ENV_FILE_LENGTH } from '@/validators/env-var.validator';
 import { Loader2, Check } from 'lucide-react';
@@ -60,20 +61,11 @@ export function ImportEnvFileForm({
     setSaving(true);
     setError(null);
     try {
-      const res = await fetch(`/api/projects/${projectId}/env-vars/bulk`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ content, environment }),
-      });
-      if (!res.ok) {
-        const data = await res.json().catch(() => null);
-        setError(data?.error?.message ?? 'Failed to save');
-      } else {
-        onSaved();
-        onClose();
-      }
-    } catch {
-      setError('Something went wrong');
+      await apiRequest(`/api/projects/${projectId}/env-vars/bulk`, { method: 'POST', body: { content, environment }, fallback: 'Failed to save' });
+      onSaved();
+      onClose();
+    } catch (err) {
+      setError(failureMessage(err));
     } finally {
       setSaving(false);
     }

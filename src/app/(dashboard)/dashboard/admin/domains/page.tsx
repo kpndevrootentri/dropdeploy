@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Loader2, RefreshCw, Trash2, Star } from 'lucide-react';
-import { adminRequest } from '@/components/admin/admin-request';
+import { apiRequest } from '@/lib/api-request';
 import { formatDateTime } from '@/lib/utils';
 
 interface AdminDomain {
@@ -35,7 +35,7 @@ export default function AdminDomainsPage(): React.ReactElement {
   const [acting, setActing] = useState<string | null>(null);
 
   const load = useCallback(() => {
-    adminRequest<AdminDomain[]>('/api/admin/domains')
+    apiRequest<AdminDomain[]>('/api/admin/domains')
       .then((data) => { setDomains(data); setError(null); })
       .catch((e: Error) => setError(e.message))
       .finally(() => setLoading(false));
@@ -102,7 +102,7 @@ export default function AdminDomainsPage(): React.ReactElement {
                   <button
                     type="button"
                     disabled={acting !== null}
-                    onClick={() => void run(`${d.id}:verify`, () => adminRequest(`/api/admin/domains/${d.id}/verify`, { method: 'POST' }), `Checked ${d.hostname}`)}
+                    onClick={() => void run(`${d.id}:verify`, () => apiRequest(`/api/admin/domains/${d.id}/verify`, { method: 'POST' }), `Checked ${d.hostname}`)}
                     className="inline-flex items-center gap-1 px-2 py-1.5 rounded-md text-xs text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30"
                   >
                     {acting === `${d.id}:verify` ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
@@ -113,7 +113,7 @@ export default function AdminDomainsPage(): React.ReactElement {
                     disabled={acting !== null}
                     onClick={() => {
                       if (!confirm(`Remove ${d.hostname} from "${d.project.name}"? It stops routing immediately and the owner must add and verify it again.`)) return;
-                      void run(`${d.id}:remove`, () => adminRequest(`/api/admin/domains/${d.id}`, { method: 'DELETE' }), `Removed ${d.hostname}`);
+                      void run(`${d.id}:remove`, () => apiRequest(`/api/admin/domains/${d.id}`, { method: 'DELETE' }), `Removed ${d.hostname}`);
                     }}
                     className="inline-flex items-center gap-1 px-2 py-1.5 rounded-md text-xs text-muted-foreground hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950 dark:hover:text-red-400 disabled:opacity-30"
                   >

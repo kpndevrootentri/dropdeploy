@@ -206,6 +206,29 @@ it('shows a failed row action as a toast, not an alert', async () => {
   expect(listUrls).toHaveLength(1);
 });
 
+it('sends a role change as JSON and shows the API message, else the handler fallback, as a toast', async () => {
+  render(<AdminUsersPage />);
+  const row = (await screen.findByText('user-1@entri.me')).closest('tr') as HTMLElement;
+  const base = (global.fetch as jest.Mock).getMockImplementation()!;
+  const failures = [
+    { ok: false, status: 409, json: async () => ({ success: false, error: { message: 'Role is locked' } }) },
+    { ok: false, status: 500, json: async () => { throw new SyntaxError('not JSON'); } },
+  ];
+  (global.fetch as jest.Mock).mockImplementation((url: string, init?: RequestInit) =>
+    init?.method ? Promise.resolve(failures.shift()) : base(url, init));
+
+  fireEvent.click(within(row).getByRole('button', { name: /Promote/ }));
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Role is locked'));
+  expect(global.fetch).toHaveBeenCalledWith('/api/admin/users/user-1@entri.me/role', {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ role: 'CONTRIBUTOR' }),
+  });
+
+  fireEvent.click(within(row).getByRole('button', { name: /View as/ }));
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Could not view as this user'));
+  expect(within(row).getByRole('button', { name: /View as/ }).hasAttribute('disabled')).toBe(false);
+  expect(listUrls).toHaveLength(1);
+});
+
 it('shows a dropped connection on a new invite link as a network error toast', async () => {
   (global.fetch as jest.Mock).mockImplementation((_url: string, init?: RequestInit) => {
     if (init?.method) return Promise.reject(new TypeError('Failed to fetch'));

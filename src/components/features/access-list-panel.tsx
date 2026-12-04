@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input, CODE_FIELD_PROPS } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
+import { apiRequest, failureMessage } from '@/lib/api-request';
 import { cn } from '@/lib/utils';
 import { Plus, Trash2, Loader2, Check, Users, AtSign, Globe } from 'lucide-react';
 
@@ -44,15 +45,10 @@ function AccessRow({
     setDeleting(true);
     setError(null);
     try {
-      const res = await fetch(`/api/projects/${projectId}/access/${entry.id}`, { method: 'DELETE' });
-      if (!res.ok) {
-        const data = await res.json();
-        setError(data?.error?.message ?? 'Failed to remove');
-      } else {
-        onDeleted();
-      }
-    } catch {
-      setError('Something went wrong');
+      await apiRequest(`/api/projects/${projectId}/access/${entry.id}`, { method: 'DELETE', fallback: 'Failed to remove' });
+      onDeleted();
+    } catch (err) {
+      setError(failureMessage(err));
     } finally {
       setDeleting(false);
     }
@@ -123,21 +119,12 @@ function AddAccessForm({
     setError(null);
     try {
       const body = mode === 'email' ? { email: value.trim() } : { domain: value.trim() };
-      const res = await fetch(`/api/projects/${projectId}/access`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-      if (!res.ok) {
-        const data = await res.json();
-        setError(data?.error?.message ?? 'Failed to add');
-      } else {
-        reset();
-        setOpen(false);
-        onCreated();
-      }
-    } catch {
-      setError('Something went wrong');
+      await apiRequest(`/api/projects/${projectId}/access`, { method: 'POST', body, fallback: 'Failed to add' });
+      reset();
+      setOpen(false);
+      onCreated();
+    } catch (err) {
+      setError(failureMessage(err));
     } finally {
       setSaving(false);
     }
@@ -242,16 +229,9 @@ export function AccessListPanel({ projectId }: { projectId: string }): React.Rea
 
   const fetchEntries = useCallback(() => {
     setError(null);
-    fetch(`/api/projects/${projectId}/access`)
-      .then((res) => res.json())
-      .then((data) => {
-        if (data?.success && data.data) {
-          setEntries(data.data);
-        } else {
-          setError(data?.error?.message ?? 'Failed to load');
-        }
-      })
-      .catch(() => setError('Failed to load access list'))
+    apiRequest<AccessEntry[]>(`/api/projects/${projectId}/access`, { fallback: 'Failed to load access list' })
+      .then(setEntries)
+      .catch((err) => setError(failureMessage(err)))
       .finally(() => setLoading(false));
   }, [projectId]);
 

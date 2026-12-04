@@ -8,13 +8,13 @@ import { Pagination } from '@/components/ui/pagination';
 import { Eye, KeyRound, Gauge, ShieldCheck, ShieldOff, Trash2, Loader2, UserX, UserCheck, LogOut, MailPlus } from 'lucide-react';
 import { UserBulkQuotaBar, SelectAllCheckbox, RowCheckbox } from '@/components/admin/bulk-actions';
 import { usePaginatedList } from '@/hooks/use-paginated-list';
-import { cn, formatDate, formatDateTime, NETWORK_ERROR } from '@/lib/utils';
+import { apiRequest, failureMessage } from '@/lib/api-request';
+import { cn, formatDate, formatDateTime } from '@/lib/utils';
 import {
   CreateUserDialog,
   ImportUsersDialog,
   QuotaDialog,
   ResetPasswordDialog,
-  failureMessage,
   inviteUrl,
   issuePasswordLink,
   type IssuedInvite,
@@ -94,21 +94,16 @@ function AdminUsers(): React.ReactElement {
     key: string;
     question: string;
     url: string;
-    init: RequestInit;
+    init: { method: string; body?: unknown };
     failMessage?: string;
   }): Promise<void> => {
     if (!confirm(question)) return;
     track(key, true);
     try {
-      const res = await fetch(url, init);
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        toast.error(body?.error?.message ?? body?.error ?? failMessage);
-        return;
-      }
+      await apiRequest(url, { ...init, fallback: failMessage });
       await refresh();
-    } catch {
-      toast.error(NETWORK_ERROR);
+    } catch (err) {
+      toast.error(failureMessage(err));
     } finally {
       track(key, false);
     }
@@ -120,7 +115,7 @@ function AdminUsers(): React.ReactElement {
       key: `${userId}:role`,
       question: `Change role to ${newRole}?`,
       url: `/api/admin/users/${userId}/role`,
-      init: { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ role: newRole }) },
+      init: { method: 'PATCH', body: { role: newRole } },
       failMessage: 'Failed to change role',
     });
   };
@@ -156,7 +151,7 @@ function AdminUsers(): React.ReactElement {
         ? `Suspend "${u.email}"? They are signed out everywhere and cannot sign in. Their sites are stopped too.`
         : `Reinstate "${u.email}"? They will be able to sign in again. Their sites stay stopped until an admin restarts them.`,
       url: `/api/admin/users/${u.id}/suspend`,
-      init: { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ suspended: suspend }) },
+      init: { method: 'PATCH', body: { suspended: suspend } },
     });
   };
 
@@ -172,17 +167,11 @@ function AdminUsers(): React.ReactElement {
     if (!confirm(`View the dashboard as ${user.email}? It is read-only, ends after 30 minutes and is recorded.`)) return;
     track(`${user.id}:viewas`, true);
     try {
-      const res = await fetch(`/api/admin/users/${user.id}/impersonate`, { method: 'POST' });
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        toast.error(body?.error?.message ?? body?.error ?? 'Could not view as this user');
-        track(`${user.id}:viewas`, false);
-        return;
-      }
+      await apiRequest(`/api/admin/users/${user.id}/impersonate`, { method: 'POST', fallback: 'Could not view as this user' });
       // A full load, so no admin state stays in memory under the user's session.
       window.location.href = '/dashboard';
-    } catch {
-      toast.error(NETWORK_ERROR);
+    } catch (err) {
+      toast.error(failureMessage(err));
       track(`${user.id}:viewas`, false);
     }
   };

@@ -7,7 +7,8 @@ import { Button } from '@/components/ui/button';
 import { Input, CODE_FIELD_PROPS } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
-import { cn } from '@/lib/utils';
+import { apiRequest, failureMessage } from '@/lib/api-request';
+import { cn, formatStatus } from '@/lib/utils';
 import {
   Plus,
   Trash2,
@@ -99,21 +100,12 @@ function EnvVarRow({
     setSaving(true);
     setError(null);
     try {
-      const res = await fetch(`/api/projects/${projectId}/env-vars/${envVar.id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ value: newValue }),
-      });
-      if (!res.ok) {
-        const data = await res.json();
-        setError(data?.error?.message ?? 'Failed to update');
-      } else {
-        setEditing(false);
-        setNewValue('');
-        onUpdated();
-      }
-    } catch {
-      setError('Something went wrong');
+      await apiRequest(`/api/projects/${projectId}/env-vars/${envVar.id}`, { method: 'PUT', body: { value: newValue }, fallback: 'Failed to update' });
+      setEditing(false);
+      setNewValue('');
+      onUpdated();
+    } catch (err) {
+      setError(failureMessage(err));
     } finally {
       setSaving(false);
     }
@@ -123,17 +115,10 @@ function EnvVarRow({
     setDeleting(true);
     setError(null);
     try {
-      const res = await fetch(`/api/projects/${projectId}/env-vars/${envVar.id}`, {
-        method: 'DELETE',
-      });
-      if (!res.ok) {
-        const data = await res.json();
-        setError(data?.error?.message ?? 'Failed to delete');
-      } else {
-        onDeleted();
-      }
-    } catch {
-      setError('Something went wrong');
+      await apiRequest(`/api/projects/${projectId}/env-vars/${envVar.id}`, { method: 'DELETE', fallback: 'Failed to delete' });
+      onDeleted();
+    } catch (err) {
+      setError(failureMessage(err));
     } finally {
       setDeleting(false);
     }
@@ -158,7 +143,7 @@ function EnvVarRow({
           )}
           {envVar.environment !== 'ALL' && (
             <Badge variant="secondary" className="shrink-0 text-xs">
-              {envVar.environment.charAt(0) + envVar.environment.slice(1).toLowerCase()}
+              {formatStatus(envVar.environment)}
             </Badge>
           )}
         </div>
@@ -286,27 +271,18 @@ function AddEnvVarForm({
     setSaving(true);
     setError(null);
     try {
-      const res = await fetch(`/api/projects/${projectId}/env-vars`, {
+      await apiRequest(`/api/projects/${projectId}/env-vars`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          key: key.trim(),
-          value,
-          environment,
-        }),
+        body: { key: key.trim(), value, environment },
+        fallback: 'Failed to create',
       });
-      if (!res.ok) {
-        const data = await res.json();
-        setError(data?.error?.message ?? 'Failed to create');
-      } else {
-        setKey('');
-        setValue('');
-        setEnvironment('ALL');
-        setOpen(false);
-        onCreated();
-      }
-    } catch {
-      setError('Something went wrong');
+      setKey('');
+      setValue('');
+      setEnvironment('ALL');
+      setOpen(false);
+      onCreated();
+    } catch (err) {
+      setError(failureMessage(err));
     } finally {
       setSaving(false);
     }
@@ -453,16 +429,9 @@ export function EnvVarsPanel({
 
   const fetchEnvVars = useCallback(() => {
     setError(null);
-    fetch(`/api/projects/${projectId}/env-vars`)
-      .then((res) => res.json())
-      .then((data) => {
-        if (data?.success && data.data) {
-          setEnvVars(data.data);
-        } else {
-          setError(data?.error?.message ?? 'Failed to load');
-        }
-      })
-      .catch(() => setError('Failed to load environment variables'))
+    apiRequest<EnvVar[]>(`/api/projects/${projectId}/env-vars`, { fallback: 'Failed to load environment variables' })
+      .then(setEnvVars)
+      .catch((err) => setError(failureMessage(err)))
       .finally(() => setLoading(false));
   }, [projectId]);
 

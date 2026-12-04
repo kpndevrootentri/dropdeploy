@@ -9,7 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { CopyValue } from '@/components/ui/copy-value';
-import { adminRequest } from '@/components/admin/admin-request';
+import { apiRequest } from '@/lib/api-request';
 import { JoiningPill, NoPasswordPill, RolePill, StagePill, batchStage, isJoinable } from '@/components/admin/batch-status';
 import { formatDate } from '@/lib/utils';
 import { AddStudentsDialog } from '@/components/features/add-students-dialog';
@@ -110,7 +110,7 @@ export default function AdminBatchPage({ params }: { params: Promise<{ cohortId:
   // Counts opens, so the answer for a dialog that was closed and reopened meanwhile is dropped.
   const moveRequest = useRef(0);
 
-  const load = useCallback(() => adminRequest<Detail>(`/api/admin/cohorts/${cohortId}`).then(setDetail), [cohortId]);
+  const load = useCallback(() => apiRequest<Detail>(`/api/admin/cohorts/${cohortId}`).then(setDetail), [cohortId]);
 
   useEffect(() => {
     load().catch((e: Error) => setError(e.message));
@@ -140,7 +140,7 @@ export default function AdminBatchPage({ params }: { params: Promise<{ cohortId:
   if (error) return <p className="text-sm text-destructive" role="alert">{error}</p>;
   if (!detail) return <p className="text-sm text-muted-foreground">Loading…</p>;
   const { cohort, members, projects } = detail;
-  const patch = (body: Record<string, unknown>) => adminRequest(`/api/admin/cohorts/${cohortId}`, { method: 'PATCH', body });
+  const patch = (body: Record<string, unknown>) => apiRequest(`/api/admin/cohorts/${cohortId}`, { method: 'PATCH', body });
   const stage = batchStage(cohort);
   const joinable = isJoinable(cohort);
   const count = (key: MemberFilter): number => members.filter(MEMBER_FILTERS.find((f) => f.key === key)!.match).length;
@@ -154,7 +154,7 @@ export default function AdminBatchPage({ params }: { params: Promise<{ cohortId:
   const openMentorDialog = (): void => {
     setDialog('mentor');
     if (platformUsers === null) {
-      adminRequest<PlatformUser[]>('/api/admin/users').then(setPlatformUsers).catch(() => { /* fall back to typing an email */ });
+      apiRequest<PlatformUser[]>('/api/admin/users').then(setPlatformUsers).catch(() => { /* fall back to typing an email */ });
     }
   };
 
@@ -164,7 +164,7 @@ export default function AdminBatchPage({ params }: { params: Promise<{ cohortId:
     setMoveTo('');
     setBatches(null);
     setBatchesError(null);
-    adminRequest<BatchOption[]>(`/api/admin/cohorts/${cohortId}/projects/${p.id}`)
+    apiRequest<BatchOption[]>(`/api/admin/cohorts/${cohortId}/projects/${p.id}`)
       .then((d) => { if (request === moveRequest.current) setBatches(d); })
       .catch((e: Error) => { if (request === moveRequest.current) setBatchesError(e.message); });
   };
@@ -286,7 +286,7 @@ export default function AdminBatchPage({ params }: { params: Promise<{ cohortId:
                         disabled={acting}
                         onClick={() => {
                           if (!confirm(`End ${m.user.email}'s membership? Their projects stay in the batch.`)) return;
-                          void run(() => adminRequest(`/api/admin/cohorts/${cohortId}/members/${m.userId}`, { method: 'DELETE' }), 'Membership ended');
+                          void run(() => apiRequest(`/api/admin/cohorts/${cohortId}/members/${m.userId}`, { method: 'DELETE' }), 'Membership ended');
                         }}
                         className="text-muted-foreground hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950 dark:hover:text-red-400"
                       >
@@ -354,7 +354,7 @@ export default function AdminBatchPage({ params }: { params: Promise<{ cohortId:
                       disabled={acting}
                       onClick={() => {
                         if (!confirm(`Remove ${p.name} from ${cohort.name}? Its mentors lose access. The student can add it again unless you end their membership first. To take it out for good: End membership, then Remove from batch.`)) return;
-                        void run(() => adminRequest(`/api/admin/cohorts/${cohortId}/projects/${p.id}`, { method: 'DELETE' }), 'Project removed from batch');
+                        void run(() => apiRequest(`/api/admin/cohorts/${cohortId}/projects/${p.id}`, { method: 'DELETE' }), 'Project removed from batch');
                       }}
                       className="text-muted-foreground hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950 dark:hover:text-red-400"
                     >
@@ -399,7 +399,7 @@ export default function AdminBatchPage({ params }: { params: Promise<{ cohortId:
               disabled={acting}
               onClick={() => {
                 if (!confirm('Get a new join link? The current link stops working immediately.')) return;
-                void run(() => adminRequest(`/api/admin/cohorts/${cohortId}/join-code`, { method: 'POST' }), 'New join link ready');
+                void run(() => apiRequest(`/api/admin/cohorts/${cohortId}/join-code`, { method: 'POST' }), 'New join link ready');
               }}
             >
               <RefreshCw className="mr-1 h-3.5 w-3.5" aria-hidden />New link
@@ -423,7 +423,7 @@ export default function AdminBatchPage({ params }: { params: Promise<{ cohortId:
               if (!moving) return;
               const to = batches?.find((b) => b.id === moveTo);
               void run(
-                () => adminRequest(`/api/admin/cohorts/${cohortId}/projects/${moving.id}`, { method: 'PATCH', body: { toCohortId: moveTo } }),
+                () => apiRequest(`/api/admin/cohorts/${cohortId}/projects/${moving.id}`, { method: 'PATCH', body: { toCohortId: moveTo } }),
                 `Moved ${moving.name} to ${to?.name ?? 'the other batch'}`,
               ).then((ok) => { if (ok) setMoving(null); });
             }}
@@ -470,7 +470,7 @@ export default function AdminBatchPage({ params }: { params: Promise<{ cohortId:
             className="space-y-4"
             onSubmit={(e) => {
               e.preventDefault();
-              void run(() => adminRequest(`/api/admin/cohorts/${cohortId}/mentors`, { method: 'POST', body: { email: mentorEmail } }), `Added ${mentorEmail}`)
+              void run(() => apiRequest(`/api/admin/cohorts/${cohortId}/mentors`, { method: 'POST', body: { email: mentorEmail } }), `Added ${mentorEmail}`)
                 .then((ok) => { if (ok) { setMentorEmail(''); setDialog(null); } });
             }}
           >

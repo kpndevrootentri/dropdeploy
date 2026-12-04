@@ -4,6 +4,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { toast } from 'sonner';
 import { CreateProjectForm } from '@/components/features/create-project-form';
+import { NETWORK_ERROR } from '@/lib/utils';
 
 const mockPush = jest.fn();
 jest.mock('next/navigation', () => ({
@@ -102,7 +103,7 @@ it('still opens the project when the deploy request cannot reach the server', as
 
   await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/projects/p1?tab=deployments'));
   expect(toast.error).toHaveBeenCalledWith('Project created, but the deploy did not start', {
-    description: 'Press Deploy on the project page to try again.',
+    description: NETWORK_ERROR,
   });
 });
 

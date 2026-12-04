@@ -7,7 +7,7 @@ import { CODE_FIELD_PROPS } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { CopyValue } from '@/components/ui/copy-value';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { adminRequest } from '@/components/admin/admin-request';
+import { apiRequest } from '@/lib/api-request';
 import { extractEmails } from '@/lib/utils';
 
 /** The same limit the server enforces. */
@@ -59,7 +59,7 @@ export function AddStudentsDialog({ cohortId, open, onOpenChange, onDone }: AddS
     setError(null);
     setSubmitting(true);
     try {
-      setResult(await adminRequest<AddStudentsResult>(`/api/cohorts/${cohortId}/students`, { method: 'POST', body: { emails } }));
+      setResult(await apiRequest<AddStudentsResult>(`/api/cohorts/${cohortId}/students`, { method: 'POST', body: { emails } }));
       onDone();
     } catch (err) {
       setError((err as Error).message);

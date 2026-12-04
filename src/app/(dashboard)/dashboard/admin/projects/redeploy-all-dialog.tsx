@@ -6,7 +6,7 @@ import { Input, CODE_FIELD_PROPS } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { PROJECT_TYPES } from '@/types/project.types';
-import { NETWORK_ERROR } from '@/lib/utils';
+import { apiRequest, failureMessage } from '@/lib/api-request';
 
 const CONFIRMATION = 'redeploy all';
 const SOURCES = ['GITHUB', 'GITLAB', 'UPLOAD'];
@@ -46,27 +46,22 @@ export function RedeployAllDialog({
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch('/api/admin/projects/redeploy-all', {
+      const data = await apiRequest<Plan>('/api/admin/projects/redeploy-all', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+        fallback: 'Request failed',
+        body: {
           type: type || undefined,
           source: source || undefined,
           dryRun,
           confirm: dryRun ? undefined : confirm,
           // Only what the preview showed; a project that appeared since is left for the next run.
           projectIds: dryRun ? undefined : plan?.eligible.map((p) => p.id),
-        }),
+        },
       });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(body?.error?.message ?? body?.error ?? 'Request failed');
-        return;
-      }
-      setPlan(body.data);
+      setPlan(data);
       if (!dryRun) onDone();
-    } catch {
-      setError(NETWORK_ERROR);
+    } catch (err) {
+      setError(failureMessage(err));
     } finally {
       setBusy(false);
     }

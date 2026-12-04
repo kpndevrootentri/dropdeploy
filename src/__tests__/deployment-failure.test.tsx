@@ -9,7 +9,7 @@ import BatchProjectsPage from '@/app/(dashboard)/dashboard/batches/[cohortId]/pa
 jest.mock('sonner', () => ({ toast: { error: jest.fn() } }));
 jest.mock('@/components/features/add-students-dialog', () => ({ AddStudentsDialog: () => null }));
 const mockRequest = jest.fn();
-jest.mock('@/components/admin/admin-request', () => ({ adminRequest: (url: string) => mockRequest(url) }));
+jest.mock('@/lib/api-request', () => ({ apiRequest: (url: string) => mockRequest(url) }));
 
 describe('DeploymentFailure', () => {
   it('names the step in plain words, then the reason', () => {

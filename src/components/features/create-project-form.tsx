@@ -14,6 +14,7 @@ import { ReconnectButton, RepoPicker } from '@/components/features/repo-picker';
 import { GUIDE_RING } from '@/components/features/first-deploy-guide';
 import { useGitConnect } from '@/hooks/use-git-connect';
 import { GitReconnectRequiredError } from '@/lib/errors';
+import { apiRequest, failureMessage } from '@/lib/api-request';
 import { cn } from '@/lib/utils';
 import { sourceOfRepoUrl, type GitSource } from '@/lib/git-url';
 import { PROJECT_TYPES, type ProjectType as FrameworkType } from '@/types/project.types';
@@ -75,9 +76,7 @@ export function CreateProjectForm({ onSuccess, className, embedded = false, guid
 
   const fetchProviders = useCallback(async (): Promise<void> => {
     try {
-      const res = await fetch('/api/git-providers');
-      const data = await res.json();
-      if (res.ok) setProviders(data.data ?? []);
+      setProviders((await apiRequest<ProviderInfo[] | undefined>('/api/git-providers')) ?? []);
     } catch { /* non-fatal */ }
     finally { setProvidersLoading(false); }
   }, []);
@@ -188,10 +187,9 @@ export function CreateProjectForm({ onSuccess, className, embedded = false, guid
     let projectId: string;
     try {
       const source = sourceOfRepoUrl(repoUrl.trim());
-      const res = await fetch('/api/projects', {
+      const created = await apiRequest<{ id: string }>('/api/projects', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+        body: {
           name: name.trim(),
           description: description.trim() || undefined,
           source,
@@ -199,13 +197,12 @@ export function CreateProjectForm({ onSuccess, className, embedded = false, guid
           githubUrl: repoUrl.trim(),
           branch: branch.trim() || 'main',
           useStaticHosting: (STATIC_CAPABLE_TYPES as readonly string[]).includes(type) ? useStaticHosting : undefined,
-        }),
+        },
+        fallback: 'Failed to create project',
       });
-      const data = await res.json();
-      if (!res.ok) { setError(data?.error?.message ?? 'Failed to create project'); setPending(null); return; }
-      projectId = data.data.id;
-    } catch {
-      setError('Something went wrong');
+      projectId = created.id;
+    } catch (err) {
+      setError(failureMessage(err));
       setPending(null);
       return;
     }
@@ -216,13 +213,9 @@ export function CreateProjectForm({ onSuccess, className, embedded = false, guid
     const retryHint = 'Press Deploy on the project page to try again.';
     let deployError: string | null = null;
     try {
-      const deployRes = await fetch(`/api/projects/${projectId}/deploy`, { method: 'POST' });
-      if (!deployRes.ok) {
-        const deployData = await deployRes.json().catch(() => null);
-        deployError = deployData?.error?.message ?? retryHint;
-      }
-    } catch {
-      deployError = retryHint;
+      await apiRequest(`/api/projects/${projectId}/deploy`, { method: 'POST', fallback: retryHint });
+    } catch (err) {
+      deployError = failureMessage(err);
     }
     if (deployError) toast.error('Project created, but the deploy did not start', { description: deployError });
     // Closed or left mid-request: don't pull the user back to this project.
