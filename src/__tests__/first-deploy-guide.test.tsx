@@ -1,7 +1,7 @@
 /**
  * @jest-environment jsdom
  */
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import DashboardPage from '@/app/(dashboard)/dashboard/page';
 
 jest.mock('next/navigation', () => ({
@@ -117,4 +117,16 @@ it('is gone once the account has a project', async () => {
   render(<DashboardPage />);
   await screen.findByText('app0');
   expect(screen.queryByText('Deploy your first project')).toBeNull();
+});
+
+it('opens the create dialog with its form from the Create project button', async () => {
+  projectCount = 1;
+  render(<DashboardPage />);
+  await screen.findByText('app0');
+  fireEvent.click(screen.getByRole('button', { name: 'Create project' }));
+
+  const dialog = await screen.findByRole('dialog', { name: 'Create project' });
+  // The form arrives after the dialog has focused its Close button, so it must take focus itself.
+  const urlField = await within(dialog).findByPlaceholderText(URL_PLACEHOLDER);
+  await waitFor(() => expect(document.activeElement).toBe(urlField));
 });

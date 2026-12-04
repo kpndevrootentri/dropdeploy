@@ -99,10 +99,11 @@ export function CreateProjectForm({ onSuccess, className, embedded = false, guid
   }, []);
 
   // Once, on opening: re-running when the providers load would pull focus back
-  // from a field the user has moved on to.
+  // from a field the user has moved on to. The dialog's form loads on first use, after
+  // the dialog has already focused its Close button, so it takes focus itself.
   useEffect(() => {
-    if (guide === 'url') urlInputRef.current?.focus();
-  }, [guide]);
+    if (guide === 'url' || (embedded && !guide)) urlInputRef.current?.focus();
+  }, [guide, embedded]);
 
   useEffect(() => {
     // The GitHub button only exists once the providers have loaded.
