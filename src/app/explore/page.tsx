@@ -31,8 +31,6 @@ function exploreHref(params: Record<string, string | undefined>): string {
   return query ? `/explore?${query}` : '/explore';
 }
 
-export const revalidate = 60;
-
 export const metadata: Metadata = {
   title: 'Explore projects built on Entrify',
   description:

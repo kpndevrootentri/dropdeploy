@@ -2,16 +2,13 @@ import Link from 'next/link';
 import type { Metadata } from 'next';
 import { Button } from '@/components/ui/button';
 import { DocsMobileNav, DocsSidebar } from '@/components/docs/docs-sidebar';
-import { getSessionFromCookies } from '@/lib/get-session';
 
 export const metadata: Metadata = {
   title: 'Docs',
   description: 'Learn how to create, configure, and deploy projects on Entrify.',
 };
 
-export default async function DocsLayout({ children }: { children: React.ReactNode }): Promise<React.ReactElement> {
-  const session = await getSessionFromCookies();
-
+export default function DocsLayout({ children }: { children: React.ReactNode }): React.ReactElement {
   return (
     <div className="min-h-screen bg-background text-foreground">
       <header className="border-b bg-background/80 backdrop-blur-xs sticky top-0 z-10">
@@ -22,15 +19,10 @@ export default async function DocsLayout({ children }: { children: React.ReactNo
             </Link>
             <span className="text-sm text-muted-foreground hidden sm:block">Documentation</span>
           </div>
-          {session ? (
-            <Link href="/dashboard">
-              <Button size="sm" variant="outline">Dashboard</Button>
-            </Link>
-          ) : (
-            <Link href="/login">
-              <Button size="sm">Get Started</Button>
-            </Link>
-          )}
+          {/* One link for everyone keeps /docs static: signed-out visitors are sent to /login and back. */}
+          <Button asChild size="sm">
+            <Link href="/dashboard">Open dashboard</Link>
+          </Button>
         </div>
       </header>
 
