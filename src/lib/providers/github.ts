@@ -2,6 +2,8 @@
  * GitHub API client — all GitHub-specific URLs, types, and fetch logic live here.
  */
 
+import { GitReconnectRequiredError } from '@/lib/errors';
+
 export const GITHUB_OAUTH_BASE_URL   = 'https://github.com/login/oauth';
 export const GITHUB_API_BASE_URL     = 'https://api.github.com';
 export const GITHUB_AUTHORIZE_URL    = `${GITHUB_OAUTH_BASE_URL}/authorize`;
@@ -86,14 +88,19 @@ export async function fetchGitHubUser(accessToken: string): Promise<{ ok: boolea
 }
 
 /** List repos for the authenticated user, with optional keyword search. */
-export async function fetchGitHubRepos(accessToken: string, query: string, page: number): Promise<RepoItem[]> {
+export async function fetchGitHubRepos(
+  accessToken: string,
+  { query, page, perPage }: { query: string; page: number; perPage: number },
+): Promise<RepoItem[]> {
   const headers = { ...GITHUB_API_HEADERS, Authorization: `Bearer ${accessToken}` };
 
   const url = query
-    ? `${GITHUB_SEARCH_REPOS_URL}?q=${encodeURIComponent(query)}+user:@me&sort=updated&per_page=30&page=${page}`
-    : `${GITHUB_USER_REPOS_URL}?type=all&sort=updated&per_page=50&page=${page}`;
+    ? `${GITHUB_SEARCH_REPOS_URL}?q=${encodeURIComponent(query)}+user:@me&sort=updated&per_page=${perPage}&page=${page}`
+    : `${GITHUB_USER_REPOS_URL}?type=all&sort=updated&per_page=${perPage}&page=${page}`;
 
   const res = await fetch(url, { headers });
+  // Expired or revoked token (GitHub OAuth tokens do not refresh).
+  if (res.status === 401) throw new GitReconnectRequiredError('GITHUB');
   if (!res.ok) {
     const text = await res.text();
     throw new Error(`GitHub API error ${res.status}: ${text}`);

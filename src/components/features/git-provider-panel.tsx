@@ -1,14 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Image from 'next/image';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Loader2, Link2, Link2Off, Github, AlertCircle } from 'lucide-react';
-
-const POPUP_WIDTH = 600;
-const POPUP_HEIGHT = 700;
+import { useGitConnect } from '@/hooks/use-git-connect';
 
 interface ProviderInfo {
   id: string;
@@ -26,19 +24,10 @@ function GitLabIcon({ size = 16 }: { size?: number }): React.ReactElement {
   );
 }
 
-const PROVIDER_LABELS: Record<string, string> = {
-  GITHUB: 'GitHub',
-  GITLAB: 'GitLab',
-};
-
 export function GitProviderPanel(): React.ReactElement {
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [loading, setLoading] = useState(true);
   const [disconnecting, setDisconnecting] = useState<string | null>(null);
-  const [connecting, setConnecting] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const popupRef = useRef<Window | null>(null);
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const fetchProviders = useCallback(async (): Promise<void> => {
     try {
@@ -51,6 +40,7 @@ export function GitProviderPanel(): React.ReactElement {
       setLoading(false);
     }
   }, []);
+  const { connecting, error, setError, connect } = useGitConnect(fetchProviders, fetchProviders);
 
   useEffect(() => {
     void fetchProviders();
@@ -62,52 +52,7 @@ export function GitProviderPanel(): React.ReactElement {
       window.history.replaceState({}, '', window.location.pathname);
     }
     if (oauthError) setError(decodeURIComponent(oauthError));
-  }, [fetchProviders]);
-
-  // Listen for postMessage from OAuth popup
-  useEffect(() => {
-    const handler = (event: MessageEvent): void => {
-      const msg = event.data as { type?: string; provider?: string; error?: string };
-      if (msg.type === 'oauth_success') {
-        setConnecting(null);
-        setError(null);
-        if (pollRef.current) clearInterval(pollRef.current);
-        void fetchProviders();
-      } else if (msg.type === 'oauth_error') {
-        setConnecting(null);
-        setError(msg.error ?? 'Failed to connect account');
-        if (pollRef.current) clearInterval(pollRef.current);
-      }
-    };
-    window.addEventListener('message', handler);
-    return () => window.removeEventListener('message', handler);
-  }, [fetchProviders]);
-
-  const openConnectPopup = (provider: string): void => {
-    setError(null);
-    setConnecting(provider);
-    const left = window.screenX + (window.outerWidth - POPUP_WIDTH) / 2;
-    const top = window.screenY + (window.outerHeight - POPUP_HEIGHT) / 2;
-    const popup = window.open(
-      `/api/auth/${provider.toLowerCase()}/connect?popup=1`,
-      `connect_${provider}`,
-      `width=${POPUP_WIDTH},height=${POPUP_HEIGHT},left=${left},top=${top}`,
-    );
-    if (!popup) {
-      setConnecting(null);
-      setError('Your browser blocked the sign-in window. Allow pop-ups for this site and try again.');
-      return;
-    }
-    popupRef.current = popup;
-    if (pollRef.current) clearInterval(pollRef.current);
-    pollRef.current = setInterval(() => {
-      if (popup?.closed) {
-        clearInterval(pollRef.current!);
-        setConnecting(null);
-        void fetchProviders();
-      }
-    }, 500);
-  };
+  }, [fetchProviders, setError]);
 
   const handleDisconnect = async (provider: string): Promise<void> => {
     setDisconnecting(provider);
@@ -160,7 +105,7 @@ export function GitProviderPanel(): React.ReactElement {
               connected={providers.find((p) => p.provider === 'GITHUB') ?? null}
               disconnecting={disconnecting === 'GITHUB'}
               connecting={connecting === 'GITHUB'}
-              onConnect={() => openConnectPopup('GITHUB')}
+              onConnect={() => connect('GITHUB')}
               onDisconnect={() => handleDisconnect('GITHUB')}
             />
 
@@ -172,7 +117,7 @@ export function GitProviderPanel(): React.ReactElement {
               connected={providers.find((p) => p.provider === 'GITLAB') ?? null}
               disconnecting={disconnecting === 'GITLAB'}
               connecting={connecting === 'GITLAB'}
-              onConnect={() => openConnectPopup('GITLAB')}
+              onConnect={() => connect('GITLAB')}
               onDisconnect={() => handleDisconnect('GITLAB')}
             />
 

@@ -12,22 +12,22 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { FRAMEWORK_CONFIG } from '@/components/ui/framework-logo';
 import { RepoPicker } from '@/components/features/repo-picker';
 import { GUIDE_RING } from '@/components/features/first-deploy-guide';
+import { useGitConnect } from '@/hooks/use-git-connect';
 import { cn } from '@/lib/utils';
+import type { GitSource } from '@/lib/git-url';
 import { PROJECT_TYPES, type ProjectType as FrameworkType } from '@/types/project.types';
 import { Github, Loader2, CheckCircle2, ChevronDown, AlertCircle, Plus, Wand2 } from 'lucide-react';
-
-type SourceType = 'GITHUB' | 'GITLAB';
 
 const LOCKED_STATIC_TYPES = ['STATIC', 'REACT', 'VUE', 'SVELTE'] as const;
 const STATIC_CAPABLE_TYPES = [...LOCKED_STATIC_TYPES, 'NEXTJS'] as const;
 
 interface ProviderInfo {
-  provider: SourceType;
+  provider: GitSource;
   username: string;
   avatarUrl: string | null;
 }
 
-function detectSource(url: string): SourceType {
+function detectSource(url: string): GitSource {
   if (url.includes('gitlab.com')) return 'GITLAB';
   return 'GITHUB';
 }
@@ -40,9 +40,6 @@ function GitLabIcon({ size = 16 }: { size?: number }): React.ReactElement {
   );
 }
 
-const POPUP_WIDTH = 600;
-const POPUP_HEIGHT = 700;
-
 export interface CreateProjectFormProps {
   onSuccess?: () => void;
   className?: string;
@@ -53,7 +50,7 @@ export interface CreateProjectFormProps {
 
 export function CreateProjectForm({ onSuccess, className, embedded = false, guide }: CreateProjectFormProps): React.ReactElement {
   const [view, setView] = useState<'form' | 'picker'>('form');
-  const [pickerProvider, setPickerProvider] = useState<SourceType | null>(null);
+  const [pickerProvider, setPickerProvider] = useState<GitSource | null>(null);
 
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -72,11 +69,7 @@ export function CreateProjectForm({ onSuccess, className, embedded = false, guid
 
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [providersLoading, setProvidersLoading] = useState(true);
-  const [connectingProvider, setConnectingProvider] = useState<SourceType | null>(null);
-  const [connectError, setConnectError] = useState<string | null>(null);
 
-  const popupRef = useRef<Window | null>(null);
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const githubRef = useRef<HTMLDivElement>(null);
   const urlInputRef = useRef<HTMLInputElement>(null);
   const mountedRef = useRef(true);
@@ -90,6 +83,14 @@ export function CreateProjectForm({ onSuccess, className, embedded = false, guid
     } catch { /* non-fatal */ }
     finally { setProvidersLoading(false); }
   }, []);
+
+  const pickAfterConnect = useCallback((provider: GitSource): void => {
+    void fetchProviders().then(() => {
+      setPickerProvider(provider);
+      setView('picker');
+    });
+  }, [fetchProviders]);
+  const { connecting: connectingProvider, error: connectError, connect: openConnectPopup } = useGitConnect(pickAfterConnect, fetchProviders);
 
   useEffect(() => {
     void fetchProviders();
@@ -111,52 +112,7 @@ export function CreateProjectForm({ onSuccess, className, embedded = false, guid
     if (guide === 'github' && !providersLoading) githubRef.current?.querySelector('button')?.focus();
   }, [guide, providersLoading]);
 
-  useEffect(() => {
-    const handler = (event: MessageEvent): void => {
-      const msg = event.data as { type?: string; provider?: string; error?: string };
-      if (msg.type !== 'oauth_success' && msg.type !== 'oauth_error') return;
-      if (msg.type === 'oauth_success' && msg.provider) {
-        setConnectingProvider(null);
-        setConnectError(null);
-        if (pollRef.current) clearInterval(pollRef.current);
-        void fetchProviders().then(() => {
-          setPickerProvider(msg.provider as SourceType);
-          setView('picker');
-        });
-      } else if (msg.type === 'oauth_error') {
-        setConnectingProvider(null);
-        setConnectError(msg.error ?? 'Failed to connect account');
-        if (pollRef.current) clearInterval(pollRef.current);
-      }
-    };
-    window.addEventListener('message', handler);
-    return () => window.removeEventListener('message', handler);
-  }, [fetchProviders]);
-
-  const openConnectPopup = (provider: SourceType): void => {
-    setConnectError(null);
-    setConnectingProvider(provider);
-    const left = window.screenX + (window.outerWidth - POPUP_WIDTH) / 2;
-    const top = window.screenY + (window.outerHeight - POPUP_HEIGHT) / 2;
-    const url = `/api/auth/${provider.toLowerCase()}/connect?popup=1`;
-    const popup = window.open(url, `connect_${provider}`, `width=${POPUP_WIDTH},height=${POPUP_HEIGHT},left=${left},top=${top}`);
-    if (!popup) {
-      setConnectingProvider(null);
-      setConnectError('Your browser blocked the sign-in window. Allow pop-ups for this site and try again.');
-      return;
-    }
-    popupRef.current = popup;
-    if (pollRef.current) clearInterval(pollRef.current);
-    pollRef.current = setInterval(() => {
-      if (popup?.closed) {
-        clearInterval(pollRef.current!);
-        setConnectingProvider(null);
-        void fetchProviders();
-      }
-    }, 500);
-  };
-
-  const openPicker = (provider: SourceType): void => {
+  const openPicker = (provider: GitSource): void => {
     setPickerProvider(provider);
     setView('picker');
   };
@@ -259,7 +215,7 @@ export function CreateProjectForm({ onSuccess, className, embedded = false, guid
     onSuccess?.();
   };
 
-  const connectedMap = Object.fromEntries(providers.map((p) => [p.provider, p])) as Record<SourceType, ProviderInfo | undefined>;
+  const connectedMap = Object.fromEntries(providers.map((p) => [p.provider, p])) as Record<GitSource, ProviderInfo | undefined>;
 
   // ── Picker view — renders inline inside the same dialog, no nested modal ──
   if (view === 'picker' && pickerProvider) {

@@ -161,6 +161,77 @@ describe('refreshGitLabToken', () => {
   });
 });
 
-it('listRepos throws NotFoundError without a connection', async () => {
-  await expect(setup().service.listRepos('u1', 'GITHUB', '', 1)).rejects.toMatchObject({ code: 'NOT_FOUND', statusCode: 404 });
+it('listRepos asks to reconnect when the connection is gone (removed by an earlier rejected refresh)', async () => {
+  await expect(setup().service.listRepos('u1', 'GITHUB', '', 1)).rejects.toMatchObject({
+    code: 'GIT_RECONNECT_REQUIRED', statusCode: 409, message: expect.stringContaining('Reconnect GitHub'),
+  });
+});
+
+describe('listRepos', () => {
+  const { REPO_PAGE_SIZE } = jest.requireActual('@/services/git-provider/git-provider.service') as typeof import('@/services/git-provider/git-provider.service');
+  const realFetch = global.fetch;
+  afterEach(() => { global.fetch = realFetch; });
+  const ghRepo = { id: 1, name: 'r', full_name: 'me/r', clone_url: 'https://github.com/me/r.git', private: false, default_branch: 'main', description: null, updated_at: '2026-01-01T00:00:00Z' };
+  const glRepo = { id: 2, name: 'p', path_with_namespace: 'me/p', http_url_to_repo: 'https://gitlab.com/me/p.git', visibility: 'private', default_branch: 'main', description: null, last_activity_at: '2026-01-01T00:00:00Z' };
+  /** The provider API: `body` for the `accepted` token, 401 invalid_token for any other. */
+  const api = (accepted: string, body: unknown) => {
+    global.fetch = jest.fn(async (_url: string, init?: RequestInit) => {
+      const auth = (init?.headers as Record<string, string>).Authorization;
+      return auth === `Bearer ${accepted}`
+        ? new Response(JSON.stringify(body), { status: 200 })
+        : new Response('{"error":"invalid_token"}', { status: 401 });
+    }) as unknown as typeof fetch;
+  };
+
+  it('asks GitHub for the requested page of REPO_PAGE_SIZE repos', async () => {
+    const { service } = setup();
+    await service.connect('u1', github);
+    api('gho_fake_access', [ghRepo]);
+    await expect(service.listRepos('u1', 'GITHUB', '', 2)).resolves.toEqual([expect.objectContaining({ id: '1', fullName: 'me/r' })]);
+    expect((global.fetch as jest.Mock).mock.calls[0][0]).toContain(`per_page=${REPO_PAGE_SIZE}&page=2`);
+  });
+
+  it('turns a GitHub 401 into GIT_RECONNECT_REQUIRED', async () => {
+    const { service } = setup();
+    await service.connect('u1', github);
+    api('another-token', []);
+    await expect(service.listRepos('u1', 'GITHUB', '', 1)).rejects.toMatchObject({
+      code: 'GIT_RECONNECT_REQUIRED', statusCode: 409, message: expect.stringContaining('Reconnect GitHub'),
+    });
+  });
+
+  it('refreshes a GitLab token refused before its expiry and retries with the new one', async () => {
+    const { service } = setup();
+    await service.connect('u1', gitlab(3600));
+    refreshGitLabToken.mockResolvedValue({ access_token: 'glpat-fake-new', refresh_token: 'glrt-fake-new', expires_in: 7200 });
+    api('glpat-fake-new', [glRepo]);
+    await expect(service.listRepos('u1', 'GITLAB', '', 1)).resolves.toEqual([expect.objectContaining({ id: '2', fullName: 'me/p' })]);
+    expect(refreshGitLabToken).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['refused and the refresh is rejected', gitlab(3600)],
+    ['near expiry and the refresh is rejected', gitlab(60)],
+  ])('asks to reconnect GitLab when its token is %s', async (_name, dto) => {
+    const { service } = setup();
+    await service.connect('u1', dto);
+    refreshGitLabToken.mockResolvedValue({});
+    api('none-accepted', []);
+    await expect(service.listRepos('u1', 'GITLAB', '', 1)).rejects.toMatchObject({
+      code: 'GIT_RECONNECT_REQUIRED', statusCode: 409, message: expect.stringContaining('Reconnect GitLab'),
+    });
+    expect(refreshGitLabToken).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['refused', gitlab(3600)],
+    ['near expiry', gitlab(60)],
+  ])('keeps GitLab connected and does not ask to reconnect when a refresh of a %s token cannot reach GitLab', async (_name, dto) => {
+    const { repo, service } = setup();
+    await service.connect('u1', dto);
+    refreshGitLabToken.mockRejectedValue(new Error('GitLab token refresh failed with status 503'));
+    api('none-accepted', []);
+    await expect(service.listRepos('u1', 'GITLAB', '', 1)).rejects.toMatchObject({ code: 'GIT_PROVIDER_UNAVAILABLE', statusCode: 502 });
+    expect(repo.rows.has('GITLAB')).toBe(true);
+  });
 });

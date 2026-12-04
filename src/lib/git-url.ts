@@ -13,6 +13,8 @@ export const ALLOWED_GIT_HOSTS = new Set([
 
 export type GitSource = 'GITHUB' | 'GITLAB';
 
+export const GIT_SOURCE_LABELS: Record<GitSource, string> = { GITHUB: 'GitHub', GITLAB: 'GitLab' };
+
 export interface ParsedRepoUrl {
   /** The parsed (validated) URL. Safe to mutate and stringify for cloning. */
   url: URL;
