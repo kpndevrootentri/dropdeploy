@@ -1,0 +1,64 @@
+export interface Deployment {
+  id: string;
+  status: string;
+  subdomain: string | null;
+  containerPort: number | null;
+  buildStep: string | null;
+  failureReason: string | null;
+  commitHash: string | null;
+  startedAt: string | null;
+  completedAt: string | null;
+  createdAt: string;
+  /** Set while the deployment's image is kept, i.e. it can be rolled back to. */
+  imageTag: string | null;
+  rollbackOfId: string | null;
+}
+
+export interface ProjectDetail {
+  id: string;
+  name: string;
+  /** The batch the project is in, if any. */
+  cohortId: string | null;
+  slug: string;
+  description: string | null;
+  source: string;
+  type: string;
+  githubUrl: string | null;
+  branch: string;
+  isPrivate: boolean;
+  useStaticHosting: boolean;
+  autoDeploy: boolean;
+  stoppedAt?: string | null;
+  /** Set by the health sweep while the live container is not answering. */
+  unhealthySince?: string | null;
+  healthReason?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  deployments: Deployment[];
+  /** The deployment the site serves, which may be older than `deployments`; null when none does. */
+  liveDeployment: Deployment | null;
+  /** Commit of the newest successful deployment older than `deployments`. */
+  previousDeployedCommit?: string | null;
+}
+
+export type { ProjectType as FrameworkType } from '@/types/project.types';
+export type Tab = 'overview' | 'deployments' | 'analytics' | 'env' | 'domains' | 'settings' | 'advanced' | 'publish';
+
+export interface TrafficData {
+  totalHits: number;
+  hitsThisWeek: number;
+  hitsByDay: { date: string; count: number }[];
+  deviceBreakdown: { mobile: number; desktop: number; bot: number; unknown: number };
+  retentionDays: number;
+}
+
+export interface AnalyticsData {
+  totalDeployments: number;
+  deploysThisWeek: number;
+  successRate: number | null;
+  avgBuildMs: number | null;
+  liveSinceMs: number | null;
+  deploysByDay: { date: string; total: number; succeeded: number; failed: number }[];
+  recentBuildTimes: { createdAt: string; durationMs: number; status: string }[];
+  traffic: TrafficData | null;
+}
