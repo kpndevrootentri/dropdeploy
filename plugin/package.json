@@ -1,6 +1,6 @@
 {
   "name": "entrify-deploy",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "description": "Deploy websites, apps and HTML pages to Entrify from the terminal, Claude Code or Claude Desktop",
   "keywords": [
     "deploy",

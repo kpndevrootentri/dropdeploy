@@ -153,7 +153,7 @@ test('mcp server answers requests, deploys HTML, reports errors as tool results,
   const expired = await call(14, {}, 'list_my_sites');
   tokenExpired = false;
   assert.equal(expired.isError, true);
-  assert.match(expired.content[0].text, /AUTH_EXPIRED.*\/settings#api-tokens.*Entrify extension in Claude Desktop \(Settings > Extensions, or Settings > Desktop app > Manage next to Extensions\)/);
+  assert.match(expired.content[0].text, /AUTH_EXPIRED.*\/settings#api-tokens.*in Claude Desktop, paste it into the Entrify extension.*in Claude Code, run claude mcp remove entrify/);
 
   const unsafe = await call(6, { name: 'Unsafe', html: '<p>x</p>', files: { '../x': 'y' } });
   assert.equal(unsafe.isError, true);
@@ -175,12 +175,18 @@ test('mcp server answers requests, deploys HTML, reports errors as tool results,
   assert.deepEqual(parsed.map((m) => m.id).sort(), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, null].sort());
 });
 
-test('without a token, the tools say how to add one in Claude Desktop', { timeout: 30_000 }, async () => {
+test('without a token, the tools say how to add one in each MCP client', { timeout: 30_000 }, async () => {
   const { child, lines, call } = startMcp(undefined);
   for (const [id, name] of [[1, 'list_my_sites'], [2, 'deploy_to_entrify']] as const) {
     const out = await call(id, { name: 'My Page', html: '<p>x</p>' }, name);
     assert.equal(out.isError, true);
-    assert.match(out.content[0].text, /^Entrify needs an API token\. Create one at http:\/\/127\.0\.0\.1:\d+\/settings#api-tokens, then paste it into the Entrify extension in Claude Desktop \(Settings > Extensions, or Settings > Desktop app > Manage next to Extensions\)\. In a terminal, run entrify auth login instead\.$/);
+    assert.equal(
+      out.content[0].text,
+      `Entrify needs an API token. Create one at ${baseUrl}/settings#api-tokens, then: ` +
+        'in Claude Desktop, paste it into the Entrify extension (Settings > Extensions, or Settings > Desktop app > Manage next to Extensions); ' +
+        'in Claude Code, run claude mcp remove entrify, then claude mcp add entrify -e ENTRIFY_TOKEN=<token> -- npx -y entrify-deploy mcp; ' +
+        `in another MCP client, set ENTRIFY_TOKEN in the server's env (${baseUrl}/docs/mcp). In a terminal, run entrify auth login instead.`,
+    );
   }
   child.stdin.end();
   await once(child, 'exit');

@@ -770,7 +770,7 @@ ${c.bold('COMMANDS')}
     ${c.dim('--to <deployment-id>')}        A specific earlier deployment
   ${c.cyan('cancel')}                       Cancel the deployment that is queued or building
   ${c.cyan('projects')}                     List all your projects and their status
-  ${c.cyan('mcp')}                          Run an MCP server so Claude Desktop can publish HTML pages
+  ${c.cyan('mcp')}                          Run an MCP server so Claude and other MCP clients can publish HTML pages
 
   ${c.cyan('auth login')}                   Log in to Entrify  ${c.dim('(default: entrify.site)')}
     ${c.dim('--api-url <url>')}             Override the default URL (e.g. for local dev)

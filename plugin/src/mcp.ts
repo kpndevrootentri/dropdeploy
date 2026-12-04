@@ -54,8 +54,12 @@ const LIST_TOOL = {
 
 const failed = (text: string) => ({ isError: true, content: [{ type: 'text', text }] });
 
+// The client can't be told apart from here, so the message covers each one.
 const needsToken = (apiUrl: string) =>
-  `Entrify needs an API token. Create one at ${apiUrl}/settings#api-tokens, then paste it into the Entrify extension in Claude Desktop (Settings > Extensions, or Settings > Desktop app > Manage next to Extensions). ` +
+  `Entrify needs an API token. Create one at ${apiUrl}/settings#api-tokens, then: ` +
+  'in Claude Desktop, paste it into the Entrify extension (Settings > Extensions, or Settings > Desktop app > Manage next to Extensions); ' +
+  'in Claude Code, run claude mcp remove entrify, then claude mcp add entrify -e ENTRIFY_TOKEN=<token> -- npx -y entrify-deploy mcp; ' +
+  `in another MCP client, set ENTRIFY_TOKEN in the server's env (${apiUrl}/docs/mcp). ` +
   `In a terminal, run ${cliName()} auth login instead.`;
 
 /** The CLI's messages name its flags; these name the tool's arguments instead. Undefined keeps the CLI message. */

@@ -209,7 +209,7 @@ Cancel the deployment that is queued or building.
 ---
 
 ### `entrify mcp`
-Run the MCP server (tools `deploy_to_entrify` and `list_my_sites`) over stdio. Claude Desktop's Entrify extension starts it; see [Use it from Claude Desktop](#use-it-from-claude-desktop).
+Run the MCP server (tools `deploy_to_entrify` and `list_my_sites`) over stdio. Claude Desktop's Entrify extension starts it; see [Use it from Claude Desktop](#use-it-from-claude-desktop). For Claude Code and other MCP clients, see https://entrify.site/docs/mcp.
 
 ### `entrify help`
 Print the full command reference.
