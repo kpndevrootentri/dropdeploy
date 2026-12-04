@@ -420,12 +420,20 @@ export function EnvVarsPanel({
   projectId,
   onRedeploy,
   isUpload = false,
+  latestDeploymentId,
+  latestDeploymentStatus,
+  active = true,
 }: {
   projectId: string;
   /** Starts a redeploy; omitted where this page cannot start one, leaving only the hint. */
   onRedeploy?: () => void;
   /** Upload deploys only serve the files, so saving says that instead of asking for a redeploy. */
   isUpload?: boolean;
+  /** The newest deployment, whatever its status; a build queued after a save applies it. */
+  latestDeploymentId?: string;
+  latestDeploymentStatus?: string;
+  /** False while kept mounted but hidden; the list reloads each time it is shown. */
+  active?: boolean;
 }): React.ReactElement {
   const [envVars, setEnvVars] = useState<EnvVar[]>([]);
   const [loading, setLoading] = useState(true);
@@ -433,6 +441,13 @@ export function EnvVarsPanel({
   const [importing, setImporting] = useState(false);
   // Running containers keep the values they started with, so a change needs a redeploy.
   const [changed, setChanged] = useState(false);
+  // Clears the note once a build is queued after a save: a new one, however it was started (any Redeploy button,
+  // Rollback, CLI), even one that finished between two polls, or the newest FAILED one retried in place.
+  const [seen, setSeen] = useState({ id: latestDeploymentId, status: latestDeploymentStatus });
+  if (latestDeploymentId !== seen.id || latestDeploymentStatus !== seen.status) {
+    if (latestDeploymentId !== seen.id || seen.status === 'FAILED') setChanged(false);
+    setSeen({ id: latestDeploymentId, status: latestDeploymentStatus });
+  }
   // The import preview marks overwrites from this list, so it waits until the list is loaded.
   const listReady = !loading && !error;
 
@@ -451,9 +466,10 @@ export function EnvVarsPanel({
       .finally(() => setLoading(false));
   }, [projectId]);
 
+  // Also on each return to the hidden panel: the CLI or another tab may have changed the list.
   useEffect(() => {
-    fetchEnvVars();
-  }, [fetchEnvVars]);
+    if (active) fetchEnvVars();
+  }, [active, fetchEnvVars]);
 
   const handleChanged = useCallback(() => {
     setChanged(true);

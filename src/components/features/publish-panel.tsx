@@ -51,11 +51,19 @@ export function PublishPanel({
 }: PublishPanelProps): React.ReactElement {
   const [showcase, setShowcase] = useState<ProjectShowcase | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   const [shortDescription, setShortDescription] = useState('');
   const [tags, setTags] = useState<string[]>([]);
-  const [liveUrl, setLiveUrl] = useState('');
-  const [repoUrl, setRepoUrl] = useState('');
+  // Starts at the default, so the sync below also covers a deploy landing while the form loads.
+  const [liveUrl, setLiveUrl] = useState(defaultLiveUrl);
+  // A first deploy landing later moves the Live URL along, unless the user has typed their own.
+  const [seenLiveDefault, setSeenLiveDefault] = useState(defaultLiveUrl);
+  if (defaultLiveUrl !== seenLiveDefault) {
+    setSeenLiveDefault(defaultLiveUrl);
+    if (liveUrl === seenLiveDefault) setLiveUrl(defaultLiveUrl);
+  }
+  const [repoUrl, setRepoUrl] = useState(defaultRepoUrl);
   const [contactUrl, setContactUrl] = useState('');
   const [isPublished, setIsPublished] = useState(false);
 
@@ -75,21 +83,17 @@ export function PublishPanel({
           setShowcase(s);
           setShortDescription(s.shortDescription);
           setTags(s.tags);
-          setLiveUrl(s.liveUrl ?? defaultLiveUrl);
-          setRepoUrl(s.repoUrl ?? defaultRepoUrl);
+          setLiveUrl((cur) => s.liveUrl ?? cur);
+          setRepoUrl((cur) => s.repoUrl ?? cur);
           setContactUrl(s.contactUrl ?? '');
           setIsPublished(s.isPublished);
-        } else {
-          setLiveUrl(defaultLiveUrl);
-          setRepoUrl(defaultRepoUrl);
+        } else if (!res.success) {
+          setLoadFailed(true);
         }
       })
-      .catch(() => {
-        setLiveUrl(defaultLiveUrl);
-        setRepoUrl(defaultRepoUrl);
-      })
+      .catch(() => setLoadFailed(true))
       .finally(() => setLoading(false));
-  }, [projectId, defaultLiveUrl, defaultRepoUrl]);
+  }, [projectId]);
 
   const toggleTag = (tag: string): void => {
     setTags((prev) =>
@@ -144,6 +148,15 @@ export function PublishPanel({
       <div className="flex items-center justify-center py-20">
         <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
       </div>
+    );
+  }
+
+  // An empty form here would read as no listing yet, and saving it would replace the real one.
+  if (loadFailed) {
+    return (
+      <p className="py-20 text-center text-sm text-destructive" role="alert">
+        Could not load the listing. Reload the page to try again.
+      </p>
     );
   }
 
