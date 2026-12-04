@@ -167,6 +167,22 @@ describe('project page tabs', () => {
     expect(screen.queryByText('No deployments yet')).toBeNull();
   });
 
+  // These tabs load on first open, so their content arrives a tick after the click.
+  it.each([
+    ['Analytics', 'Failed to load analytics'],
+    ['Environment', 'Environment Variables'],
+    ['Domains', 'No custom domain yet'],
+    ['Publish', 'Showcase Details'],
+    ['Settings', 'General'],
+    ['Advanced', 'No Deployment'],
+  ])('opens the %s tab from Overview', async (tab, text) => {
+    await open('/projects/p1');
+    fireEvent.click(tabButton(tab));
+    expect(await screen.findByText(text)).toBeTruthy();
+    expect(screen.getByText('Project Details').closest('[hidden]')).not.toBeNull();
+    await settle();
+  });
+
   it('reloads Analytics on every visit', async () => {
     await open('/projects/p1?tab=analytics');
     fireEvent.click(tabButton('Overview'));

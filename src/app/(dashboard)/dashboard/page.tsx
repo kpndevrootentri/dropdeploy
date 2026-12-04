@@ -1,6 +1,7 @@
 'use client';
 
 import { Suspense, useEffect, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -9,13 +10,25 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { CreateProjectForm } from '@/components/features/create-project-form';
 import { DragDropZone } from '@/components/features/drag-drop-zone';
 import { ProjectList, type ProjectItem, type ProjectQuota } from '@/components/features/project-list';
 import { ProductTour } from '@/components/features/product-tour';
 import { FirstDeployGuide, type FirstDeployChoice } from '@/components/features/first-deploy-guide';
 import { WelcomeModal } from '@/components/features/welcome-modal';
-import { Plus } from 'lucide-react';
+import { chunkErrorFallback } from '@/lib/chunk-error';
+import { Loader2, Plus } from 'lucide-react';
+
+// Opened on demand, so its code loads with the dialog instead of with the page.
+const CreateProjectForm = dynamic(
+  () => import('@/components/features/create-project-form').then((m) => m.CreateProjectForm).catch(chunkErrorFallback),
+  {
+    loading: () => (
+      <div className="flex justify-center py-8">
+        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+      </div>
+    ),
+  },
+);
 
 function QuotaBar({ quota }: { quota: ProjectQuota }): React.ReactElement {
   const { used, limit, available } = quota;

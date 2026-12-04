@@ -10,6 +10,7 @@ import { Badge } from '@/components/ui/badge';
 import { InlineConfirm } from '@/components/ui/inline-confirm';
 import { apiRequest, failureMessage } from '@/lib/api-request';
 import { cn, formatStatus } from '@/lib/utils';
+import { chunkErrorFallback } from '@/lib/chunk-error';
 import {
   Plus,
   Trash2,
@@ -23,7 +24,11 @@ import {
 } from 'lucide-react';
 
 // Loaded on first open: its .env check runs the server's zod schemas, which most visits never need.
-const ImportEnvFileForm = dynamic(() => import('./import-env-file-form').then((m) => m.ImportEnvFileForm));
+// Its own (empty) boundary keeps the rest of the panel on screen while it loads.
+const ImportEnvFileForm = dynamic(
+  () => import('./import-env-file-form').then((m) => m.ImportEnvFileForm).catch(chunkErrorFallback),
+  { loading: () => null },
+);
 
 // ---------------------------------------------------------------------------
 // Types

@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { useParams, useSearchParams } from 'next/navigation';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { Card, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -10,15 +11,10 @@ import { useFetchMutation } from '@/hooks/use-fetch-mutation';
 import { fetchOrLogin } from '@/lib/fetch-or-login';
 import { toast } from 'sonner';
 import { cn, formatDate } from '@/lib/utils';
+import { chunkErrorFallback } from '@/lib/chunk-error';
 import { TITLE_SUFFIX } from '@/lib/json-ld';
-import { EnvVarsPanel } from '@/components/features/env-vars-panel';
-import { DomainsPanel } from '@/components/features/domains-panel';
-import { PublishPanel } from '@/components/features/publish-panel';
 import { OverviewPanel } from '@/components/features/project/overview-panel';
 import { DeploymentsPanel } from '@/components/features/project/deployments-panel';
-import { AnalyticsPanel } from '@/components/features/project/analytics-panel';
-import { SettingsPanel } from '@/components/features/project/settings-panel';
-import { AdvancedPanel } from '@/components/features/project/advanced-panel';
 import type { ProjectDetail, Tab } from '@/components/features/project/types';
 import {
   ArrowLeft,
@@ -34,6 +30,38 @@ import {
 } from 'lucide-react';
 
 const POLL_INTERVAL_MS = 2500;
+
+// The other tabs load on first open; Overview and Deployments, the most used, ship with the page.
+const panelLoading = (): React.ReactElement => (
+  <div className="flex justify-center py-20">
+    <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+  </div>
+);
+const AnalyticsPanel = dynamic(
+  () => import('@/components/features/project/analytics-panel').then((m) => m.AnalyticsPanel).catch(chunkErrorFallback),
+  { loading: panelLoading },
+);
+const EnvVarsPanel = dynamic(
+  () => import('@/components/features/env-vars-panel').then((m) => m.EnvVarsPanel).catch(chunkErrorFallback),
+  { loading: panelLoading },
+);
+const DomainsPanel = dynamic(
+  () => import('@/components/features/domains-panel').then((m) => m.DomainsPanel).catch(chunkErrorFallback),
+  { loading: panelLoading },
+);
+const PublishPanel = dynamic(
+  () => import('@/components/features/publish-panel').then((m) => m.PublishPanel).catch(chunkErrorFallback),
+  { loading: panelLoading },
+);
+const SettingsPanel = dynamic(
+  () => import('@/components/features/project/settings-panel').then((m) => m.SettingsPanel).catch(chunkErrorFallback),
+  { loading: panelLoading },
+);
+// Carries the terminal with it, so the terminal code also loads only when Advanced is opened.
+const AdvancedPanel = dynamic(
+  () => import('@/components/features/project/advanced-panel').then((m) => m.AdvancedPanel).catch(chunkErrorFallback),
+  { loading: panelLoading },
+);
 
 // ---------------------------------------------------------------------------
 // Sidebar
@@ -204,13 +232,7 @@ export default function ProjectDetailPage(): React.ReactElement {
     });
   }, [params.id, executeDeploy, resetDeploy, fetchProject]);
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-20">
-        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-      </div>
-    );
-  }
+  if (loading) return panelLoading();
 
   if (error || !project) {
     return (
