@@ -110,8 +110,39 @@ it('reloads the current page after an action', async () => {
   const row = (await screen.findByText('user-2@entri.me')).closest('tr') as HTMLElement;
 
   fireEvent.click(within(row).getByRole('button', { name: /Delete/ }));
+  fireEvent.change(await screen.findByLabelText('Type user-2@entri.me to confirm'), { target: { value: 'user-2@entri.me' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Delete user' }));
   await waitFor(() => expect(listUrls).toHaveLength(2));
   expect(listUrls[1]).toBe('/api/admin/users?page=2&pageSize=25&q=');
+});
+
+it('deletes a user only after the dialog is confirmed, and keeps the dialog open on a failure', async () => {
+  render(<AdminUsersPage />);
+  const row = (await screen.findByText('user-1@entri.me')).closest('tr') as HTMLElement;
+  const deletes = () => (global.fetch as jest.Mock).mock.calls.filter(([, init]) => init?.method === 'DELETE');
+
+  fireEvent.click(within(row).getByRole('button', { name: /Delete/ }));
+  expect(screen.getByRole('dialog', { name: 'Delete user-1@entri.me?' })).toBeTruthy();
+  // Deleting a user takes all their projects, so the email must be typed first.
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Delete user' }).disabled).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(deletes()).toHaveLength(0);
+  expect(window.confirm).not.toHaveBeenCalled();
+
+  const base = (global.fetch as jest.Mock).getMockImplementation()!;
+  (global.fetch as jest.Mock).mockImplementation((url: string, init?: RequestInit) =>
+    init?.method === 'DELETE'
+      ? Promise.resolve({ ok: false, json: async () => ({ error: { message: 'Cannot delete the last admin' } }) })
+      : base(url, init));
+  fireEvent.click(within(row).getByRole('button', { name: /Delete/ }));
+  fireEvent.change(screen.getByLabelText('Type user-1@entri.me to confirm'), { target: { value: 'user-1@entri.me' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Delete user' }));
+  expect((await screen.findByRole('alert')).textContent).toBe('Cannot delete the last admin');
+  expect(screen.getByRole('dialog')).toBeTruthy();
+  expect(deletes()).toEqual([['/api/admin/users/user-1@entri.me', { method: 'DELETE' }]]);
+  expect(listUrls).toHaveLength(1);
+  expect(toast.error).not.toHaveBeenCalled();
 });
 
 it('reloads in place after a row action, keeping the row spinner until the fresh rows arrive', async () => {

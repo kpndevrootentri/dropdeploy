@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { CopyValue } from '@/components/ui/copy-value';
+import { InlineConfirm } from '@/components/ui/inline-confirm';
 import { Bell, Loader2, Plus, Trash2 } from 'lucide-react';
 import { DEFAULT_NOTIFICATION_EVENTS, type NotificationEvent } from '@/lib/notification-events';
 import { formatDateTime, NETWORK_ERROR } from '@/lib/utils';
@@ -52,7 +53,7 @@ export function NotificationsPanel({ projectId }: { projectId: string }): React.
   const [error, setError] = useState<string | null>(null);
 
   const fetchHooks = useCallback(() => {
-    fetch(`/api/projects/${projectId}/notifications`)
+    return fetch(`/api/projects/${projectId}/notifications`)
       .then(async (res) => {
         if (!res.ok) throw new Error(await errorMessage(res, 'Failed to load notifications'));
         setHooks((await res.json()).data);
@@ -92,7 +93,7 @@ export function NotificationsPanel({ projectId }: { projectId: string }): React.
     setError(null);
     const res = await fetch(`/api/projects/${projectId}/notifications/${hookId}`, { method: 'DELETE' }).catch(() => null);
     if (!res?.ok) setError(res ? await errorMessage(res, 'Failed to remove') : NETWORK_ERROR);
-    fetchHooks();
+    await fetchHooks();
   };
 
   const toggleEvent = (value: string): void =>
@@ -135,16 +136,23 @@ export function NotificationsPanel({ projectId }: { projectId: string }): React.
                     {EVENTS.filter((e) => hook.events.includes(e.value)).map((e) => e.label).join(', ')} · {statusText(hook)}
                   </p>
                 </div>
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  className="shrink-0 text-destructive hover:text-destructive"
-                  onClick={() => { void handleDelete(hook.id); }}
-                  title="Remove notification"
-                  aria-label={`Remove notification to ${hook.host}`}
+                <InlineConfirm
+                  question="Remove it?"
+                  confirmLabel="Yes, remove"
+                  confirmAriaLabel={`Yes, remove notification to ${hook.host}`}
+                  pendingLabel="Removing"
+                  onConfirm={() => handleDelete(hook.id)}
                 >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    className="shrink-0 text-destructive hover:text-destructive"
+                    title="Remove notification"
+                    aria-label={`Remove notification to ${hook.host}`}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </Button>
+                </InlineConfirm>
               </li>
             ))}
           </ul>

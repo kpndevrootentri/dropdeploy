@@ -32,6 +32,15 @@ const rowButton = (name: string): HTMLButtonElement => screen.getAllByRole<HTMLB
 
 const reply = (ok: boolean, body: unknown) => ({ ok, json: async () => body });
 
+/** Clicks a row action and waits for it; Roll back asks first, the others run on the first click. */
+const press = async (name: string): Promise<void> => {
+  if (name === 'Roll back') {
+    fireEvent.click(rowButton(name));
+    name = 'Yes, roll back';
+  }
+  await act(async () => { fireEvent.click(rowButton(name)); });
+};
+
 it.each([
   ['Cancel', deployment('QUEUED'), '/api/projects/p1/deployments/d1/cancel'],
   ['Retry', deployment('FAILED'), '/api/projects/p1/deployments/d1/retry'],
@@ -40,7 +49,7 @@ it.each([
 ])('%s posts to its endpoint and refreshes on success', async (name, dep, path) => {
   global.fetch = jest.fn(async () => reply(true, { success: true })) as unknown as typeof fetch;
   const onRetried = renderRow(dep);
-  await act(async () => { fireEvent.click(rowButton(name)); });
+  await press(name);
   expect(global.fetch).toHaveBeenCalledWith(path, { method: 'POST' });
   expect(onRetried).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole('alert')).toBeNull();
@@ -54,7 +63,7 @@ it.each([
 ])('%s shows its own fallback when the server gives no message', async (name, dep, fallback) => {
   global.fetch = jest.fn(async () => reply(false, {})) as unknown as typeof fetch;
   renderRow(dep);
-  await act(async () => { fireEvent.click(rowButton(name)); });
+  await press(name);
   expect(screen.getByRole('alert').textContent).toBe(fallback);
 });
 
@@ -86,6 +95,7 @@ it('disables the other actions while one runs, and spins only the running one', 
   const onRetried = renderRow(olderDeploy);
 
   fireEvent.click(rowButton('Roll back'));
+  fireEvent.click(rowButton('Yes, roll back'));
   expect(rowButton('Rolling back…').disabled).toBe(true);
   expect(rowButton('Redeploy').disabled).toBe(true);
   expect(screen.queryByRole('button', { name: 'Redeploying…' })).toBeNull();
@@ -95,4 +105,19 @@ it('disables the other actions while one runs, and spins only the running one', 
   expect(rowButton('Redeploy').disabled).toBe(false);
   expect(onRetried).toHaveBeenCalledTimes(1);
   expect(global.fetch).toHaveBeenCalledTimes(1);
+});
+
+it('asks before rolling back: Keep sends nothing, and the button comes back after a rollback', async () => {
+  global.fetch = jest.fn(async () => reply(true, { success: true })) as unknown as typeof fetch;
+  renderRow(olderDeploy);
+
+  fireEvent.click(rowButton('Roll back'));
+  expect(screen.getByText('Roll back to this one?')).toBeTruthy();
+  fireEvent.click(rowButton('Keep'));
+  expect(global.fetch).not.toHaveBeenCalled();
+
+  await press('Roll back');
+  expect(global.fetch).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText('Roll back to this one?')).toBeNull();
+  expect(rowButton('Roll back')).toBeTruthy();
 });

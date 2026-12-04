@@ -2,9 +2,10 @@
 
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { GraduationCap, Loader2 } from 'lucide-react';
+import { GraduationCap } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { apiRequest } from '@/lib/api-request';
 
 interface AddToBatchCardProps {
@@ -24,7 +25,7 @@ interface Membership {
  */
 export function AddToBatchCard({ projectId, cohortId, onAdded }: AddToBatchCardProps): React.ReactElement | null {
   const [batch, setBatch] = useState<{ id: string; name: string } | null>(null);
-  const [adding, setAdding] = useState(false);
+  const [asking, setAsking] = useState(false);
   // Set on success, so a stale poll that still says cohortId: null can't bring the button back.
   const [added, setAdded] = useState(false);
   const inBatch = cohortId !== null || added;
@@ -53,19 +54,12 @@ export function AddToBatchCard({ projectId, cohortId, onAdded }: AddToBatchCardP
   }
   if (!batch) return null;
 
+  // A failure throws, so the dialog stays open and shows it.
   const add = async (): Promise<void> => {
-    if (!confirm(`Current and future mentors of ${batch.name} can open this project's private site and read its build logs, including builds from before today. This stays if you leave the batch. Only an admin can undo it.`)) return;
-    setAdding(true);
-    try {
-      const result = await apiRequest<{ name: string }>(`/api/projects/${projectId}/cohort`, { method: 'POST', body: { cohortId: batch.id } });
-      toast.success(`Added to ${result.name}`);
-      setAdded(true);
-      onAdded();
-    } catch (err) {
-      toast.error((err as Error).message);
-    } finally {
-      setAdding(false);
-    }
+    const result = await apiRequest<{ name: string }>(`/api/projects/${projectId}/cohort`, { method: 'POST', body: { cohortId: batch.id } });
+    toast.success(`Added to ${result.name}`);
+    setAdded(true);
+    onAdded();
   };
 
   return (
@@ -75,10 +69,17 @@ export function AddToBatchCard({ projectId, cohortId, onAdded }: AddToBatchCardP
         <CardDescription>Made this before you joined {batch.name}? Add it so your mentors can see it.</CardDescription>
       </CardHeader>
       <CardContent>
-        <Button variant="outline" disabled={adding} onClick={() => void add()}>
-          {adding ? <><Loader2 className="mr-1 h-4 w-4 animate-spin" aria-hidden />Adding…</> : `Add to ${batch.name}`}
-        </Button>
+        <Button variant="outline" onClick={() => setAsking(true)}>Add to {batch.name}</Button>
       </CardContent>
+      {asking && (
+        <ConfirmDialog
+          title={`Add this project to ${batch.name}?`}
+          description={`Current and future mentors of ${batch.name} can open this project's private site and read its build logs, including builds from before today. This stays if you leave the batch. Only an admin can undo it.`}
+          confirmLabel={`Add to ${batch.name}`}
+          onConfirm={add}
+          onClose={() => setAsking(false)}
+        />
+      )}
     </Card>
   );
 }

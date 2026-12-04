@@ -5,6 +5,7 @@ import Image from 'next/image';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { InlineConfirm } from '@/components/ui/inline-confirm';
 import { Loader2, Link2, Link2Off, Github, AlertCircle } from 'lucide-react';
 import { useGitConnect } from '@/hooks/use-git-connect';
 import { apiRequest, failureMessage } from '@/lib/api-request';
@@ -28,7 +29,6 @@ function GitLabIcon({ size = 16 }: { size?: number }): React.ReactElement {
 export function GitProviderPanel(): React.ReactElement {
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [loading, setLoading] = useState(true);
-  const [disconnecting, setDisconnecting] = useState<string | null>(null);
 
   const fetchProviders = useCallback(async (): Promise<void> => {
     try {
@@ -54,15 +54,12 @@ export function GitProviderPanel(): React.ReactElement {
   }, [fetchProviders, setError]);
 
   const handleDisconnect = async (provider: string): Promise<void> => {
-    setDisconnecting(provider);
     setError(null);
     try {
       await apiRequest(`/api/git-providers/${provider.toLowerCase()}`, { method: 'DELETE', fallback: 'Failed to disconnect' });
       setProviders((prev) => prev.filter((p) => p.provider !== provider));
     } catch (err) {
       setError(failureMessage(err));
-    } finally {
-      setDisconnecting(null);
     }
   };
 
@@ -97,7 +94,6 @@ export function GitProviderPanel(): React.ReactElement {
               label="GitHub"
               Icon={<Github className="h-5 w-5" />}
               connected={providers.find((p) => p.provider === 'GITHUB') ?? null}
-              disconnecting={disconnecting === 'GITHUB'}
               connecting={connecting === 'GITHUB'}
               onConnect={() => connect('GITHUB')}
               onDisconnect={() => handleDisconnect('GITHUB')}
@@ -109,7 +105,6 @@ export function GitProviderPanel(): React.ReactElement {
               label="GitLab"
               Icon={<GitLabIcon size={20} />}
               connected={providers.find((p) => p.provider === 'GITLAB') ?? null}
-              disconnecting={disconnecting === 'GITLAB'}
               connecting={connecting === 'GITLAB'}
               onConnect={() => connect('GITLAB')}
               onDisconnect={() => handleDisconnect('GITLAB')}
@@ -131,7 +126,6 @@ function ProviderRow({
   label,
   Icon,
   connected,
-  disconnecting,
   connecting,
   onConnect,
   onDisconnect,
@@ -140,10 +134,9 @@ function ProviderRow({
   label: string;
   Icon: React.ReactElement;
   connected: ProviderInfo | null;
-  disconnecting: boolean;
   connecting: boolean;
   onConnect: () => void;
-  onDisconnect: () => void;
+  onDisconnect: () => Promise<void>;
 }): React.ReactElement {
   return (
     <div className="flex items-center justify-between rounded-lg border px-4 py-3">
@@ -176,20 +169,13 @@ function ProviderRow({
 
       <div className="flex items-center gap-1">
         {connected && (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={onDisconnect}
-            disabled={disconnecting}
-            className="text-muted-foreground hover:text-destructive"
-          >
-            {disconnecting ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
+          // A disconnected row swaps to Connect, so success needs no reset.
+          <InlineConfirm question={`Disconnect ${label}?`} confirmLabel="Yes, disconnect" pendingLabel="Disconnecting" onConfirm={onDisconnect}>
+            <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-destructive">
               <Link2Off className="h-4 w-4" />
-            )}
-            <span className="ml-1.5">{disconnecting ? 'Disconnecting…' : 'Disconnect'}</span>
-          </Button>
+              <span className="ml-1.5">Disconnect</span>
+            </Button>
+          </InlineConfirm>
         )}
         {/* Reconnect replaces an expired or revoked token in place: the sign-in updates the connection. */}
         <Button

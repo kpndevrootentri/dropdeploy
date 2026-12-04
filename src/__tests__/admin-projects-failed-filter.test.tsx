@@ -55,7 +55,7 @@ beforeEach(() => {
   fetchMock.mockReset();
   // A fake server: it filters and searches, and counts failed projects across the whole platform.
   fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
-    if (url === '/api/admin/projects/bulk/redeploy') {
+    if (url.startsWith('/api/admin/projects/bulk/')) {
       bulkBody = JSON.parse(String(init?.body));
       return { ok: true, json: async () => ({ success: true, data: [{ id: 'p-failed', ok: true }] }) };
     }
@@ -126,6 +126,15 @@ it('clears the ticks when the filter changes, so a bulk action never reaches a r
   await waitFor(() => expect(bulkBody).toEqual({ projectIds: ['p-failed'] }));
 });
 
+it('sends the typed word with a bulk delete, so the server checks it too', async () => {
+  render(<AdminProjectsPage />);
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'Select broken-site' }));
+  fireEvent.click(within(screen.getByText('1 selected').parentElement!).getByRole('button', { name: 'Delete' }));
+  fireEvent.change(screen.getByLabelText('Type DELETE to confirm'), { target: { value: 'DELETE' } });
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete 1' }));
+  await waitFor(() => expect(bulkBody).toEqual({ projectIds: ['p-failed'], confirm: 'DELETE' }));
+});
+
 it('searches and pages on the server, and select-all covers only the page shown', async () => {
   mockQuery = '';
   total = 30;
@@ -193,11 +202,11 @@ it('does not poll at all when nothing on the page is building, even when the tab
 });
 
 it.each([
-  ['Stop', 'POST', '/api/admin/projects/p-live/stop'],
-  ['Restart', 'POST', '/api/admin/projects/p-live/restart'],
-  ['Redeploy', 'POST', '/api/admin/projects/p-live/deploy'],
-  ['Delete', 'DELETE', '/api/admin/projects/p-live'],
-])('reloads the list silently after %s, keeping the row busy until the fresh rows arrive', async (label, method, actionUrl) => {
+  ['Stop', 'POST', '/api/admin/projects/p-live/stop', 'Stop'],
+  ['Restart', 'POST', '/api/admin/projects/p-live/restart', null],
+  ['Redeploy', 'POST', '/api/admin/projects/p-live/deploy', null],
+  ['Delete', 'DELETE', '/api/admin/projects/p-live', 'Delete project'],
+])('reloads the list silently after %s, keeping the row busy until the fresh rows arrive', async (label, method, actionUrl, confirmLabel) => {
   mockQuery = '';
   const server = fetchMock.getMockImplementation()!;
   let releaseList: (() => void) | null = null;
@@ -214,15 +223,47 @@ it.each([
   const before = listUrls().length;
 
   fireEvent.click(within(row).getByRole('button', { name: label }));
+  if (confirmLabel) {
+    // Stop and Delete ask first; Delete also wants the project's slug typed.
+    if (label === 'Delete') fireEvent.change(screen.getByLabelText(/to confirm/), { target: { value: 'ok-site' } });
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: confirmLabel }));
+  }
   await waitFor(() => expect(listUrls().length).toBe(before + 1));
   expect(fetchMock).toHaveBeenCalledWith(actionUrl, { method });
-  expect(screen.getByRole('table').getAttribute('aria-busy')).toBe('false');
-  expect(screen.getByText('ok-site')).toBeTruthy();
-  expect(within(row).getByRole('button', { name: label }).hasAttribute('disabled')).toBe(true);
+  expect(screen.getByRole('table', { hidden: true }).getAttribute('aria-busy')).toBe('false');
+  expect(screen.getByText('ok-site', { selector: 'td' })).toBeTruthy();
+  // hidden: an open confirm dialog hides the page from the accessibility tree.
+  expect(within(row).getByRole('button', { name: label, hidden: true }).hasAttribute('disabled')).toBe(true);
 
   await act(async () => { releaseList!(); });
   await waitFor(() => expect(within(row).getByRole('button', { name: 'Restart' }).hasAttribute('disabled')).toBe(false));
   expect(screen.getByRole('table').getAttribute('aria-busy')).toBe('false');
+});
+
+it('runs Stop and Delete only once confirmed, and Delete only with the project slug typed', async () => {
+  mockQuery = '';
+  rows = [{ ...project('p-live', 'ok-site', 'DEPLOYED'), slug: 'ok-site-a1' }];
+  (window.confirm as jest.Mock).mockClear();
+  render(<AdminProjectsPage />);
+  const row = (await screen.findByText('ok-site')).closest('tr')!;
+  const actions = () => fetchMock.mock.calls.filter(([, init]) => init?.method);
+
+  fireEvent.click(within(row).getByRole('button', { name: 'Stop' }));
+  fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+  fireEvent.click(within(row).getByRole('button', { name: 'Delete' }));
+  const confirmDelete = within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete project' });
+  expect(confirmDelete.hasAttribute('disabled')).toBe(true);
+  fireEvent.change(screen.getByLabelText(/to confirm/), { target: { value: 'ok-site' } });
+  expect(confirmDelete.hasAttribute('disabled')).toBe(true);
+  fireEvent.change(screen.getByLabelText(/to confirm/), { target: { value: 'ok-site-a1' } });
+  expect(confirmDelete.hasAttribute('disabled')).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+  expect(actions()).toHaveLength(0);
+  expect(window.confirm).not.toHaveBeenCalled();
 });
 
 it('pauses the poll during a row action, so a tick cannot cut its reload short and free the row early', async () => {
