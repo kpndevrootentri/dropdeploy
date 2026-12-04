@@ -59,9 +59,9 @@ export default async function ExplorePage({ searchParams }: PageProps) {
               </div>
             </Link>
           ) : (
-            <Link href="/login">
-              <Button variant="outline" size="sm">Sign in</Button>
-            </Link>
+            <Button variant="outline" size="sm" asChild>
+              <Link href="/login">Sign in</Link>
+            </Button>
           )}
         </div>
       </header>
@@ -74,9 +74,9 @@ export default async function ExplorePage({ searchParams }: PageProps) {
             Discover apps, APIs, and utilities built and deployed by the community.
           </p>
           <div className="pt-1">
-            <Link href="/login">
-              <Button size="sm">Publish your tool</Button>
-            </Link>
+            <Button size="sm" asChild>
+              <Link href="/login">Publish your tool</Link>
+            </Button>
           </div>
         </div>
 
