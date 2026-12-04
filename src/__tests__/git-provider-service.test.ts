@@ -144,6 +144,24 @@ describe('getTokenForDeployment', () => {
   });
 });
 
+describe('getTokenOrReconnect', () => {
+  it('is null without a connection and the token with one', async () => {
+    const { service } = setup();
+    await expect(service.getTokenOrReconnect('u1', 'GITHUB')).resolves.toBeNull();
+    await service.connect('u1', github);
+    await expect(service.getTokenOrReconnect('u1', 'GITHUB')).resolves.toBe('gho_fake_access');
+  });
+
+  it('asks to reconnect when GitLab rejects the refresh, and not when GitLab is unreachable', async () => {
+    const { service } = setup();
+    await service.connect('u1', gitlab(60));
+    refreshGitLabToken.mockRejectedValueOnce(new Error('GitLab token refresh failed with status 503'));
+    await expect(service.getTokenOrReconnect('u1', 'GITLAB')).rejects.toMatchObject({ code: 'GIT_PROVIDER_UNAVAILABLE' });
+    refreshGitLabToken.mockResolvedValueOnce({});
+    await expect(service.getTokenOrReconnect('u1', 'GITLAB')).rejects.toMatchObject({ code: 'GIT_RECONNECT_REQUIRED' });
+  });
+});
+
 describe('refreshGitLabToken', () => {
   const { refreshGitLabToken: realRefresh } = jest.requireActual('@/lib/providers/gitlab') as typeof import('@/lib/providers/gitlab');
   const realFetch = global.fetch;

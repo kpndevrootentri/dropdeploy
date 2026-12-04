@@ -180,22 +180,24 @@ function ProviderRow({
         </div>
       </div>
 
-      {connected ? (
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={onDisconnect}
-          disabled={disconnecting}
-          className="text-muted-foreground hover:text-destructive"
-        >
-          {disconnecting ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          ) : (
-            <Link2Off className="h-4 w-4" />
-          )}
-          <span className="ml-1.5">{disconnecting ? 'Disconnecting…' : 'Disconnect'}</span>
-        </Button>
-      ) : (
+      <div className="flex items-center gap-1">
+        {connected && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={onDisconnect}
+            disabled={disconnecting}
+            className="text-muted-foreground hover:text-destructive"
+          >
+            {disconnecting ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Link2Off className="h-4 w-4" />
+            )}
+            <span className="ml-1.5">{disconnecting ? 'Disconnecting…' : 'Disconnect'}</span>
+          </Button>
+        )}
+        {/* Reconnect replaces an expired or revoked token in place: the sign-in updates the connection. */}
         <Button
           variant="outline"
           size="sm"
@@ -207,9 +209,9 @@ function ProviderRow({
           ) : (
             <Link2 className="h-4 w-4 mr-1.5" />
           )}
-          {connecting ? 'Connecting…' : `Connect ${label}`}
+          {connecting ? 'Connecting…' : `${connected ? 'Reconnect' : 'Connect'} ${label}`}
         </Button>
-      )}
+      </div>
     </div>
   );
 }

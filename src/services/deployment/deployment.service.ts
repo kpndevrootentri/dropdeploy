@@ -23,8 +23,8 @@ import { buildLogChannel, type BuildLogMessage } from './build-log';
 import { capBuildLog, loggedChars, MAX_BUILD_LOG_CHARS } from '@/lib/build-log';
 import { assertNotStoppedDuringDeploy, assertOwnerMayDeploy } from './deploy-guard';
 import { detectFromFiles } from '@/lib/type-detector';
-import { NotFoundError, ConflictError, ValidationError } from '@/lib/errors';
-import { parseSafeRepoUrl } from '@/lib/git-url';
+import { NotFoundError, ConflictError, GitReconnectRequiredError, ValidationError } from '@/lib/errors';
+import { GIT_SOURCE_LABELS, parseSafeRepoUrl, type GitSource } from '@/lib/git-url';
 import { BUILD_LOGS_KEPT, buildLogCutoff } from '@/lib/build-log-retention';
 import { repoOverLimit } from './repo-size';
 import type { Deployment, Project } from '@prisma/client';
@@ -541,19 +541,21 @@ export class DeploymentService {
             throw new ValidationError(cloneOversized);
           }
           const msg = String(err);
-          const isAuthFailure =
-            msg.includes('Authentication failed') ||
-            msg.includes('Invalid username') ||
-            msg.includes('could not read Username') ||
-            msg.includes('repository not found') ||
-            msg.includes('Repository not found') ||
-            // Other 'unable to access' errors (DNS, timeouts, TLS) are not the token's fault; git's own line says why.
-            /fatal: unable to access .*returned error: 40[13]/.test(msg);
-          if (isAuthFailure) {
-            throw new Error(
-              `Git authentication failed for ${project.source}. ` +
-              `Go to project Settings → Git Connections and reconnect your account.`,
-            );
+          // Git's own words for refused credentials. Other 'unable to access' errors (DNS, timeouts, TLS)
+          // are not the token's fault; git's own line says why.
+          const credentialsRefused =
+            /Authentication failed|Invalid username|could not read Username|fatal: unable to access .*returned error: 401/.test(msg);
+          // The provider accepts the account but will not show it this repository, so reconnecting would not help.
+          const accessDenied = /repository not found|repository '[^']*' not found|fatal: unable to access .*returned error: 403/i.test(msg);
+          const label = GIT_SOURCE_LABELS[project.source as GitSource];
+          if (credentialsRefused && token) {
+            throw new GitReconnectRequiredError(project.source as GitSource, { pointToSettings: true });
+          }
+          if (accessDenied && token) {
+            throw new Error(`The repository was not found, or your connected ${label} account cannot read it. If it belongs to an organization, an owner may need to approve the app.`);
+          }
+          if (credentialsRefused || accessDenied) {
+            throw new Error(`Git authentication failed for ${label}. If the repository is private, connect ${label} in account Settings → Git Connections.`);
           }
           throw err;
         } finally {

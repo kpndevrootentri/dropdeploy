@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Loader2, Search, Lock, Globe, RefreshCw, GitBranch, ArrowLeft, Link2 } from 'lucide-react';
-import { useGitConnect } from '@/hooks/use-git-connect';
+import { useGitConnect, type GitConnect } from '@/hooks/use-git-connect';
 import { GitReconnectRequiredError } from '@/lib/errors';
 import { GIT_SOURCE_LABELS, type GitSource } from '@/lib/git-url';
 import { formatRelative, NETWORK_ERROR } from '@/lib/utils';
@@ -25,6 +25,16 @@ export interface RepoPickerProps {
   provider: GitSource;
   onSelect: (repo: RepoItem) => void;
   onBack: () => void;
+}
+
+/** Opens `provider`'s sign-in popup through `gitConnect`, for an error with code GIT_RECONNECT_REQUIRED. */
+export function ReconnectButton({ provider, gitConnect: { connecting, connect } }: { provider: GitSource; gitConnect: GitConnect }): React.ReactElement {
+  return (
+    <Button type="button" variant="outline" size="sm" onClick={() => connect(provider)} disabled={connecting !== null}>
+      {connecting ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Link2 className="mr-1.5 h-4 w-4" />}
+      {connecting ? 'Connecting…' : `Reconnect ${GIT_SOURCE_LABELS[provider]}`}
+    </Button>
+  );
 }
 
 export function RepoPicker({ provider, onSelect, onBack }: RepoPickerProps): React.ReactElement {
@@ -85,7 +95,7 @@ export function RepoPicker({ provider, onSelect, onBack }: RepoPickerProps): Rea
   // Fresh page 1: the cached one may belong to the token that was just replaced.
   const reloadAfterConnect = useCallback((): void => void fetchRepos(query, { refresh: true }), [fetchRepos, query]);
   // Also on close: a sign-in that finished without its message still replaced the token.
-  const { connecting, error: connectError, connect } = useGitConnect(reloadAfterConnect, reloadAfterConnect);
+  const gitConnect = useGitConnect(reloadAfterConnect, reloadAfterConnect);
 
   useEffect(() => {
     void fetchRepos('');
@@ -112,13 +122,8 @@ export function RepoPicker({ provider, onSelect, onBack }: RepoPickerProps): Rea
   const errorBlock = error && (
     <div role="alert" className="flex flex-col items-center gap-3 px-4 py-8 text-center text-sm text-destructive">
       <p>{error.message}</p>
-      {error.needsReconnect && (
-        <Button type="button" variant="outline" size="sm" onClick={() => connect(provider)} disabled={connecting !== null}>
-          {connecting ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Link2 className="mr-1.5 h-4 w-4" />}
-          {connecting ? 'Connecting…' : `Reconnect ${label}`}
-        </Button>
-      )}
-      {connectError && <p>{connectError}</p>}
+      {error.needsReconnect && <ReconnectButton provider={provider} gitConnect={gitConnect} />}
+      {gitConnect.error && <p>{gitConnect.error}</p>}
     </div>
   );
 

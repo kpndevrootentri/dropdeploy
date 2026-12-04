@@ -10,11 +10,12 @@ import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { FRAMEWORK_CONFIG } from '@/components/ui/framework-logo';
-import { RepoPicker } from '@/components/features/repo-picker';
+import { ReconnectButton, RepoPicker } from '@/components/features/repo-picker';
 import { GUIDE_RING } from '@/components/features/first-deploy-guide';
 import { useGitConnect } from '@/hooks/use-git-connect';
+import { GitReconnectRequiredError } from '@/lib/errors';
 import { cn } from '@/lib/utils';
-import type { GitSource } from '@/lib/git-url';
+import { sourceOfRepoUrl, type GitSource } from '@/lib/git-url';
 import { PROJECT_TYPES, type ProjectType as FrameworkType } from '@/types/project.types';
 import { Github, Loader2, CheckCircle2, ChevronDown, AlertCircle, Plus, Wand2 } from 'lucide-react';
 
@@ -25,11 +26,6 @@ interface ProviderInfo {
   provider: GitSource;
   username: string;
   avatarUrl: string | null;
-}
-
-function detectSource(url: string): GitSource {
-  if (url.includes('gitlab.com')) return 'GITLAB';
-  return 'GITHUB';
 }
 
 function GitLabIcon({ size = 16 }: { size?: number }): React.ReactElement {
@@ -66,6 +62,8 @@ export function CreateProjectForm({ onSuccess, className, embedded = false, guid
 
   const [detecting, setDetecting] = useState(false);
   const [detectedType, setDetectedType] = useState<FrameworkType | null>(null);
+  // Detection refused the stored token: offer the repo picker's Reconnect.
+  const [reconnect, setReconnect] = useState<{ message: string; provider: GitSource } | null>(null);
 
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [providersLoading, setProvidersLoading] = useState(true);
@@ -119,7 +117,8 @@ export function CreateProjectForm({ onSuccess, className, embedded = false, guid
 
   const triggerDetection = useCallback(async (url: string, branchVal: string): Promise<void> => {
     const trimmedUrl = url.trim();
-    if (!trimmedUrl || detecting) return;
+    if (!trimmedUrl) { setReconnect(null); return; }
+    if (detecting) return;
     setDetecting(true);
     try {
       const res = await fetch('/api/detect-type', {
@@ -127,7 +126,15 @@ export function CreateProjectForm({ onSuccess, className, embedded = false, guid
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ repoUrl: trimmedUrl, branch: branchVal.trim() || 'main' }),
       });
-      if (!res.ok) return;
+      if (!res.ok) {
+        const data = await res.json().catch(() => null) as { error?: { code?: string; message?: string } } | null;
+        // Replaced only by an answer: hiding it while detecting would drop a click on Reconnect that blurred the URL.
+        setReconnect(data?.error?.code === GitReconnectRequiredError.CODE && data.error.message
+          ? { message: data.error.message, provider: sourceOfRepoUrl(trimmedUrl) }
+          : null);
+        return;
+      }
+      setReconnect(null);
       const data = await res.json() as { data?: { type: FrameworkType; confidence: string; hasStaticExport?: boolean } };
       const result = data.data;
       if (result && result.confidence !== 'low') {
@@ -142,6 +149,13 @@ export function CreateProjectForm({ onSuccess, className, embedded = false, guid
     } catch { /* non-fatal */ }
     finally { setDetecting(false); }
   }, [detecting]);
+
+  // Also on close: a sign-in that finished without its message still replaced the token.
+  const detectAfterReconnect = useCallback((): void => {
+    void fetchProviders();
+    void triggerDetection(repoUrl, branch);
+  }, [fetchProviders, triggerDetection, repoUrl, branch]);
+  const reconnectFlow = useGitConnect(detectAfterReconnect, detectAfterReconnect);
 
   const handleRepoSelect = useCallback((repo: { name: string; url: string; defaultBranch: string }): void => {
     const resolvedUrl = repo.url.endsWith('.git') ? repo.url : `${repo.url}.git`;
@@ -158,6 +172,7 @@ export function CreateProjectForm({ onSuccess, className, embedded = false, guid
     setRepoUrl('');
     setSelectedRepoName('');
     setDetectedType(null);
+    setReconnect(null);
   };
 
   const handleUrlBlur = useCallback((): void => {
@@ -172,7 +187,7 @@ export function CreateProjectForm({ onSuccess, className, embedded = false, guid
     setPending('create');
     let projectId: string;
     try {
-      const source = detectSource(repoUrl.trim());
+      const source = sourceOfRepoUrl(repoUrl.trim());
       const res = await fetch('/api/projects', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -312,6 +327,15 @@ export function CreateProjectForm({ onSuccess, className, embedded = false, guid
               )}
             />
           </>
+        )}
+
+        {reconnect && (
+          <div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+            <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+            <span className="min-w-0 flex-1">{reconnect.message}</span>
+            <ReconnectButton provider={reconnect.provider} gitConnect={reconnectFlow} />
+            {reconnectFlow.error && <p className="w-full">{reconnectFlow.error}</p>}
+          </div>
         )}
       </section>
 

@@ -16,7 +16,8 @@ Object.assign(process.env, {
 
 const mockPublish = jest.fn<Promise<number>, [string, string]>(async () => 1);
 jest.mock('@/lib/redis', () => ({ getRedisConnection: () => ({ publish: (channel: string, message: string) => mockPublish(channel, message) }) }));
-jest.mock('@/services/git-provider', () => ({ gitProviderService: { getTokenForDeployment: async () => null } }));
+const mockGetToken = jest.fn<Promise<string | null>, [string, string]>(async () => null);
+jest.mock('@/services/git-provider', () => ({ gitProviderService: { getTokenForDeployment: (userId: string, source: string) => mockGetToken(userId, source) } }));
 jest.mock('@/lib/type-detector', () => ({ detectFromFiles: async () => null }));
 const mockScan = jest.fn<Promise<{ blocked: string[] }>, unknown[]>(async () => ({ blocked: [] }));
 jest.mock('@/services/deployment/package-scanner', () => ({ scanPackages: (...args: unknown[]) => mockScan(...args) }));
@@ -46,6 +47,7 @@ const { CohortRepository } = require('@/repositories/cohort.repository');
 const { ProjectRepository } = require('@/repositories/project.repository');
 const { UploadDeployService } = require('@/services/upload/upload.deploy.service');
 const { DockerService, candidateContainerName } = require('@/services/docker/docker.service');
+const { GitReconnectRequiredError } = require('@/lib/errors');
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 afterAll(() => fs.rmSync(WORK_DIR, { recursive: true, force: true }));
@@ -169,13 +171,81 @@ function setup(over: { project?: Record<string, unknown>; rollbackOfId?: string 
 }
 
 describe('each way a deployment fails records where and why', () => {
-  beforeEach(() => mockScan.mockResolvedValue({ blocked: [] }));
+  beforeEach(() => {
+    mockScan.mockResolvedValue({ blocked: [] });
+    mockGetToken.mockReset().mockResolvedValue(null);
+  });
 
-  it('clone: a revoked token', async () => {
+  const RECONNECT_IN_SETTINGS = 'Your GitHub connection has expired or was revoked. Reconnect GitHub in account Settings → Git Connections to continue.';
+
+  it('clone: refused credentials without a stored token point to connecting the account', async () => {
     const { service, row, git } = setup();
-    git.ensureRepo.mockRejectedValueOnce(new Error('fatal: Authentication failed for https://github.com/o/shop'));
+    git.ensureRepo.mockRejectedValueOnce(new Error("fatal: could not read Username for 'https://github.com': terminal prompts disabled"));
     await expect(service.buildAndDeploy('dep-1')).rejects.toThrow();
-    expect(row).toMatchObject({ status: 'FAILED', buildStep: 'CLONING', failureReason: expect.stringMatching(/^Git authentication failed for GITHUB\. .*reconnect/) });
+    expect(row).toMatchObject({
+      status: 'FAILED',
+      buildStep: 'CLONING',
+      failureReason: 'Git authentication failed for GitHub. If the repository is private, connect GitHub in account Settings → Git Connections.',
+    });
+  });
+
+  it.each([
+    ['Authentication failed', 'remote: Invalid username or password.\nfatal: Authentication failed for \'https://github.com/o/shop/\''],
+    ['a 401', "fatal: unable to access 'https://github.com/o/shop/': The requested URL returned error: 401"],
+  ])('clone: a stored token refused with %s fails with the reconnect sentence and never the token', async (_name, stderr) => {
+    const token = 'gho_fake_secret_token';
+    mockGetToken.mockResolvedValue(token);
+    const { service, row, git } = setup();
+    git.ensureRepo.mockRejectedValueOnce(new Error(stderr));
+    const thrown = await service.buildAndDeploy('dep-1').catch((err: Error) => err);
+    expect(git.ensureRepo).toHaveBeenCalledWith('https://github.com/o/shop', 'shop', 'main', { username: 'x-access-token', token }, expect.anything());
+    expect(row).toMatchObject({ status: 'FAILED', buildStep: 'CLONING', failureReason: RECONNECT_IN_SETTINGS });
+    expect(thrown).toBeInstanceOf(GitReconnectRequiredError);
+    expect(JSON.stringify([row, thrown.message])).not.toContain(token);
+  });
+
+  it.each([
+    ['a missing repository', "remote: Repository not found.\nfatal: repository 'https://github.com/o/shop/' not found"],
+    ['a 403', "fatal: unable to access 'https://github.com/o/shop/': The requested URL returned error: 403"],
+  ])('clone: with a stored token, %s says the connected account cannot read the repository', async (_name, stderr) => {
+    mockGetToken.mockResolvedValue('gho_fake_secret_token');
+    const { service, row, git } = setup();
+    git.ensureRepo.mockRejectedValueOnce(new Error(stderr));
+    await expect(service.buildAndDeploy('dep-1')).rejects.not.toBeInstanceOf(GitReconnectRequiredError);
+    expect(row.failureReason).toBe(
+      'The repository was not found, or your connected GitHub account cannot read it. If it belongs to an organization, an owner may need to approve the app.',
+    );
+  });
+
+  it('clone: with a stored token, a network failure is not blamed on the token', async () => {
+    mockGetToken.mockResolvedValue('gho_fake_secret_token');
+    const offline = setup();
+    offline.git.ensureRepo.mockRejectedValueOnce(new Error("fatal: unable to access 'https://github.com/o/shop/': Could not resolve host: github.com"));
+    await expect(offline.service.buildAndDeploy('dep-1')).rejects.toThrow();
+    expect(offline.row.failureReason).toBe("fatal: unable to access 'https://github.com/o/shop/': Could not resolve host: github.com");
+  });
+
+  it('clone: a GitLab connection removed by a rejected refresh (no token) points to connecting GitLab', async () => {
+    const { service, row, git } = setup({ project: { source: 'GITLAB', githubUrl: 'https://gitlab.com/o/shop' } });
+    git.ensureRepo.mockRejectedValueOnce(new Error("fatal: could not read Username for 'https://gitlab.com': terminal prompts disabled"));
+    await expect(service.buildAndDeploy('dep-1')).rejects.not.toBeInstanceOf(GitReconnectRequiredError);
+    expect(row).toMatchObject({
+      status: 'FAILED',
+      buildStep: 'CLONING',
+      failureReason: 'Git authentication failed for GitLab. If the repository is private, connect GitLab in account Settings → Git Connections.',
+    });
+  });
+
+  it("clone: with a stored token, GitLab's hidden project says the connected account cannot read it", async () => {
+    mockGetToken.mockResolvedValue('glpat-fake');
+    const { service, row, git } = setup({ project: { source: 'GITLAB', githubUrl: 'https://gitlab.com/g/p' } });
+    git.ensureRepo.mockRejectedValueOnce(new Error(
+      "remote: The project you were looking for could not be found or you don't have permission to view it.\nfatal: repository 'https://gitlab.com/g/p.git/' not found",
+    ));
+    await expect(service.buildAndDeploy('dep-1')).rejects.toThrow();
+    expect(row.failureReason).toBe(
+      'The repository was not found, or your connected GitLab account cannot read it. If it belongs to an organization, an owner may need to approve the app.',
+    );
   });
 
   it('clone: a branch that does not exist, without the server path git prints first', async () => {
@@ -194,7 +264,7 @@ describe('each way a deployment fails records where and why', () => {
     const forbidden = setup();
     forbidden.git.ensureRepo.mockRejectedValueOnce(new Error("fatal: unable to access 'https://github.com/o/shop/': The requested URL returned error: 403"));
     await expect(forbidden.service.buildAndDeploy('dep-1')).rejects.toThrow();
-    expect(forbidden.row.failureReason).toMatch(/^Git authentication failed for GITHUB\./);
+    expect(forbidden.row.failureReason).toMatch(/^Git authentication failed for GitHub\./);
   });
 
   it('package scan: a blocked package', async () => {

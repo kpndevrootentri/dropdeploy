@@ -106,6 +106,15 @@ export function hostMatchesSource(host: string, source: GitSource): boolean {
   return source === 'GITHUB' ? normalized === 'github.com' : normalized === 'gitlab.com';
 }
 
+/** The provider of a repo URL by its host (a github.com path may contain "gitlab.com"); GITHUB when unparsable. */
+export function sourceOfRepoUrl(url: string): GitSource {
+  try {
+    return hostMatchesSource(new URL(url).hostname, 'GITLAB') ? 'GITLAB' : 'GITHUB';
+  } catch {
+    return 'GITHUB';
+  }
+}
+
 const SHA = /^[0-9a-f]{7,64}$/i;
 
 /**

@@ -145,6 +145,8 @@ export async function createGitHubHook(
       },
     }),
   });
+  // Shown by the project's auto-deploy toggle, which has no Reconnect button.
+  if (res.status === 401) throw new GitReconnectRequiredError('GITHUB', { pointToSettings: true });
   if (!res.ok) {
     const text = await res.text();
     throw new Error(`GitHub hook creation failed (${res.status}): ${text}`);
