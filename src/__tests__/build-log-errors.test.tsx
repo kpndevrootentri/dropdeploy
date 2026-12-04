@@ -5,6 +5,8 @@ import { Suspense } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import ProjectDetailPage from '@/app/(dashboard)/projects/[id]/page';
 import BatchProjectsPage from '@/app/(dashboard)/dashboard/batches/[cohortId]/page';
+import { DeploymentLogs } from '@/components/features/project/deployment-logs';
+import { BUILD_POLL_MS } from '@/components/features/project/types';
 
 jest.mock('next/navigation', () => ({
   useParams: () => ({ id: 'p1' }),
@@ -27,7 +29,12 @@ class FakeEventSource {
 
 const LOGS_URL = '/api/projects/p1/deployments/d1/logs';
 const ERROR_TEXT = "Couldn't load the log.";
-const STOPPED_TEXT = 'Live updates stopped.';
+const STOPPED_TEXT = 'Live updates stopped. Refreshing every few seconds.';
+
+const deploymentRow = (status: string) => ({
+  id: 'd1', status, subdomain: null, containerPort: null, buildStep: null, failureReason: null, commitHash: null,
+  startedAt: '2026-11-01T00:00:00.000Z', completedAt: null, createdAt: '2026-11-01T00:00:00.000Z', imageTag: null, rollbackOfId: null,
+});
 
 /** Serves the project with one deployment, and the log endpoint from `logs`, one response per call. */
 function serve(status: string, logs: Array<{ ok: boolean; body: unknown }>): jest.Mock {
@@ -35,10 +42,7 @@ function serve(status: string, logs: Array<{ ok: boolean; body: unknown }>): jes
     id: 'p1', name: 'site', cohortId: null, slug: 'site', description: null, source: 'GITHUB', type: 'STATIC',
     githubUrl: 'https://github.com/o/r', branch: 'main', isPrivate: false, useStaticHosting: true, autoDeploy: false,
     createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z', previousDeployedCommit: null, liveDeployment: null,
-    deployments: [{
-      id: 'd1', status, subdomain: null, containerPort: null, buildStep: null, failureReason: null, commitHash: null,
-      startedAt: '2026-11-01T00:00:00.000Z', completedAt: null, createdAt: '2026-11-01T00:00:00.000Z', imageTag: null, rollbackOfId: null,
-    }],
+    deployments: [deploymentRow(status)],
   };
   const fetchMock = jest.fn(async (url: string) => {
     if (url === LOGS_URL) {
@@ -52,7 +56,7 @@ function serve(status: string, logs: Array<{ ok: boolean; body: unknown }>): jes
 }
 
 const failed = { ok: false, body: { success: false, error: { code: 'INTERNAL_ERROR', message: 'Something went wrong' } } };
-const stored = (buildLog: string) => ({ ok: true, body: { success: true, data: { buildLog, status: 'FAILED', commitHash: null, subdomain: null } } });
+const stored = (buildLog: string, status = 'FAILED') => ({ ok: true, body: { success: true, data: { buildLog, status, commitHash: null, subdomain: null } } });
 const logCalls = (fetchMock: jest.Mock): number => fetchMock.mock.calls.filter(([url]) => url === LOGS_URL).length;
 
 beforeAll(() => {
@@ -75,8 +79,8 @@ describe('project page build log', () => {
     expect(logCalls(fetchMock)).toBe(2);
   });
 
-  it('falls back once to the stored log when the stream fails, saying live updates stopped, with Retry', async () => {
-    const fetchMock = serve('BUILDING', [failed, stored('Cloning…\nInstalling…\n')]);
+  it('falls back to the stored log when the stream fails, saying live updates stopped, with Retry', async () => {
+    const fetchMock = serve('BUILDING', [failed, stored('Cloning…\nInstalling…\n', 'BUILDING')]);
     render(<ProjectDetailPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'View logs' }));
     const opened = FakeEventSource.count;
@@ -116,6 +120,103 @@ describe('project page build log', () => {
 
     await act(async () => FakeEventSource.last.onerror?.());
     expect(screen.getByText(/step 11/)).toBeTruthy();
+  });
+});
+
+describe('build log refresh after the stream fails', () => {
+  const running = (buildLog: string) => stored(buildLog, 'BUILDING');
+  const tick = (times = 1) => act(async () => { await jest.advanceTimersByTimeAsync(BUILD_POLL_MS * times); });
+  const shown = (): string | null | undefined => screen.getByRole('log').querySelector('pre')?.textContent;
+
+  /** Opens a running build's log and fails its stream, so the stored log loads. */
+  async function openAndFailStream(logs: Array<{ ok: boolean; body: unknown }>) {
+    const fetchMock = serve('BUILDING', logs);
+    const view = render(<DeploymentLogs deployment={deploymentRow('BUILDING')} projectId="p1" />);
+    fireEvent.click(screen.getByRole('button', { name: 'View logs' }));
+    await act(async () => FakeEventSource.last.onerror?.());
+    return { fetchMock, ...view };
+  }
+
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it('reloads the stored log while the build runs, replacing what is shown, and stops when the build ends', async () => {
+    const { fetchMock, rerender } = await openAndFailStream([running('step 1\n'), running('step 1\nstep 2\n'), stored('step 1\nstep 2\nDone\n')]);
+    expect(shown()).toBe('step 1\n');
+    expect(screen.getByRole('alert').textContent).toBe(STOPPED_TEXT);
+
+    await tick();
+    expect(shown()).toBe('step 1\nstep 2\n');
+    expect(logCalls(fetchMock)).toBe(2);
+
+    // The page's poll reports the build finished: the full log loads once and the reloads stop.
+    await act(async () => rerender(<DeploymentLogs deployment={deploymentRow('FAILED')} projectId="p1" />));
+    expect(shown()).toBe('step 1\nstep 2\nDone\n');
+    expect(screen.queryByRole('alert')).toBeNull();
+    await tick(3);
+    expect(logCalls(fetchMock)).toBe(3);
+  });
+
+  it('stops reloading once the stored log says the build ended', async () => {
+    const { fetchMock } = await openAndFailStream([running('step 1\n'), stored('step 1\nDone\n')]);
+    await tick(3);
+    expect(shown()).toBe('step 1\nDone\n');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(logCalls(fetchMock)).toBe(2);
+  });
+
+  it('stops reloading on unmount', async () => {
+    const { fetchMock, unmount } = await openAndFailStream([running('step 1\n')]);
+    unmount();
+    await tick(3);
+    expect(logCalls(fetchMock)).toBe(1);
+  });
+
+  it('stops reloading when the log is hidden', async () => {
+    const { fetchMock } = await openAndFailStream([running('step 1\n')]);
+    fireEvent.click(screen.getByRole('button', { name: 'Hide logs' }));
+    await tick(3);
+    expect(logCalls(fetchMock)).toBe(1);
+  });
+
+  it('skips the reload while the browser tab is hidden', async () => {
+    const { fetchMock } = await openAndFailStream([running('step 1\n'), running('step 1\nstep 2\n')]);
+    const hidden = jest.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    await tick(3);
+    expect(logCalls(fetchMock)).toBe(1);
+    hidden.mockRestore();
+    await tick();
+    expect(shown()).toBe('step 1\nstep 2\n');
+  });
+
+  it('shows the error with Retry when a reload fails, keeps the lines and keeps reloading', async () => {
+    const { fetchMock } = await openAndFailStream([running('step 1\n'), failed, running('step 1\nstep 2\n')]);
+    await tick();
+    expect(screen.getByRole('alert').textContent).toBe(ERROR_TEXT);
+    expect(shown()).toBe('step 1\n');
+
+    // The next reload succeeds: the lines move on and the notice replaces the error.
+    await tick();
+    expect(shown()).toBe('step 1\nstep 2\n');
+    expect(screen.getByRole('alert').textContent).toBe(STOPPED_TEXT);
+    expect(logCalls(fetchMock)).toBe(3);
+
+    // Retry opens the stream again instead of reloading.
+    const opened = FakeEventSource.count;
+    fireEvent.click(screen.getByRole('button', { name: 'Retry loading the log' }));
+    expect(FakeEventSource.count).toBe(opened + 1);
+    await tick(3);
+    expect(logCalls(fetchMock)).toBe(3);
+  });
+
+  it('keeps reloading when the first load after the stream fails also fails', async () => {
+    const { fetchMock } = await openAndFailStream([failed, running('step 1\n')]);
+    expect(screen.getByRole('alert').textContent).toBe(ERROR_TEXT);
+
+    await tick();
+    expect(shown()).toBe('step 1\n');
+    expect(screen.getByRole('alert').textContent).toBe(STOPPED_TEXT);
+    expect(logCalls(fetchMock)).toBe(2);
   });
 });
 

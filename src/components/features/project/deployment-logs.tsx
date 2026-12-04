@@ -6,9 +6,10 @@ import { fetchOrLogin } from '@/lib/fetch-or-login';
 import { emptyBuildLogText } from '@/lib/build-log-retention';
 import { loggedChars } from '@/lib/build-log';
 import { ChevronDown, ChevronUp } from 'lucide-react';
-import type { Deployment } from './types';
+import { BUILD_POLL_MS, type Deployment } from './types';
 
 const TERMINAL_STATUSES = new Set(['DEPLOYED', 'FAILED', 'CANCELLED']);
+const REFRESHING_TEXT = 'Live updates stopped. Refreshing every few seconds.';
 
 export function DeploymentLogs({ deployment, projectId }: { deployment: Deployment; projectId: string }): React.ReactElement {
   const [open, setOpen] = useState(false);
@@ -35,22 +36,38 @@ export function DeploymentLogs({ deployment, projectId }: { deployment: Deployme
     }
 
     let active = true;
+    let refreshTimer: ReturnType<typeof setTimeout> | undefined;
     setLines('');
     setLogError(null);
     setLoading(true);
 
-    // The stored log: all of a finished build's, and the fallback when the stream fails.
-    const loadStored = (): void => {
+    // The stored log: all of a finished build's, and the fallback when the stream fails,
+    // which with `keepRefreshing` reloads until the build ends, a failed load included.
+    const loadStored = (keepRefreshing = false): void => {
       fetchOrLogin(`/api/projects/${projectId}/deployments/${deployment.id}/logs`)
         .then(async (res) => {
           const data = await res.json();
           if (!res.ok || !data?.success) throw new Error('log request failed');
           const stored: string = data.data.buildLog ?? '';
           // The stored log can trail the stream by a save or two: keep whichever reaches further, by output position since both can be capped.
-          if (active) setLines((prev) => (loggedChars(stored) >= loggedChars(prev) ? stored : prev));
+          if (!active) return;
+          setLines((prev) => (loggedChars(stored) >= loggedChars(prev) ? stored : prev));
+          if (!keepRefreshing) return;
+          const ended = TERMINAL_STATUSES.has(data.data.status);
+          setLogError(ended ? null : REFRESHING_TEXT);
+          if (!ended) scheduleRefresh();
         })
-        .catch(() => { if (active) setLogError("Couldn't load the log."); })
+        .catch(() => {
+          if (!active) return;
+          setLogError("Couldn't load the log.");
+          // A failed reload is a missed tick: the stream often fails for the same short outage.
+          if (keepRefreshing) scheduleRefresh();
+        })
         .finally(() => { if (active) setLoading(false); });
+    };
+    // A hidden tab skips the reload, like the page's poll.
+    const scheduleRefresh = (): void => {
+      refreshTimer = setTimeout(() => (document.hidden ? scheduleRefresh() : loadStored(true)), BUILD_POLL_MS);
     };
 
     if (isTerminal) {
@@ -79,17 +96,18 @@ export function DeploymentLogs({ deployment, projectId }: { deployment: Deployme
       } catch { /* ignore parse errors */ }
     };
 
-    // Closing stops the browser's own reconnects, so the fallback runs once per open or Retry.
+    // Closing stops the browser's own reconnects, so the fallback starts once per open or Retry and then reloads on its own timer.
     es.onerror = () => {
       es.close();
       esRef.current = null;
-      // The stored log is a snapshot, so say no more lines will come; a failed load replaces this.
-      setLogError('Live updates stopped.');
-      loadStored();
+      // New lines now come every few seconds rather than live; a failed load replaces this until the next one succeeds.
+      setLogError(REFRESHING_TEXT);
+      loadStored(true);
     };
 
     return () => {
       active = false;
+      clearTimeout(refreshTimer);
       es.close();
       esRef.current = null;
     };
