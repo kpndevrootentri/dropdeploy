@@ -53,6 +53,11 @@ export const FAQ: readonly FaqItem[] = [
       'A folder with package.json at its top is a project\'s source code, not a built site, so entrify upload refuses it rather than publish your config files. Build it and upload the output folder (such as dist/, out/ or build/), or push the code to GitHub or GitLab and deploy the repository with entrify deploy.',
   },
   {
+    question: 'Which AI tools can deploy to Entrify?',
+    answer:
+      'Claude Desktop with the Entrify extension, Claude Code with the Entrify plugin, and any MCP client that runs local (stdio) servers. The MCP server starts with npx -y entrify-deploy mcp and reads an API token from ENTRIFY_TOKEN; in Claude Code, add it with claude mcp add entrify -e ENTRIFY_TOKEN=<token> -- npx -y entrify-deploy mcp. AI agents that can run commands can also use the entrify CLI with --json.',
+  },
+  {
     question: 'How do I get an API token?',
     answer: `Sign in and open Settings, API tokens (${SITE_URL}/settings#api-tokens). Choose Deploy only or Full access and an expiry, then create the token. Copy it right away: it starts with ent_ and is shown only once.`,
   },

@@ -1,8 +1,8 @@
 # Entrify
 
-> Entrify deploys websites, apps and single HTML pages to a live `<slug>.entrify.site` URL. Deploy a GitHub or GitLab repository, or publish an HTML file, folder or .zip, from the web dashboard, the `entrify` CLI, Claude Code or Claude Desktop.
+> Entrify deploys websites, apps and single HTML pages to a live `<slug>.entrify.site` URL. Deploy a GitHub or GitLab repository, or publish an HTML file, folder or .zip, from the web dashboard, the `entrify` CLI, Claude Code, Claude Desktop or any MCP client.
 
-Entrify supports static HTML, Node.js, Next.js, React, Vue, Svelte, Django, FastAPI, Flask, Go, Rust, Java (Spring Boot) and WordPress. Each deployment runs in an isolated Docker container (uploaded static sites are served as files) at its own subdomain, and the URL stays the same on every redeploy. Projects can be deployed from the web dashboard, the `entrify` CLI (npm package `entrify-deploy`), Claude Code with the `entrify` plugin, or Claude Desktop with the Entrify extension. There are no paid plans; each account has a project quota (5 by default) and a custom-domain quota (1 by default).
+Entrify supports static HTML, Node.js, Next.js, React, Vue, Svelte, Django, FastAPI, Flask, Go, Rust, Java (Spring Boot) and WordPress. Each deployment runs in an isolated Docker container (uploaded static sites are served as files) at its own subdomain, and the URL stays the same on every redeploy. Projects can be deployed from the web dashboard, the `entrify` CLI (npm package `entrify-deploy`), Claude Code with the `entrify` plugin, Claude Desktop with the Entrify extension, or any MCP client with the Entrify MCP server. There are no paid plans; each account has a project quota (5 by default) and a custom-domain quota (1 by default).
 
 Two processes run side by side: the Next.js web app (API + UI) and a BullMQ worker that processes build jobs asynchronously.
 
@@ -20,6 +20,10 @@ Four ways; each gives the page its own URL in seconds. Limits: 50 MB and 500 fil
 - [Install the extension](https://entrify.site/downloads/entrify.mcpb): One-click Claude Desktop extension (MCP Bundle). Double-click it and click Install (or, in Claude Desktop's extension settings — Settings > Extensions, or Settings > Desktop app > Manage on newer versions — use Advanced settings > Install Extension…), then paste an Entrify API token (Deploy only is enough). No terminal or Node.js install needed.
 - [Tools](https://entrify.site/docs/claude-desktop): `deploy_to_entrify` (inputs `name`, `html`, optional text `files`, `project_id` to update an existing site) publishes a page and returns its URL. `list_my_sites` (no inputs, read-only) lists the user's sites with URLs and how many new sites are left. The extension cannot read local files; it publishes only what Claude sends.
 
+## MCP server
+
+- [MCP server](https://entrify.site/docs/mcp): `npx -y entrify-deploy mcp` runs a stdio MCP server with the same two tools (MCP Registry name `io.github.kpndevrootentri/entrify`). It reads an API token from `ENTRIFY_TOKEN`, or the login saved by `entrify auth login` when the variable is unset. Claude Code: `claude mcp add entrify -e ENTRIFY_TOKEN=ent_... -- npx -y entrify-deploy mcp` (`-s user` for every project). For a shared `.mcp.json`, use `-s project` with `-e 'ENTRIFY_TOKEN=${ENTRIFY_TOKEN}'` so the file holds a reference, not the token. Other clients: `{"mcpServers": {"entrify": {"command": "npx", "args": ["-y", "entrify-deploy", "mcp"], "env": {"ENTRIFY_TOKEN": "ent_..."}}}}`. It publishes HTML pages only; deploy repositories with the CLI or the Claude Code plugin.
+
 ## API tokens
 
 - [API tokens](https://entrify.site/docs/api-tokens): Created at https://entrify.site/settings#api-tokens. Creating one asks for the account password. Tokens start with `ent_`, are shown once, and expire after 30, 90 (default) or 365 days, or never. Revoking takes effect immediately; a password change or reset, a suspension, or an admin sign-out revokes every token. Up to 20 active tokens per account.
@@ -27,6 +31,7 @@ Four ways; each gives the page its own URL in seconds. Limits: 50 MB and 500 fil
 
 ## Documentation
 
+- [Overview](https://entrify.site/docs): The four ways to deploy (dashboard with Git, HTML upload, CLI, Claude and MCP clients), a CLI and MCP quick start, and which to use when.
 - [Getting Started](https://entrify.site/docs/getting-started): Create a project, connect a git repository, and trigger your first deployment from the dashboard.
 - [Git Setup](https://entrify.site/docs/git-setup): Connect GitHub and GitLab OAuth apps for private repository access. Tokens are stored encrypted and auto-refreshed for GitLab.
 - [Notifications](https://entrify.site/docs/notifications): Post to Slack, Discord or any HTTPS URL when a deployment succeeds or fails (Settings > Notifications, up to 3 per project). JSON payload, HMAC-SHA256 `X-Entrify-Signature` over `<timestamp>.<body>`, retries on timeouts, 429 and 5xx.
@@ -34,6 +39,7 @@ Four ways; each gives the page its own URL in seconds. Limits: 50 MB and 500 fil
 - [Publish an HTML page](https://entrify.site/docs/deploy-html): The four ways to publish an HTML file, folder or .zip, the limits, and updating a site without changing its URL.
 - [Claude Desktop](https://entrify.site/docs/claude-desktop): Install the extension, create a Deploy only token, paste it, and ask Claude to deploy. Safety and troubleshooting.
 - [Claude Code](https://entrify.site/docs/claude-code): Install the plugin with `/plugin install entrify --marketplace kpndevrootentri/entrify-cli`, then ask Claude to deploy. It deploys, reads the build log when a deploy fails, fixes the cause and redeploys (at most 3 attempts).
+- [MCP server](https://entrify.site/docs/mcp): Add Entrify's MCP server to Claude Code with `claude mcp add` or to any stdio MCP client; token storage, sharing via `.mcp.json`, safety and troubleshooting.
 - [CLI reference](https://entrify.site/docs/cli): Install `entrify-deploy` (`npm install -g entrify-deploy`); commands `deploy`, `upload`, `status`, `logs`, `env`, `rollback`, `cancel`, `projects`, `auth login|status|token|logout`, `mcp`. Add `--json` to any command for one machine-readable JSON object; exit codes are 0 ok, 1 failed, 2 needs input, 3 not logged in.
 - [API tokens](https://entrify.site/docs/api-tokens): Deploy only vs Full access, expiry, revoking, and using tokens in Claude Desktop and CI.
 - [FAQ](https://entrify.site/docs/faq): Pricing, frameworks, file types, upload limits, custom domains, updating a site, tokens and CI.

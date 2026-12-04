@@ -1,8 +1,10 @@
 import type { Metadata } from 'next';
-import { Download, KeyRound } from 'lucide-react';
+import { Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { docsBreadcrumbJsonLd, howToJsonLd, jsonLdScriptProps } from '@/lib/json-ld';
-import { Code, DocsHeader, DocsNext, Note, Pre, QA, Steps, TextLink, stepsForJsonLd, type DocStep } from '@/components/docs/docs-ui';
+import {
+  Code, DEPLOY_TOKEN_STEP, DocsHeader, DocsNext, McpToolsTable, Note, Pre, QA, Steps, TextLink, stepsForJsonLd, type DocStep,
+} from '@/components/docs/docs-ui';
 
 const PATH = '/docs/claude-desktop';
 const TITLE = 'How do I deploy from Claude Desktop?';
@@ -31,19 +33,7 @@ const STEPS: DocStep[] = [
     name: 'Install it in Claude Desktop',
     text: 'Double-click the file and click Install. If no install window opens, go to Claude Desktop\'s extension settings (Settings > Extensions, or on newer versions Settings > Desktop app, then Manage next to Extensions), open Advanced settings, click Install Extension… and choose the file.',
   },
-  {
-    name: 'Create a Deploy only API token',
-    text: 'Sign in to Entrify, open Settings > API tokens, choose Deploy only, confirm your password and create a token. Copy it: it starts with ent_ and is shown only once.',
-    action: (
-      <Button size="sm" variant="outline" className="gap-2" asChild>
-        {/* A plain <a>, not next/link: a full load keeps #api-tokens through the login redirect. */}
-        <a href="/settings#api-tokens">
-          <KeyRound className="h-4 w-4" aria-hidden="true" />
-          Create an API token
-        </a>
-      </Button>
-    ),
-  },
+  DEPLOY_TOKEN_STEP,
   {
     name: 'Paste the token',
     text: 'Claude Desktop asks for the token when you install the extension. To change it later, click Entrify in the same extension settings.',
@@ -70,32 +60,7 @@ export default function ClaudeDesktopPage(): React.ReactElement {
 
       <QA question="What can Claude do with the extension?">
         <p>The extension gives Claude two tools:</p>
-        <div className="rounded-xl border border-border overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="bg-muted/40 border-b border-border">
-                <th scope="col" className="text-left px-4 py-2.5 font-medium text-foreground">Tool</th>
-                <th scope="col" className="text-left px-4 py-2.5 font-medium text-foreground">What it does</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              <tr>
-                <td className="px-4 py-3 font-mono text-xs text-foreground whitespace-nowrap align-top">deploy_to_entrify</td>
-                <td className="px-4 py-3 leading-relaxed">
-                  Publishes a page as a static site and returns its URL. Claude sends a site <Code>name</Code>, the
-                  page in <Code>html</Code>, optional text <Code>files</Code> such as <Code>style.css</Code>, and a
-                  {' '}<Code>project_id</Code> only when it updates a site you already have.
-                </td>
-              </tr>
-              <tr>
-                <td className="px-4 py-3 font-mono text-xs text-foreground whitespace-nowrap align-top">list_my_sites</td>
-                <td className="px-4 py-3 leading-relaxed">
-                  Lists your sites with their URLs, and how many new sites you can still create. It changes nothing.
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+        <McpToolsTable />
         <p>
           Images in the page should be <Code>https://</Code> URLs or <Code>data:</Code> URIs. For a folder of files on
           your computer, use <TextLink href="/docs/deploy-html">the dashboard or the CLI</TextLink>.
@@ -177,13 +142,17 @@ export default function ClaudeDesktopPage(): React.ReactElement {
               Paths under <Code>~/.nvm</Code> change when you update Node.js, which breaks this config. The extension
               does not have that problem.
             </p>
+            <p>
+              For Claude Code and other MCP clients, see <TextLink href="/docs/mcp">MCP server</TextLink>.
+            </p>
           </div>
         </details>
       </section>
 
       <Note>
         <p>
-          Using Claude Code instead? See <TextLink href="/docs/claude-code">Claude Code</TextLink>.
+          Using Claude Code instead? See <TextLink href="/docs/claude-code">Claude Code</TextLink>, or add the{' '}
+          <TextLink href="/docs/mcp">MCP server</TextLink> to Claude Code or another MCP client.
         </p>
       </Note>
 

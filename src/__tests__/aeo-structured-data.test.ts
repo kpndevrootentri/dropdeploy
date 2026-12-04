@@ -10,9 +10,11 @@ describe('sitemap', () => {
   it('lists every docs page, every framework page, the showcases and the Acceptable Use Policy', async () => {
     const paths = (await sitemap()).map((entry) => new URL(entry.url).pathname);
     for (const path of [
+      '/docs',
       '/docs/deploy-html',
       '/docs/claude-desktop',
       '/docs/claude-code',
+      '/docs/mcp',
       '/docs/cli',
       '/docs/api-tokens',
       '/docs/faq',
@@ -24,7 +26,6 @@ describe('sitemap', () => {
     ]) {
       expect(paths).toContain(path);
     }
-    expect(paths).not.toContain('/docs'); // a redirect, not a page
   });
 });
 

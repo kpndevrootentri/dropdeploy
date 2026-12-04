@@ -10,6 +10,7 @@ const NAV_SECTIONS = [
   {
     title: 'Getting Started',
     items: [
+      { href: '/docs', label: 'Overview' },
       { href: '/docs/getting-started', label: 'Project Creation' },
       { href: '/docs/git-setup', label: 'Git Setup' },
       { href: '/docs/notifications', label: 'Notifications' },
@@ -22,6 +23,7 @@ const NAV_SECTIONS = [
       { href: '/docs/deploy-html', label: 'Publish an HTML page' },
       { href: '/docs/claude-desktop', label: 'Claude Desktop' },
       { href: '/docs/claude-code', label: 'Claude Code' },
+      { href: '/docs/mcp', label: 'MCP server' },
       { href: '/docs/cli', label: 'CLI reference' },
       { href: '/docs/api-tokens', label: 'API tokens' },
       { href: '/docs/faq', label: 'FAQ' },

@@ -3,11 +3,12 @@ import { prisma } from '@/lib/prisma';
 import { generateStaticParams as frameworkParams } from '@/app/docs/frameworks/[slug]/page';
 import { SITE_URL } from '@/lib/json-ld';
 
-// /docs itself is left out: it only redirects to /docs/getting-started.
 const DOCS_PAGES: { path: string; priority: number }[] = [
+  { path: '/docs', priority: 0.8 },
   { path: '/docs/deploy-html', priority: 0.8 },
   { path: '/docs/claude-desktop', priority: 0.8 },
   { path: '/docs/claude-code', priority: 0.8 },
+  { path: '/docs/mcp', priority: 0.8 },
   { path: '/docs/cli', priority: 0.7 },
   { path: '/docs/api-tokens', priority: 0.7 },
   { path: '/docs/faq', priority: 0.8 },

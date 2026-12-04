@@ -48,7 +48,7 @@ const COMMANDS: { command: string; flags: string; does: string }[] = [
   { command: 'auth status', flags: '', does: 'Show the account you are logged in as.' },
   { command: 'auth token', flags: '', does: 'Print the saved login token (expires after 7 days).' },
   { command: 'auth logout', flags: '', does: 'Clear the saved login.' },
-  { command: 'mcp', flags: '', does: 'Run the MCP server that Claude Desktop starts. Use the extension instead of running it yourself.' },
+  { command: 'mcp', flags: '', does: 'Run the MCP server. Claude Desktop, Claude Code and other MCP clients start it for you: see MCP server in these docs.' },
   { command: 'help, --version', flags: '', does: 'Print the command reference or the installed version.' },
 ];
 

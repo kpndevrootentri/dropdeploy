@@ -1,5 +1,6 @@
 import Link from 'next/link';
-import { ArrowRight, Info } from 'lucide-react';
+import { ArrowRight, Info, KeyRound } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { CopyValue } from '@/components/ui/copy-value';
 
 /** Shared by the answer-first docs pages: the heading is the question, the first paragraph its answer. */
@@ -12,6 +13,27 @@ export interface DocStep {
   /** Anything else the step needs, such as a download button. */
   action?: React.ReactNode;
 }
+
+/** How every MCP client starts Entrify's server: npx picks the entrify bin, since both of the package's bins are the same file. */
+export const MCP_SERVER_COMMAND = 'npx -y entrify-deploy mcp';
+
+/** Adds the server to Claude Code; the reader swaps in their own token. */
+export const CLAUDE_MCP_ADD_COMMAND = `claude mcp add entrify -e ENTRIFY_TOKEN=ent_your_token -- ${MCP_SERVER_COMMAND}`;
+
+/** The first step of the Claude Desktop and MCP server guides. */
+export const DEPLOY_TOKEN_STEP: DocStep = {
+  name: 'Create a Deploy only API token',
+  text: 'Sign in to Entrify, open Settings > API tokens, choose Deploy only, confirm your password and create a token. Copy it: it starts with ent_ and is shown only once.',
+  action: (
+    <Button size="sm" variant="outline" className="gap-2" asChild>
+      {/* A plain <a>, not next/link: a full load keeps #api-tokens through the login redirect. */}
+      <a href="/settings#api-tokens">
+        <KeyRound className="h-4 w-4" aria-hidden="true" />
+        Create an API token
+      </a>
+    </Button>
+  ),
+};
 
 /** Step text as one string, for HowTo JSON-LD. */
 export function stepsForJsonLd(steps: readonly DocStep[]): { name: string; text: string }[] {
@@ -98,4 +120,36 @@ export function DocsNext({ href, label }: { href: string; label: string }): Reac
 
 export function TextLink({ href, children }: { href: string; children: React.ReactNode }): React.ReactElement {
   return <Link href={href} className="text-blue-500 hover:underline">{children}</Link>;
+}
+
+/** The tools of Entrify's MCP server (`entrify mcp`), shared by the Claude Desktop and MCP server pages. */
+export function McpToolsTable(): React.ReactElement {
+  return (
+    <div className="rounded-xl border border-border overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="bg-muted/40 border-b border-border">
+            <th scope="col" className="text-left px-4 py-2.5 font-medium text-foreground">Tool</th>
+            <th scope="col" className="text-left px-4 py-2.5 font-medium text-foreground">What it does</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-border">
+          <tr>
+            <td className="px-4 py-3 font-mono text-xs text-foreground whitespace-nowrap align-top">deploy_to_entrify</td>
+            <td className="px-4 py-3 leading-relaxed">
+              Publishes a page as a static site and returns its URL. Claude sends a site <Code>name</Code>, the
+              page in <Code>html</Code>, optional text <Code>files</Code> such as <Code>style.css</Code>, and a
+              {' '}<Code>project_id</Code> only when it updates a site you already have.
+            </td>
+          </tr>
+          <tr>
+            <td className="px-4 py-3 font-mono text-xs text-foreground whitespace-nowrap align-top">list_my_sites</td>
+            <td className="px-4 py-3 leading-relaxed">
+              Lists your sites with their URLs, and how many new sites you can still create. It changes nothing.
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  );
 }

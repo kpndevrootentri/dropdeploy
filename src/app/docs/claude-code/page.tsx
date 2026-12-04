@@ -88,7 +88,15 @@ export default function ClaudeCodePage(): React.ReactElement {
         <Pre>{'curl -o ~/.claude/commands/deploy.md https://entrify.site/deploy.md'}</Pre>
       </QA>
 
-      <DocsNext href="/docs/cli" label="CLI reference" />
+      <QA question="Can Claude Code use Entrify's MCP server instead?">
+        <p>
+          Yes, for HTML pages: run <Code>claude mcp add</Code> as shown in{' '}
+          <TextLink href="/docs/mcp">MCP server</TextLink>. The server publishes the pages Claude writes and lists your
+          sites; the plugin also deploys repositories and fixes failed builds. You can use both.
+        </p>
+      </QA>
+
+      <DocsNext href="/docs/mcp" label="MCP server" />
     </div>
   );
 }

@@ -42,8 +42,7 @@ export function docsBreadcrumbJsonLd(title: string, path: string): object {
     '@type': 'BreadcrumbList',
     itemListElement: [
       { '@type': 'ListItem', position: 1, name: 'Entrify', item: SITE_URL },
-      // /docs only redirects here.
-      { '@type': 'ListItem', position: 2, name: 'Docs', item: `${SITE_URL}/docs/getting-started` },
+      { '@type': 'ListItem', position: 2, name: 'Docs', item: `${SITE_URL}/docs` },
       { '@type': 'ListItem', position: 3, name: title, item: `${SITE_URL}${path}` },
     ],
   };
