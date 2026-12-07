@@ -28,7 +28,6 @@ const mutations = (fetchMock: jest.Mock): unknown[][] =>
 
 beforeEach(() => {
   jest.clearAllMocks();
-  jest.spyOn(window, 'confirm').mockReturnValue(true);
 });
 
 describe('row removals ask inline first', () => {
@@ -148,7 +147,6 @@ describe('dialog confirms', () => {
     expect(mutations(fetchMock)).toEqual([['/api/projects/p1/cohort', expect.objectContaining({ method: 'POST', body: JSON.stringify({ cohortId: 'c1' }) })]]);
     expect(onAdded).toHaveBeenCalledTimes(1);
     expect(screen.getByText('In a batch: its mentors can see this project.')).toBeTruthy();
-    expect(window.confirm).not.toHaveBeenCalled();
   });
 
   it('add to batch: a failure stays in the dialog', async () => {
@@ -181,5 +179,34 @@ describe('dialog confirms', () => {
     })]]);
     expect(onDone).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('bulk stop and redeploy: Cancel sends nothing, Confirm runs it, a failure stays in the dialog', async () => {
+    const fetchMock = mockApi(null, { ok: true, body: { success: true, data: [{ id: 'p1', ok: true }] } });
+    const onDone = jest.fn();
+    render(<ProjectBulkBar selected={['p1']} names={new Map([['p1', 'shop']])} onChange={jest.fn()} onDone={onDone} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    expect(screen.getByRole('dialog', { name: 'Stop 1 project container(s)?' })).toBeTruthy();
+    expect(screen.getByText('shop')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(mutations(fetchMock)).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Stop 1' })); });
+    expect(mutations(fetchMock)).toEqual([['/api/admin/projects/bulk/stop', expect.objectContaining({ method: 'POST', body: JSON.stringify({ projectIds: ['p1'] }) })]]);
+    expect(toast.success).toHaveBeenCalledWith('Stopped 1');
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    mockApi(null, { ok: false, body: { error: { message: 'Worker is down' } } });
+    fireEvent.click(screen.getByRole('button', { name: 'Redeploy' }));
+    expect(screen.getByRole('dialog', { name: 'Rebuild and redeploy 1 project(s)?' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Redeploy 1' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Worker is down');
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(onDone).toHaveBeenCalledTimes(1);
   });
 });

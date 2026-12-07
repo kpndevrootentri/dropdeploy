@@ -1,15 +1,14 @@
 'use client';
 
 import { Suspense, useState } from 'react';
-import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Pagination } from '@/components/ui/pagination';
 import { Eye, KeyRound, Gauge, ShieldCheck, ShieldOff, Trash2, Loader2, UserX, UserCheck, LogOut, MailPlus } from 'lucide-react';
 import { UserBulkQuotaBar, SelectAllCheckbox, RowCheckbox } from '@/components/admin/bulk-actions';
-import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { ConfirmDialog, type ConfirmAsk as Ask } from '@/components/ui/confirm-dialog';
 import { usePaginatedList } from '@/hooks/use-paginated-list';
-import { apiRequest, failureMessage } from '@/lib/api-request';
+import { apiRequest } from '@/lib/api-request';
 import { cn, formatDate, formatDateTime } from '@/lib/utils';
 import {
   CreateUserDialog,
@@ -65,7 +64,7 @@ export default function AdminUsersPage(): React.ReactElement {
 function AdminUsers(): React.ReactElement {
   const list = usePaginatedList<AdminUser>('/api/admin/users', { pageSize: 25 });
   const { items: users, loading, error, reload } = list;
-  // Keys of running row actions ("<userId>:<action>"); several rows can run at once.
+  // Keys of running row actions ("<userId>:<action>").
   const [acting, setActing] = useState<ReadonlySet<string>>(new Set());
   const track = (key: string, running: boolean): void =>
     setActing((cur) => {
@@ -80,6 +79,7 @@ function AdminUsers(): React.ReactElement {
   const resetDialog = useDialog<AdminUser>();
   const quotaDialog = useDialog<AdminUser>();
   const [deleteTarget, setDeleteTarget] = useState<AdminUser | null>(null);
+  const [ask, setAsk] = useState<Ask | null>(null);
 
   // After a change, update the rows in place; row actions await it so their spinner lasts until the fresh rows arrive.
   const refresh = (): Promise<void> => reload({ silent: true });
@@ -91,82 +91,97 @@ function AdminUsers(): React.ReactElement {
     setSelected(new Set());
   }
 
-  /** Runs a one-click user action after confirmation, then reloads the table. */
-  const runUserAction = async ({ key, question, url, init, failMessage = 'Action failed' }: {
+  /** Asks first; Confirm runs the action with its row busy. A failure throws, so the dialog shows it. */
+  const askThenRun = (key: string, dialog: Omit<Ask, 'onConfirm'>, action: () => Promise<void>): void =>
+    setAsk({
+      ...dialog,
+      onConfirm: async () => {
+        track(key, true);
+        try {
+          await action();
+        } finally {
+          track(key, false);
+        }
+      },
+    });
+
+  /** Runs a one-click user action once confirmed, then reloads the table. */
+  const runUserAction = ({ key, url, init, failMessage = 'Action failed', ...dialog }: Omit<Ask, 'onConfirm'> & {
     key: string;
-    question: string;
     url: string;
     init: { method: string; body?: unknown };
     failMessage?: string;
-  }): Promise<void> => {
-    if (!confirm(question)) return;
-    track(key, true);
-    try {
+  }): void =>
+    askThenRun(key, dialog, async () => {
       await apiRequest(url, { ...init, fallback: failMessage });
       await refresh();
-    } catch (err) {
-      toast.error(failureMessage(err));
-    } finally {
-      track(key, false);
-    }
-  };
+    });
 
-  const handleChangeRole = (userId: string, currentRole: string): Promise<void> => {
-    const newRole = currentRole === 'CONTRIBUTOR' ? 'USER' : 'CONTRIBUTOR';
-    return runUserAction({
-      key: `${userId}:role`,
-      question: `Change role to ${newRole}?`,
-      url: `/api/admin/users/${userId}/role`,
+  const handleChangeRole = (u: AdminUser): void => {
+    const newRole = u.role === 'CONTRIBUTOR' ? 'USER' : 'CONTRIBUTOR';
+    runUserAction({
+      key: `${u.id}:role`,
+      title: `Change role to ${newRole}?`,
+      description: `${u.email} ${newRole === 'CONTRIBUTOR' ? 'gets' : 'loses'} contributor privileges.`,
+      confirmLabel: 'Change role',
+      url: `/api/admin/users/${u.id}/role`,
       init: { method: 'PATCH', body: { role: newRole } },
       failMessage: 'Failed to change role',
     });
   };
 
   /** Replaces the user's invite link and shows the new one once, in the create dialog. */
-  const handleNewInviteLink = async (user: AdminUser): Promise<void> => {
-    if (!confirm(`Email ${user.email} a new invite link? Any earlier unused link stops working.`)) return;
-    track(`${user.id}:invite`, true);
-    try {
-      const { invitePath, emailed } = await issuePasswordLink(user.id, 'invite');
-      createDialog.show({ email: user.email, url: inviteUrl(invitePath), emailed });
-    } catch (err) {
-      toast.error(failureMessage(err));
-    } finally {
-      track(`${user.id}:invite`, false);
-    }
-  };
+  const handleNewInviteLink = (user: AdminUser): void =>
+    askThenRun(
+      `${user.id}:invite`,
+      { title: `Email ${user.email} a new invite link?`, description: 'Any earlier unused link stops working.', confirmLabel: 'Email new link' },
+      async () => {
+        const { invitePath, emailed } = await issuePasswordLink(user.id, 'invite');
+        createDialog.show({ email: user.email, url: inviteUrl(invitePath), emailed });
+      },
+    );
 
-  const handleSuspend = (u: AdminUser): Promise<void> => {
+  const handleSuspend = (u: AdminUser): void => {
     const suspend = !u.suspendedAt;
-    return runUserAction({
+    runUserAction({
       key: `${u.id}:suspend`,
-      question: suspend
-        ? `Suspend "${u.email}"? They are signed out everywhere and cannot sign in. Their sites are stopped too.`
-        : `Reinstate "${u.email}"? They will be able to sign in again. Their sites stay stopped until an admin restarts them.`,
+      ...(suspend
+        ? { title: `Suspend "${u.email}"?`, description: 'They are signed out everywhere and cannot sign in. Their sites are stopped too.', confirmLabel: 'Suspend', destructive: true }
+        : { title: `Reinstate "${u.email}"?`, description: 'They will be able to sign in again. Their sites stay stopped until an admin restarts them.', confirmLabel: 'Reinstate' }),
       url: `/api/admin/users/${u.id}/suspend`,
       init: { method: 'PATCH', body: { suspended: suspend } },
     });
   };
 
-  const handleSignOut = (u: AdminUser): Promise<void> =>
+  const handleSignOut = (u: AdminUser): void =>
     runUserAction({
       key: `${u.id}:signout`,
-      question: `Sign "${u.email}" out of every browser and the CLI?`,
+      title: `Sign "${u.email}" out of every browser and the CLI?`,
+      description: 'Every session and CLI token is revoked. They can sign in again.',
+      confirmLabel: 'Sign out',
+      destructive: true,
       url: `/api/admin/users/${u.id}/sign-out`,
       init: { method: 'POST' },
     });
 
-  const handleViewAs = async (user: AdminUser): Promise<void> => {
-    if (!confirm(`View the dashboard as ${user.email}? It is read-only, ends after 30 minutes and is recorded.`)) return;
-    track(`${user.id}:viewas`, true);
-    try {
-      await apiRequest(`/api/admin/users/${user.id}/impersonate`, { method: 'POST', fallback: 'Could not view as this user' });
-      // A full load, so no admin state stays in memory under the user's session.
-      window.location.href = '/dashboard';
-    } catch (err) {
-      toast.error(failureMessage(err));
-      track(`${user.id}:viewas`, false);
-    }
+  const handleViewAs = (user: AdminUser): void => {
+    const key = `${user.id}:viewas`;
+    setAsk({
+      title: `View the dashboard as ${user.email}?`,
+      description: 'It is read-only, ends after 30 minutes and is recorded.',
+      confirmLabel: 'View as',
+      onConfirm: async () => {
+        track(key, true);
+        try {
+          await apiRequest(`/api/admin/users/${user.id}/impersonate`, { method: 'POST', fallback: 'Could not view as this user' });
+        } catch (err) {
+          track(key, false);
+          throw err;
+        }
+        // A full load, so no admin state stays in memory under the user's session; the row stays busy until it lands.
+        window.location.href = '/dashboard';
+      },
+    });
   };
 
   return (
@@ -268,7 +283,7 @@ function AdminUsers(): React.ReactElement {
                         <button
                           title={isContributor ? 'Demote — Remove contributor privileges' : 'Promote — Grant contributor privileges'}
                           disabled={!!isActing}
-                          onClick={() => handleChangeRole(u.id, u.role)}
+                          onClick={() => handleChangeRole(u)}
                           className="inline-flex flex-col items-center gap-0.5 px-2 py-1.5 rounded-md border border-transparent text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
                         >
                           {isChangingRole
@@ -298,7 +313,7 @@ function AdminUsers(): React.ReactElement {
                           <button
                             title="Email a new invite link — replaces any earlier unused link"
                             disabled={!!isActing}
-                            onClick={() => void handleNewInviteLink(u)}
+                            onClick={() => handleNewInviteLink(u)}
                             className="inline-flex flex-col items-center gap-0.5 px-2 py-1.5 rounded-md border border-transparent text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
                           >
                             {acting.has(`${u.id}:invite`) ? <Loader2 className="w-4 h-4 animate-spin" /> : <MailPlus className="w-4 h-4" />}
@@ -310,7 +325,7 @@ function AdminUsers(): React.ReactElement {
                         <button
                           title={isContributor ? 'Admins cannot be viewed as' : 'View as — see the dashboard as this user, read-only, for 30 minutes'}
                           disabled={!!isActing || isContributor}
-                          onClick={() => void handleViewAs(u)}
+                          onClick={() => handleViewAs(u)}
                           className="inline-flex flex-col items-center gap-0.5 px-2 py-1.5 rounded-md border border-transparent text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
                         >
                           {acting.has(`${u.id}:viewas`) ? <Loader2 className="w-4 h-4 animate-spin" /> : <Eye className="w-4 h-4" />}
@@ -332,7 +347,7 @@ function AdminUsers(): React.ReactElement {
                         <button
                           title="Sign out — Revoke every browser session and CLI token"
                           disabled={!!isActing}
-                          onClick={() => void handleSignOut(u)}
+                          onClick={() => handleSignOut(u)}
                           className="inline-flex flex-col items-center gap-0.5 px-2 py-1.5 rounded-md border border-transparent text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
                         >
                           {acting.has(`${u.id}:signout`) ? <Loader2 className="w-4 h-4 animate-spin" /> : <LogOut className="w-4 h-4" />}
@@ -343,7 +358,7 @@ function AdminUsers(): React.ReactElement {
                         <button
                           title={u.suspendedAt ? 'Unsuspend — Let this user sign in again' : 'Suspend — Block sign-in, sign out everywhere and stop their sites'}
                           disabled={!!isActing}
-                          onClick={() => void handleSuspend(u)}
+                          onClick={() => handleSuspend(u)}
                           className="inline-flex flex-col items-center gap-0.5 px-2 py-1.5 rounded-md border border-transparent text-muted-foreground hover:bg-red-50 hover:text-red-600 hover:border-red-200 dark:hover:bg-red-950 dark:hover:text-red-400 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
                         >
                           {acting.has(`${u.id}:suspend`)
@@ -419,6 +434,7 @@ function AdminUsers(): React.ReactElement {
           onClose={() => setDeleteTarget(null)}
         />
       )}
+      {ask && <ConfirmDialog {...ask} onClose={() => setAsk(null)} />}
     </div>
   );
 }

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Loader2, Trash2 } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { InlineConfirm } from '@/components/ui/inline-confirm';
 import { apiRequest } from '@/lib/api-request';
 import { formatBytes } from '@/lib/utils';
 
@@ -34,31 +35,33 @@ export function ProjectDetailsDrawer({
 }): React.ReactElement {
   const [details, setDetails] = useState<Details | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [revoking, setRevoking] = useState<string | null>(null);
+  // One removal at a time, so an older reload cannot land last and bring back a removed row.
+  const [revoking, setRevoking] = useState(false);
   const projectId = project?.id;
 
-  const load = useCallback(() => {
+  const load = useCallback(async (): Promise<void> => {
     if (!projectId) return;
-    apiRequest<Details>(`/api/admin/projects/${projectId}/details`)
+    await apiRequest<Details>(`/api/admin/projects/${projectId}/details`)
       .then((d) => { setDetails(d); setError(null); })
       .catch((e: Error) => setError(e.message));
   }, [projectId]);
 
   // The page keys this component by project id, so a new project mounts fresh
   // state and a slower response for the previous one lands on an unmounted instance.
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { void load(); }, [load]);
 
+  // Resolves once the reloaded list is in, so Yes cannot run twice; a failure leaves the question up.
   const revoke = async (accessId: string, label: string): Promise<void> => {
-    if (!projectId || !confirm(`Remove ${label}'s access to "${project?.name}"?`)) return;
-    setRevoking(accessId);
+    if (!projectId) return;
+    setRevoking(true);
     try {
       await apiRequest(`/api/admin/projects/${projectId}/access/${accessId}`, { method: 'DELETE' });
       toast.success(`Removed ${label}`);
-      load();
+      await load();
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
-      setRevoking(null);
+      setRevoking(false);
     }
   };
 
@@ -120,15 +123,23 @@ export function ProjectDetailsDrawer({
                   return (
                     <li key={a.id} className="flex items-center justify-between py-1.5">
                       <span>{label}</span>
-                      <button
-                        type="button"
-                        disabled={revoking !== null}
-                        onClick={() => void revoke(a.id, label)}
-                        className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950 dark:hover:text-red-400 disabled:opacity-30"
+                      <InlineConfirm
+                        question="Remove access?"
+                        confirmLabel="Yes, remove"
+                        confirmAriaLabel={`Yes, remove access for ${label}`}
+                        pendingLabel="Removing"
+                        disabled={revoking}
+                        onConfirm={() => revoke(a.id, label)}
                       >
-                        {revoking === a.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
-                        Remove
-                      </button>
+                        <button
+                          type="button"
+                          aria-label={`Remove access for ${label}`}
+                          className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950 dark:hover:text-red-400"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Remove
+                        </button>
+                      </InlineConfirm>
                     </li>
                   );
                 })}

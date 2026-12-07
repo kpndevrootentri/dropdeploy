@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Loader2, RefreshCw, Trash2, Star } from 'lucide-react';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { apiRequest } from '@/lib/api-request';
 import { formatDateTime } from '@/lib/utils';
 
@@ -33,6 +34,7 @@ export default function AdminDomainsPage(): React.ReactElement {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [acting, setActing] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<AdminDomain | null>(null);
 
   const load = useCallback(() => {
     apiRequest<AdminDomain[]>('/api/admin/domains')
@@ -43,18 +45,19 @@ export default function AdminDomainsPage(): React.ReactElement {
 
   useEffect(load, [load]);
 
-  const run = async (key: string, fn: () => Promise<unknown>, done: string): Promise<void> => {
+  // Throws on failure, so the confirm dialog can show it.
+  const confirmedRun = async (key: string, fn: () => Promise<unknown>, done: string): Promise<void> => {
     setActing(key);
     try {
       await fn();
       toast.success(done);
       load();
-    } catch (e) {
-      toast.error((e as Error).message);
     } finally {
       setActing(null);
     }
   };
+  const run = (key: string, fn: () => Promise<unknown>, done: string): Promise<void> =>
+    confirmedRun(key, fn, done).catch((e: Error) => { toast.error(e.message); });
 
   if (loading) return <p className="text-sm text-muted-foreground">Loading…</p>;
   if (error) return <p className="text-sm text-destructive" role="alert">{error}</p>;
@@ -111,10 +114,7 @@ export default function AdminDomainsPage(): React.ReactElement {
                   <button
                     type="button"
                     disabled={acting !== null}
-                    onClick={() => {
-                      if (!confirm(`Remove ${d.hostname} from "${d.project.name}"? It stops routing immediately and the owner must add and verify it again.`)) return;
-                      void run(`${d.id}:remove`, () => apiRequest(`/api/admin/domains/${d.id}`, { method: 'DELETE' }), `Removed ${d.hostname}`);
-                    }}
+                    onClick={() => setRemoving(d)}
                     className="inline-flex items-center gap-1 px-2 py-1.5 rounded-md text-xs text-muted-foreground hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950 dark:hover:text-red-400 disabled:opacity-30"
                   >
                     {acting === `${d.id}:remove` ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
@@ -131,6 +131,16 @@ export default function AdminDomainsPage(): React.ReactElement {
           )}
         </tbody>
       </table>
+      {removing && (
+        <ConfirmDialog
+          title={`Remove ${removing.hostname} from "${removing.project.name}"?`}
+          description="It stops routing immediately and the owner must add and verify it again."
+          confirmLabel="Remove domain"
+          destructive
+          onConfirm={() => confirmedRun(`${removing.id}:remove`, () => apiRequest(`/api/admin/domains/${removing.id}`, { method: 'DELETE' }), `Removed ${removing.hostname}`)}
+          onClose={() => setRemoving(null)}
+        />
+      )}
     </div>
   );
 }

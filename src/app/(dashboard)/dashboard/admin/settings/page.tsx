@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { apiRequest } from '@/lib/api-request';
 import { MaintenancePanel } from '@/components/admin/maintenance-panel';
 
@@ -26,6 +27,8 @@ export default function AdminSettingsPage(): React.ReactElement {
   const [saving, setSaving] = useState(false);
   // Number inputs are edited as text so a half-typed value is not coerced to 0.
   const [form, setForm] = useState({ projectQuota: '', domainQuota: '', retentionDays: '', banner: '', signupOpen: true, cohortsEnabled: false });
+  // A save that lowers the retention, held until the admin confirms it.
+  const [lowering, setLowering] = useState<{ days: number; body: Record<string, unknown> } | null>(null);
 
   const apply = (s: Settings): void => {
     setSettings(s);
@@ -43,7 +46,18 @@ export default function AdminSettingsPage(): React.ReactElement {
     apiRequest<Settings>('/api/admin/settings').then(apply).catch((e: Error) => setError(e.message));
   }, []);
 
-  const save = async (e: React.FormEvent): Promise<void> => {
+  // Throws on failure, so the retention dialog can show it.
+  const patch = async (body: Record<string, unknown>): Promise<void> => {
+    setSaving(true);
+    try {
+      apply(await apiRequest<Settings>('/api/admin/settings', { method: 'PATCH', body }));
+      toast.success('Settings saved');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const save = (e: React.FormEvent): void => {
     e.preventDefault();
     if (!settings) return;
     const edited = {
@@ -64,17 +78,10 @@ export default function AdminSettingsPage(): React.ReactElement {
     const days = edited.proxyHitRetentionDays;
     // The worker deletes on the saved value at its next daily run, without a preview of its own.
     if (days < settings.proxyHitRetentionDays) {
-      if (!confirm(`Proxy hits older than ${days} days will be deleted at the next daily cleanup, within 24 hours. This cannot be undone. Continue?`)) return;
+      setLowering({ days, body });
+      return;
     }
-    setSaving(true);
-    try {
-      apply(await apiRequest<Settings>('/api/admin/settings', { method: 'PATCH', body }));
-      toast.success('Settings saved');
-    } catch (err) {
-      toast.error((err as Error).message);
-    } finally {
-      setSaving(false);
-    }
+    patch(body).catch((err: Error) => { toast.error(err.message); });
   };
 
   if (error) return <p className="text-sm text-destructive" role="alert">{error}</p>;
@@ -161,6 +168,16 @@ export default function AdminSettingsPage(): React.ReactElement {
         <Button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save settings'}</Button>
       </form>
       <MaintenancePanel />
+      {lowering && (
+        <ConfirmDialog
+          title="Lower proxy hit retention?"
+          description={`Proxy hits older than ${lowering.days} days will be deleted at the next daily cleanup, within 24 hours. This cannot be undone.`}
+          confirmLabel="Save settings"
+          destructive
+          onConfirm={() => patch(lowering.body)}
+          onClose={() => setLowering(null)}
+        />
+      )}
     </div>
   );
 }
