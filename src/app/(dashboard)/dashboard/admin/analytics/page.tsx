@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { ProjectDetailsDrawer } from '@/components/admin/project-details-drawer';
+import { apiRequest, failureMessage } from '@/lib/api-request';
 import { formatBytes, formatDateTime, formatDuration } from '@/lib/utils';
 import { BarChart, StatCard, countDayBars, deployDayBars } from '@/components/features/analytics-charts';
 import {
@@ -147,14 +148,9 @@ export default function AdminAnalyticsPage(): React.ReactElement {
     const controller = new AbortController();
     setLoading(true);
     setError(null);
-    fetch(`/api/admin/analytics?days=${range}`, { signal: controller.signal })
-      .then((r) => r.json())
-      .then((res: { success: boolean; data?: AdminAnalytics; error?: { message: string } }) => {
-        if (controller.signal.aborted) return;
-        if (res.success && res.data) setData(res.data);
-        else setError(res.error?.message ?? 'Failed to load');
-      })
-      .catch(() => { if (!controller.signal.aborted) setError('Failed to load analytics'); })
+    apiRequest<AdminAnalytics>(`/api/admin/analytics?days=${range}`, { signal: controller.signal, fallback: 'Failed to load analytics' })
+      .then((next) => { if (!controller.signal.aborted) setData(next); })
+      .catch((err) => { if (!controller.signal.aborted) setError(failureMessage(err)); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [range]);

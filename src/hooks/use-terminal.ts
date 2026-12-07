@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useRef, useState } from 'react';
+import { fetchOrLogin } from '@/lib/fetch-or-login';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -46,7 +47,7 @@ export function useTerminal(projectId: string): UseTerminalReturn {
             abortRef.current = controller;
 
             try {
-                const res = await fetch(`/api/projects/${projectId}/terminal`, {
+                const res = await fetchOrLogin(`/api/projects/${projectId}/terminal`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ command: trimmed }),

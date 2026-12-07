@@ -10,6 +10,8 @@ import { CopyValue } from '@/components/ui/copy-value';
 import { InlineConfirm } from '@/components/ui/inline-confirm';
 import { AlertCircle, Download, KeySquare } from 'lucide-react';
 import { cn, formatDate, NETWORK_ERROR } from '@/lib/utils';
+import { apiRequest, failureMessage } from '@/lib/api-request';
+import { fetchOrLogin } from '@/lib/fetch-or-login';
 
 type Scope = 'DEPLOY' | 'FULL';
 
@@ -58,12 +60,10 @@ export function ApiTokensCard(): React.ReactElement {
 
   const load = useCallback(async (): Promise<void> => {
     try {
-      const res = await fetch('/api/tokens');
-      const data = await res.json().catch(() => null);
-      if (res.ok) setTokens(data?.data?.tokens ?? []);
-      else setError(data?.error?.message ?? 'Could not load your API tokens');
-    } catch {
-      setError(NETWORK_ERROR);
+      const data = await apiRequest<{ tokens: TokenView[] }>('/api/tokens', { fallback: 'Could not load your API tokens' });
+      setTokens(data?.tokens ?? []);
+    } catch (err) {
+      setError(failureMessage(err));
     } finally {
       setLoading(false);
     }
@@ -78,7 +78,8 @@ export function ApiTokensCard(): React.ReactElement {
     setError(null);
     setCreating(true);
     try {
-      const res = await fetch('/api/tokens', {
+      // The Response, not apiRequest: the password is cleared once any answer arrives, but kept when none does.
+      const res = await fetchOrLogin('/api/tokens', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name, scope, expiresInDays: expiry === 'never' ? null : Number(expiry), password }),
@@ -102,15 +103,10 @@ export function ApiTokensCard(): React.ReactElement {
   const handleRevoke = async (id: string): Promise<void> => {
     setError(null);
     try {
-      const res = await fetch(`/api/tokens/${id}`, { method: 'DELETE' });
-      if (!res.ok) {
-        const data = await res.json().catch(() => null);
-        setError(data?.error?.message ?? 'Could not revoke the token');
-      } else {
-        await load();
-      }
-    } catch {
-      setError(NETWORK_ERROR);
+      await apiRequest(`/api/tokens/${id}`, { method: 'DELETE', fallback: 'Could not revoke the token' });
+      await load();
+    } catch (err) {
+      setError(failureMessage(err));
     }
   };
 

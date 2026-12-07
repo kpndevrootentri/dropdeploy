@@ -3,6 +3,7 @@
  */
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import DashboardPage from '@/app/(dashboard)/dashboard/page';
+import { browser } from '@/lib/fetch-or-login';
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn(), refresh: jest.fn() }),
@@ -106,4 +107,22 @@ it('is not even asked about for an account that has projects', async () => {
   await screen.findByText('app0');
   expect(fetchMock.mock.calls.some(([url]) => url === '/api/onboarding/welcome')).toBe(false);
   expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('sends a 401 from the welcome check to login', async () => {
+  const assign = jest.spyOn(browser, 'assign').mockImplementation(() => {});
+  browser.leaving = undefined;
+  const answer = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+    url === '/api/onboarding/welcome' && init?.method !== 'POST'
+      ? ({ ok: false, status: 401, json: async () => ({}) } as never)
+      : answer(url, init));
+  try {
+    render(<DashboardPage />);
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/login?from=%2F'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  } finally {
+    fetchMock.mockImplementation(answer);
+    assign.mockRestore();
+  }
 });

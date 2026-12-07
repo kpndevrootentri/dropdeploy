@@ -28,6 +28,22 @@ it('returns data and sends a JSON body only when there is one', async () => {
   expect(global.fetch).toHaveBeenLastCalledWith('/api/cohorts', { method: 'GET' });
 });
 
+it('passes the signal on, so a caller can cancel the request', async () => {
+  global.fetch = jest.fn(async () => reply(200, async () => ({ success: true, data: 1 }))) as never;
+  const { signal } = new AbortController();
+  await apiRequest('/api/cohorts', { signal });
+  expect(global.fetch).toHaveBeenLastCalledWith('/api/cohorts', { method: 'GET', signal });
+});
+
+it('rejects when the signal aborts while the body is read', async () => {
+  const controller = new AbortController();
+  global.fetch = jest.fn(async () => reply(200, async () => {
+    controller.abort();
+    throw new DOMException('Aborted', 'AbortError');
+  })) as never;
+  await expect(apiRequest('/api/cohorts', { signal: controller.signal })).rejects.toThrow(NETWORK_ERROR);
+});
+
 it.each([
   ['the API message', reply(409, async () => ({ success: false, error: { code: 'CONFLICT', message: 'Already a member' } })), undefined, 'Already a member'],
   ['a plain string error', reply(400, async () => ({ error: 'Bad email' })), undefined, 'Bad email'],

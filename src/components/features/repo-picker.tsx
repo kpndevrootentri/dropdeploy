@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Loader2, Search, Lock, Globe, RefreshCw, GitBranch, ArrowLeft, Link2 } from 'lucide-react';
 import { useGitConnect, type GitConnect } from '@/hooks/use-git-connect';
 import { GitReconnectRequiredError } from '@/lib/errors';
+import { fetchOrLogin } from '@/lib/fetch-or-login';
 import { GIT_SOURCE_LABELS, type GitSource } from '@/lib/git-url';
 import { formatRelative, NETWORK_ERROR } from '@/lib/utils';
 
@@ -62,7 +63,7 @@ export function RepoPicker({ provider, onSelect, onBack }: RepoPickerProps): Rea
     try {
       const params = new URLSearchParams({ q, page: String(page) });
       if (refresh) params.set('refresh', '1');
-      const res = await fetch(`/api/git-providers/${provider.toLowerCase()}/repos?${params}`);
+      const res = await fetchOrLogin(`/api/git-providers/${provider.toLowerCase()}/repos?${params}`);
       const data = await res.json().catch(() => ({}));
       if (requestId !== requestRef.current) return;
       if (!res.ok) {

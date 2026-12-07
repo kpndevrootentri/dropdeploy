@@ -58,7 +58,7 @@ describe('AnalyticsPanel charts', () => {
       ],
       traffic: null,
     };
-    global.fetch = jest.fn(async () => ({ json: async () => ({ success: true, data }) })) as unknown as typeof fetch;
+    global.fetch = jest.fn(async () => ({ ok: true, status: 200, json: async () => ({ success: true, data }) })) as unknown as typeof fetch;
 
     render(<AnalyticsPanel projectId="p1" />);
     await waitFor(() => expect(screen.getAllByRole('img')).toHaveLength(3));

@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { formatDateTime, formatDuration, formatRelative, NETWORK_ERROR } from '@/lib/utils';
+import { formatDateTime, formatDuration, formatRelative } from '@/lib/utils';
+import { apiRequest, failureMessage } from '@/lib/api-request';
 import { compareUrl } from '@/lib/git-url';
 import { DeploymentFailure } from '@/components/features/deployment-failure';
 import { InlineConfirm } from '@/components/ui/inline-confirm';
@@ -62,15 +63,10 @@ function DeploymentRow({
     setActionError(null);
     setPending(path);
     try {
-      const res = await fetch(path, { method: 'POST' });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setActionError(data?.error?.message ?? fallback);
-      } else {
-        onRetried();
-      }
-    } catch {
-      setActionError(NETWORK_ERROR);
+      await apiRequest(path, { method: 'POST', fallback });
+      onRetried();
+    } catch (err) {
+      setActionError(failureMessage(err));
     } finally {
       setPending(null);
     }
@@ -274,23 +270,15 @@ export function DeploymentsPanel({
     setLoadingMore(true);
     setLoadMoreError(null);
     try {
-      const res = await fetch(
-        `/api/projects/${project.id}/deployments?skip=${allDeployments.length}&limit=${DEPLOYMENTS_PAGE_SIZE}`
+      const data = await apiRequest<{ deployments: Deployment[]; total: number; previousDeployedCommit?: string | null }>(
+        `/api/projects/${project.id}/deployments?skip=${allDeployments.length}&limit=${DEPLOYMENTS_PAGE_SIZE}`,
+        { fallback: 'Failed to load more deployments' },
       );
-      const data = await res.json() as {
-        success: boolean;
-        data?: { deployments: Deployment[]; total: number; previousDeployedCommit?: string | null };
-        error?: { message: string };
-      };
-      if (!res.ok) {
-        setLoadMoreError(data?.error?.message ?? 'Failed to load more');
-      } else if (data.data) {
-        setExtraDeployments((prev) => [...prev, ...data.data!.deployments]);
-        setDeploymentTotal(data.data.total);
-        setExtraPreviousCommit(data.data.previousDeployedCommit ?? null);
-      }
-    } catch {
-      setLoadMoreError('Failed to load more deployments');
+      setExtraDeployments((prev) => [...prev, ...data.deployments]);
+      setDeploymentTotal(data.total);
+      setExtraPreviousCommit(data.previousDeployedCommit ?? null);
+    } catch (err) {
+      setLoadMoreError(failureMessage(err));
     } finally {
       setLoadingMore(false);
     }

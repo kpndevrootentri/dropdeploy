@@ -22,6 +22,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { fetchOrLogin } from '@/lib/fetch-or-login';
 import { DEFAULT_PAGE_SIZE, type Page } from '@/lib/pagination';
 
 export interface PaginatedListOptions {
@@ -148,7 +149,7 @@ export function usePaginatedList<T, M = undefined>(
       // Keep the last good page only for this same view (a failed poll); another view's rows must not show under new controls.
       setLoaded((prev) => (prev?.url === url ? prev : null));
     };
-    const done: Promise<void> = fetch(url, { signal: ctrl.signal })
+    const done: Promise<void> = fetchOrLogin(url, { signal: ctrl.signal })
       .then(async (res) => {
         const body: Body<T, M> = await res.json().catch(() => null);
         // A newer request started: its answer wins, even if this one arrives later.

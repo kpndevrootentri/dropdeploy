@@ -7,6 +7,7 @@ import { Loader2 } from 'lucide-react';
 import type { WorkerHeartbeat } from '@/lib/worker-health';
 import type { DiskUsage, SiteDiskUsage } from '@/lib/disk-usage';
 import { ProjectDetailsDrawer } from '@/components/admin/project-details-drawer';
+import { apiRequest, failureMessage } from '@/lib/api-request';
 import { formatBytes, formatDateTime, formatStatus } from '@/lib/utils';
 
 const REFRESH_MS = 20_000;
@@ -46,15 +47,13 @@ export default function AdminSystemPage(): React.ReactElement {
   const [detailsFor, setDetailsFor] = useState<SiteRow['project'] | null>(null);
 
   const load = useCallback(() => {
-    fetch('/api/admin/system')
-      .then((r) => r.json())
-      .then((body) => {
-        if (!body.success) throw new Error(body?.error?.message ?? body?.error ?? 'Failed to load system status');
-        setStatus(body.data);
+    apiRequest<SystemStatus>('/api/admin/system', { fallback: 'Failed to load system status' })
+      .then((data) => {
+        setStatus(data);
         setError(null);
         setCheckedAt(new Date());
       })
-      .catch((err: Error) => setError(err.message || 'Failed to load system status'));
+      .catch((err) => setError(failureMessage(err)));
   }, []);
 
   useEffect(() => {
