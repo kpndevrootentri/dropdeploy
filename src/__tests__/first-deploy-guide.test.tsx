@@ -93,8 +93,8 @@ it('spotlights the drop zone for files, and Esc clears it', async () => {
 
   const zone = document.querySelector<HTMLElement>('[data-tour="drop_zone"]');
   expect(document.activeElement).toBe(zone);
-  // Raised above the spotlight's click-catcher, so it stays clickable in the cut-out.
-  expect(zone?.className).toContain('z-[95]');
+  // Its wrapper is raised above the spotlight's click-catcher, so it stays clickable in the cut-out.
+  expect(zone?.parentElement?.className).toContain('z-[95]');
   await waitFor(() => expect(document.querySelector('[data-spotlight]')).not.toBeNull());
   expect(screen.queryByRole('dialog')).toBeNull();
 

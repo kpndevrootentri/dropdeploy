@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import type JSZip from 'jszip';
 import { Button } from '@/components/ui/button';
@@ -84,48 +84,82 @@ async function readAllDirectoryEntries(reader: FileSystemDirectoryReader): Promi
   return all;
 }
 
-const BUILD_OUTPUT_HINT = 'Drop your build output folder (dist, build or out) instead.';
+const BUILD_OUTPUT_HINT = 'Use your build output folder (dist, build or out) instead.';
 
-/** A dropped folder that cannot be published as it is; the message says why. */
+const EMPTY_FOLDER = `This folder has no files to publish. ${BUILD_OUTPUT_HINT}`;
+
+/** A dropped or picked folder that cannot be published as it is; the message says why. */
 class UnpublishableFolderError extends Error {}
 
-/** The zip being built for one drop, with running totals checked against the server's limits. */
+/** The zip being built for one folder, with running totals checked against the server's limits. */
 interface SiteZip {
   zip: JSZip;
-  /** The zip folder the server publishes from: the dropped folder, or '' for several dropped items. */
+  /** The zip folder the server publishes from: the dropped or picked folder, or '' for several dropped items. */
   root: string;
   bytes: number;
   files: number;
 }
 
-/** Adds the entry's files to the site zip, stopping as soon as the server would refuse it. */
-async function readAllFilesFromEntry(entry: FileSystemEntry, site: SiteZip, basePath = ''): Promise<void> {
-  if (entry.isFile) {
-    site.files += 1;
-    if (site.files > UPLOAD_MAX_FILES) {
-      throw new UnpublishableFolderError(`Your site has more than ${UPLOAD_MAX_FILES} files. ${BUILD_OUTPUT_HINT}`);
-    }
-    const file = await new Promise<File>((resolve, reject) => (entry as FileSystemFileEntry).file(resolve, reject));
-    site.bytes += file.size;
-    if (site.bytes > UPLOAD_MAX_EXTRACTED_BYTES) {
-      throw new UnpublishableFolderError(`Your site is over ${formatBytes(UPLOAD_MAX_EXTRACTED_BYTES)}. ${BUILD_OUTPUT_HINT}`);
-    }
-    site.zip.file(basePath ? `${basePath}/${entry.name}` : entry.name, file);
-    return;
+/** A dropped or picked folder, or several dropped items, waiting to be zipped as one site. */
+interface FolderSource {
+  root: string;
+  addTo: (site: SiteZip) => Promise<void>;
+}
+
+/** Adds one file to the site zip, stopping as soon as the server would refuse it. */
+async function addSiteFile(site: SiteZip, path: string, getFile: () => Promise<File>): Promise<void> {
+  site.files += 1;
+  if (site.files > UPLOAD_MAX_FILES) {
+    throw new UnpublishableFolderError(`Your site has more than ${UPLOAD_MAX_FILES} files. ${BUILD_OUTPUT_HINT}`);
   }
+  const file = await getFile();
+  site.bytes += file.size;
+  if (site.bytes > UPLOAD_MAX_EXTRACTED_BYTES) {
+    throw new UnpublishableFolderError(`Your site is over ${formatBytes(UPLOAD_MAX_EXTRACTED_BYTES)}. ${BUILD_OUTPUT_HINT}`);
+  }
+  site.zip.file(path, file);
+}
+
+/** Whether to read a folder found at `parentPath`; throws for one that marks a project folder. */
+function shouldReadFolder(name: string, parentPath: string, site: SiteZip): boolean {
   // Never part of a static site.
-  if (!entry.isDirectory || entry.name === '.git') return;
+  if (name === '.git') return false;
   // At the site root it marks a project folder; skipping it would publish the unbuilt source index.html
   // as a blank site. Deeper ones are site files (an Expo web export keeps fonts in assets/node_modules).
-  if (entry.name === 'node_modules' && basePath === site.root) {
+  if (name === 'node_modules' && parentPath === site.root) {
     throw new UnpublishableFolderError(`This looks like your project folder, not its build output. ${BUILD_OUTPUT_HINT}`);
   }
-  const dirPath = basePath ? `${basePath}/${entry.name}` : entry.name;
+  return true;
+}
+
+/** Adds the dropped entry's files to the site zip. */
+async function readAllFilesFromEntry(entry: FileSystemEntry, site: SiteZip, basePath = ''): Promise<void> {
+  const path = basePath ? `${basePath}/${entry.name}` : entry.name;
+  if (entry.isFile) {
+    await addSiteFile(site, path, () => new Promise<File>((resolve, reject) => (entry as FileSystemFileEntry).file(resolve, reject)));
+    return;
+  }
+  if (!entry.isDirectory || !shouldReadFolder(entry.name, basePath, site)) return;
   const children = await readAllDirectoryEntries((entry as FileSystemDirectoryEntry).createReader());
   for (const child of children) {
-    await readAllFilesFromEntry(child, site, dirPath);
+    await readAllFilesFromEntry(child, site, path);
   }
 }
+
+/** Adds a picked folder's files ("folder/sub/file") to the site zip, checking each folder on a path as a drop would. */
+async function addPickedFiles(files: File[], site: SiteZip): Promise<void> {
+  for (const file of files) {
+    const folders = file.webkitRelativePath.split('/').slice(0, -1);
+    if (folders.every((name, i) => shouldReadFolder(name, folders.slice(0, i).join('/'), site))) {
+      await addSiteFile(site, file.webkitRelativePath, async () => file);
+    }
+  }
+}
+
+// Directory inputs exist only in the browser; false while server rendering.
+const noSubscribe = (): (() => void) => () => {};
+const supportsFolderPicker = (): boolean => 'webkitdirectory' in HTMLInputElement.prototype;
+const noFolderPickerOnServer = (): boolean => false;
 
 export function DragDropZone({
   onSuccess,
@@ -151,16 +185,19 @@ export function DragDropZone({
   const canCreateRef = useRef(canCreate);
   canCreateRef.current = canCreate;
   const fileInputRef = useRef<HTMLInputElement>(null);
-  // State rather than a ref: the spotlight needs the element as a prop.
-  const [zone, setZone] = useState<HTMLButtonElement | null>(null);
+  const folderInputRef = useRef<HTMLInputElement>(null);
+  const canPickFolder = useSyncExternalStore(noSubscribe, supportsFolderPicker, noFolderPickerOnServer);
+  // State rather than a ref: the spotlight needs the element as a prop. It wraps the zone and Choose a folder.
+  const [zone, setZone] = useState<HTMLDivElement | null>(null);
+  const zoneButtonRef = useRef<HTMLButtonElement>(null);
   const descriptionId = useId();
   const noteId = useId();
   // A ref, so a parent passing a new function each render does not re-scroll the zone.
   const onDismissRef = useRef(onDismissHighlight);
   onDismissRef.current = onDismissHighlight;
   const dragCounterRef = useRef(0);
-  // The dropped folder, or several dropped items, to zip as one site — avoids the window global slot.
-  const entriesRef = useRef<FileSystemEntry[]>([]);
+  // The folder to zip as one site — avoids the window global slot.
+  const folderRef = useRef<FolderSource | null>(null);
   // XHR ref for aborting in-flight uploads on unmount.
   const xhrRef = useRef<XMLHttpRequest | null>(null);
   const mountedRef = useRef(true);
@@ -170,7 +207,7 @@ export function DragDropZone({
     const behavior = prefersReducedMotion() ? 'auto' : 'smooth';
     zone.scrollIntoView({ block: 'center', behavior });
     // Focused so Enter opens the file browser for keyboard users.
-    zone.focus({ preventScroll: true });
+    zoneButtonRef.current?.focus({ preventScroll: true });
 
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') onDismissRef.current?.();
@@ -267,7 +304,12 @@ export function DragDropZone({
         showDropError('Include an index.html (your home page) when you drop several files, or drop one HTML page on its own.');
         return;
       }
-      entriesRef.current = entries;
+      folderRef.current = {
+        root: isSeveral ? '' : entries[0].name,
+        addTo: async (site) => {
+          for (const entry of entries) await readAllFilesFromEntry(entry, site);
+        },
+      };
       showDropped(
         { file: null, folderName: isSeveral ? `${entries[0].name} and ${entries.length - 1} more` : entries[0].name, isFolder: true },
         isSeveral ? null : entries[0].name,
@@ -284,6 +326,23 @@ export function DragDropZone({
     if (file) openFile(file, 'Only ZIP files and HTML files are supported');
   }, [openFile]);
 
+  const handleFolderInputChange = useCallback((e: React.ChangeEvent<HTMLInputElement>): void => {
+    const files = Array.from(e.target.files ?? []);
+    // Every path starts with the picked folder's name, which is the site root as for a dropped folder.
+    const root = files[0]?.webkitRelativePath.split('/')[0];
+    // Some browsers expose webkitdirectory yet pick one plain file (no folder path): treat it as browsed.
+    if (!root && files.length === 1) {
+      openFile(files[0], 'Only ZIP files and HTML files are supported');
+      return;
+    }
+    if (!root) {
+      showDropError(EMPTY_FOLDER);
+      return;
+    }
+    folderRef.current = { root, addTo: (site) => addPickedFiles(files, site) };
+    showDropped({ file: null, folderName: root, isFolder: true }, root);
+  }, [openFile, showDropError, showDropped]);
+
   const handleDeploy = useCallback(async (): Promise<void> => {
     if (!droppedFile && uploadState !== 'error') return;
     if (!targetId && (projectName.trim().length < 3 || !canCreateRef.current)) return;
@@ -296,17 +355,16 @@ export function DragDropZone({
     if (droppedFile?.isFolder) {
       setUploadState('zipping');
       try {
-        const entries = entriesRef.current;
-        if (entries.length === 0) {
+        const folder = folderRef.current;
+        if (!folder) {
           setUploadState('error');
           setErrorMessage('Folder reference lost — please drop the folder again.');
           return;
         }
         const { default: JSZip } = await import('jszip');
-        const site: SiteZip = { zip: new JSZip(), root: entries.length > 1 ? '' : entries[0].name, bytes: 0, files: 0 };
-        for (const entry of entries) {
-          await readAllFilesFromEntry(entry, site);
-        }
+        const site: SiteZip = { zip: new JSZip(), root: folder.root, bytes: 0, files: 0 };
+        await folder.addTo(site);
+        if (site.files === 0) throw new UnpublishableFolderError(EMPTY_FOLDER);
         const blob = await site.zip.generateAsync(
           { type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } },
           ({ percent }) => setUploadProgress(Math.round(percent)),
@@ -406,6 +464,9 @@ export function DragDropZone({
     setResultUrl(null);
     setTargetId(null);
     if (fileInputRef.current) fileInputRef.current.value = '';
+    if (folderInputRef.current) folderInputRef.current.value = '';
+    // A picked folder holds every File the browser listed; let it go once the modal closes.
+    folderRef.current = null;
   }, []);
 
   const fileIcon = droppedFile?.isFolder
@@ -449,125 +510,153 @@ export function DragDropZone({
 
       {isSpotlit && zone && <Spotlight target={zone} onOutsideClick={onDismissHighlight} />}
 
-      {/* Main drop zone */}
-      <button
-        ref={setZone}
-        type="button"
-        onClick={() => !disabled && fileInputRef.current?.click()}
-        disabled={disabled}
-        // The file picker takes one ZIP or HTML file; folders can only be dropped.
-        aria-label="Browse files: choose a ZIP file or HTML page to publish"
-        aria-describedby={showNote ? `${descriptionId} ${noteId}` : descriptionId}
-        data-tour="drop_zone"
-        className={cn(
-          'group w-full rounded-2xl border-2 border-dashed transition-all duration-200 text-left',
-          'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2',
-          // Above the spotlight's click-catcher (z-[90]), so it stays clickable inside the cut-out.
-          isSpotlit && 'relative z-[95]',
-          disabled
-            ? 'cursor-not-allowed border-border/30 bg-muted/20 opacity-60'
-            : dropState === 'dragging'
-              ? 'border-primary bg-primary/5 scale-[1.005]'
-              : 'border-border/50 bg-gradient-to-b from-muted/30 to-muted/10 hover:border-primary/50 hover:bg-primary/[0.03] hover:scale-[1.002] cursor-pointer'
-        )}
-      >
-        <div className="flex flex-col items-center gap-5 px-6 py-10 text-center">
-          {/* Icon */}
-          <div className={cn(
-            'rounded-2xl p-4 transition-colors duration-200',
+      {/* Above the spotlight's click-catcher (z-[90]), so both buttons stay clickable inside the cut-out. */}
+      <div ref={setZone} className={cn(isSpotlit && 'relative z-[95]')}>
+        {/* Main drop zone */}
+        <button
+          ref={zoneButtonRef}
+          type="button"
+          onClick={() => !disabled && fileInputRef.current?.click()}
+          disabled={disabled}
+          // The file picker takes one ZIP or HTML file; a folder is dropped, or chosen with the button below where the browser can.
+          aria-label={canPickFolder
+            ? 'Browse files: choose a ZIP file or HTML page to publish, or use Choose a folder for a site folder'
+            : 'Browse files: choose a ZIP file or HTML page to publish'}
+          aria-describedby={showNote ? `${descriptionId} ${noteId}` : descriptionId}
+          data-tour="drop_zone"
+          className={cn(
+            'group w-full rounded-2xl border-2 border-dashed transition-all duration-200 text-left',
+            'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2',
             disabled
-              ? 'bg-muted/50'
+              ? 'cursor-not-allowed border-border/30 bg-muted/20 opacity-60'
               : dropState === 'dragging'
-                ? 'bg-primary/15'
-                : 'bg-muted/60 group-hover:bg-primary/10'
-          )}>
-            <CloudUpload className={cn(
-              'h-10 w-10 transition-colors duration-200',
+                ? 'border-primary bg-primary/5 scale-[1.005]'
+                : 'border-border/50 bg-gradient-to-b from-muted/30 to-muted/10 hover:border-primary/50 hover:bg-primary/[0.03] hover:scale-[1.002] cursor-pointer'
+          )}
+        >
+          <div className="flex flex-col items-center gap-5 px-6 py-10 text-center">
+            {/* Icon */}
+            <div className={cn(
+              'rounded-2xl p-4 transition-colors duration-200',
               disabled
-                ? 'text-muted-foreground/40'
+                ? 'bg-muted/50'
                 : dropState === 'dragging'
-                  ? 'text-primary animate-bounce'
-                  : 'text-muted-foreground group-hover:text-primary'
-            )} />
-          </div>
-
-          {/* Headline */}
-          <div className="space-y-2">
-            <p className={cn(
-              'text-lg font-semibold',
-              disabled ? 'text-muted-foreground' : 'text-foreground'
+                  ? 'bg-primary/15'
+                  : 'bg-muted/60 group-hover:bg-primary/10'
             )}>
-              {dropState === 'dragging' ? 'Release to publish your site' : 'Publish your site in seconds'}
-            </p>
-            <p id={descriptionId} className="text-sm text-muted-foreground max-w-sm mx-auto leading-relaxed">
-              {disabled
-                ? 'Project quota reached — contact an admin to create more projects'
-                : !canCreate
-                  ? 'Project quota reached — you can still drop a new version of one of your sites.'
-                  : 'Drop a site folder, ZIP file or HTML page here, or browse for a ZIP or HTML file. No setup required.'}
-            </p>
-          </div>
-
-          {/* Supported type pills */}
-          {!disabled && (
-            <div className="flex flex-wrap items-center justify-center gap-2">
-              {[
-                { icon: <Folder className="h-3.5 w-3.5" />, label: 'Site folder' },
-                { icon: <FileArchive className="h-3.5 w-3.5" />, label: 'ZIP file' },
-                { icon: <FileCode className="h-3.5 w-3.5" />, label: 'HTML page' },
-              ].map(({ icon, label }) => (
-                <span
-                  key={label}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-border/60 bg-background px-3 py-1 text-xs text-muted-foreground shadow-xs"
-                >
-                  {icon}
-                  {label}
-                </span>
-              ))}
+              <CloudUpload className={cn(
+                'h-10 w-10 transition-colors duration-200',
+                disabled
+                  ? 'text-muted-foreground/40'
+                  : dropState === 'dragging'
+                    ? 'text-primary animate-bounce'
+                    : 'text-muted-foreground group-hover:text-primary'
+              )} />
             </div>
-          )}
 
-          {/* Browse button */}
-          {!disabled && (
-            <div
-              className={cn(
-                'inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-medium transition-all duration-150',
-                'bg-primary text-primary-foreground shadow-xs',
-                'group-hover:shadow-md group-hover:brightness-105',
-                dropState === 'dragging' && 'opacity-0 pointer-events-none'
-              )}
-              aria-hidden="true"
-            >
-              <Upload className="h-4 w-4" />
-              Browse files
+            {/* Headline */}
+            <div className="space-y-2">
+              <p className={cn(
+                'text-lg font-semibold',
+                disabled ? 'text-muted-foreground' : 'text-foreground'
+              )}>
+                {dropState === 'dragging' ? 'Release to publish your site' : 'Publish your site in seconds'}
+              </p>
+              <p id={descriptionId} className="text-sm text-muted-foreground max-w-sm mx-auto leading-relaxed">
+                {disabled
+                  ? 'Project quota reached — contact an admin to create more projects'
+                  : !canCreate
+                    ? 'Project quota reached — you can still drop a new version of one of your sites.'
+                    : canPickFolder
+                      ? 'Drop a site folder, ZIP file or HTML page here, browse for a ZIP or HTML file, or choose a folder. No setup required.'
+                      : 'Drop a site folder, ZIP file or HTML page here, or browse for a ZIP or HTML file. No setup required.'}
+              </p>
             </div>
-          )}
 
-          {/* Pre-built note */}
-          {showNote && (
-            <div className="flex flex-col items-center gap-1.5">
-              <div id={noteId} className="flex items-start gap-1.5 rounded-lg border border-amber-200/70 bg-amber-50/60 dark:border-amber-900/50 dark:bg-amber-950/20 px-3.5 py-2 max-w-sm text-left">
-                <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
-                <div className="space-y-0.5">
-                  <p className="text-xs font-medium text-amber-800 dark:text-amber-300">Drop built output only — not source code</p>
-                  <p className="text-xs text-warning">
-                    React / Vite → zip <code className="font-mono">dist/</code> &nbsp;·&nbsp; Next.js → zip <code className="font-mono">out/</code> (not <code className="font-mono">.next/</code>) &nbsp;·&nbsp; AI tools → drop as-is
-                  </p>
+            {/* Supported type pills */}
+            {!disabled && (
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                {[
+                  { icon: <Folder className="h-3.5 w-3.5" />, label: 'Site folder' },
+                  { icon: <FileArchive className="h-3.5 w-3.5" />, label: 'ZIP file' },
+                  { icon: <FileCode className="h-3.5 w-3.5" />, label: 'HTML page' },
+                ].map(({ icon, label }) => (
+                  <span
+                    key={label}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-border/60 bg-background px-3 py-1 text-xs text-muted-foreground shadow-xs"
+                  >
+                    {icon}
+                    {label}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {/* Browse button */}
+            {!disabled && (
+              <div
+                className={cn(
+                  'inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-medium transition-all duration-150',
+                  'bg-primary text-primary-foreground shadow-xs',
+                  'group-hover:shadow-md group-hover:brightness-105',
+                  dropState === 'dragging' && 'opacity-0 pointer-events-none'
+                )}
+                aria-hidden="true"
+              >
+                <Upload className="h-4 w-4" />
+                Browse files
+              </div>
+            )}
+
+            {/* Pre-built note */}
+            {showNote && (
+              <div className="flex flex-col items-center gap-1.5">
+                <div id={noteId} className="flex items-start gap-1.5 rounded-lg border border-amber-200/70 bg-amber-50/60 dark:border-amber-900/50 dark:bg-amber-950/20 px-3.5 py-2 max-w-sm text-left">
+                  <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                  <div className="space-y-0.5">
+                    <p className="text-xs font-medium text-amber-800 dark:text-amber-300">Drop built output only — not source code</p>
+                    <p className="text-xs text-warning">
+                      React / Vite → zip <code className="font-mono">dist/</code> &nbsp;·&nbsp; Next.js → zip <code className="font-mono">out/</code> (not <code className="font-mono">.next/</code>) &nbsp;·&nbsp; AI tools → drop as-is
+                    </p>
+                  </div>
                 </div>
               </div>
-            </div>
-          )}
-        </div>
+            )}
+          </div>
 
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".zip,.html,.htm"
-          className="hidden"
-          onChange={handleFileInputChange}
-          tabIndex={-1}
-        />
-      </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".zip,.html,.htm"
+            className="hidden"
+            onChange={handleFileInputChange}
+            tabIndex={-1}
+          />
+        </button>
+
+        {/* Outside the zone: a button cannot hold another, and the input's click must not reach the zone's file picker. */}
+        {canPickFolder && !disabled && (
+          <div className="mt-3 flex justify-center">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => folderInputRef.current?.click()}
+              aria-describedby={showNote ? noteId : undefined}
+            >
+              <Folder />
+              Choose a folder
+            </Button>
+            <input
+              ref={folderInputRef}
+              type="file"
+              webkitdirectory=""
+              className="hidden"
+              onChange={handleFolderInputChange}
+              tabIndex={-1}
+            />
+          </div>
+        )}
+      </div>
 
       {/* Deploy modal */}
       <Dialog
