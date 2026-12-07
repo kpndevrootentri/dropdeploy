@@ -127,3 +127,15 @@ it('loads the new server values into the General form after a refresh', () => {
   expect((screen.getByLabelText('Project name') as HTMLInputElement).value).toBe('shop-renamed');
   expect((screen.getByLabelText('Branch') as HTMLInputElement).value).toBe('dev');
 });
+
+it('enables Delete project once the name is typed, ignoring surrounding spaces and case', () => {
+  renderPanel(project({ name: 'my-project' }));
+  const field = screen.getByLabelText('Type my-project to confirm');
+  const deleteButton = (): HTMLButtonElement => screen.getByRole<HTMLButtonElement>('button', { name: 'Delete project' });
+
+  expect(deleteButton().disabled).toBe(true);
+  fireEvent.change(field, { target: { value: 'my-projec' } });
+  expect(deleteButton().disabled).toBe(true);
+  fireEvent.change(field, { target: { value: '  My-Project ' } });
+  expect(deleteButton().disabled).toBe(false);
+});

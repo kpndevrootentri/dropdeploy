@@ -6,6 +6,7 @@ import { adminService } from '@/services/admin';
 import { forEachItem } from '@/services/admin/admin-tools.service';
 import { handleApiError } from '@/lib/api-error';
 import { NotFoundError, ValidationError } from '@/lib/errors';
+import { matchesConfirmWord } from '@/lib/utils';
 
 /** Typed by the admin in the UI; required here too, so a stray request cannot bulk-delete. */
 const BULK_DELETE_CONFIRMATION = 'DELETE';
@@ -34,7 +35,7 @@ export async function POST(
     if (action === 'stop') run = (id) => adminService.stopContainer(id, session.userId);
     else if (action === 'redeploy') run = (id) => adminService.forceRedeploy(id, session.userId);
     else if (action === 'delete') {
-      if (confirm !== BULK_DELETE_CONFIRMATION) {
+      if (!matchesConfirmWord(confirm, BULK_DELETE_CONFIRMATION)) {
         throw new ValidationError(`Type ${BULK_DELETE_CONFIRMATION} to confirm a bulk delete`);
       }
       run = (id) => adminService.deleteProject(id, session.userId);

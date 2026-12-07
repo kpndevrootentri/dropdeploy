@@ -30,20 +30,20 @@ describe('ConfirmDialog', () => {
     expect(onConfirm).not.toHaveBeenCalled();
   });
 
-  it('keeps Confirm disabled until the exact word is typed, and focuses the word field', async () => {
-    const { onConfirm, onClose } = renderDialog({ confirmWord: 'shop' });
-    const field = screen.getByLabelText('Type shop to confirm');
+  it('keeps Confirm disabled until the word is typed, ignoring spaces and case, and focuses the word field', async () => {
+    const { onConfirm, onClose } = renderDialog({ confirmWord: 'my-project' });
+    const field = screen.getByLabelText('Type my-project to confirm');
     await waitFor(() => expect(document.activeElement).toBe(field));
 
     expect(confirmButton().disabled).toBe(true);
-    fireEvent.change(field, { target: { value: 'Shop' } });
+    fireEvent.change(field, { target: { value: 'my-projec' } });
     expect(confirmButton().disabled).toBe(true);
-    fireEvent.change(field, { target: { value: 'shop' } });
+    fireEvent.change(field, { target: { value: '  My-Project ' } });
     expect(confirmButton().disabled).toBe(false);
 
     await act(async () => { fireEvent.click(confirmButton()); });
-    // The typed word goes to the action, so it can forward it to a server-side check.
-    expect(onConfirm).toHaveBeenCalledWith('shop');
+    // The typed word goes to the action as typed, so a server-side check can apply the same match.
+    expect(onConfirm).toHaveBeenCalledWith('  My-Project ');
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 

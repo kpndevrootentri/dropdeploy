@@ -5,6 +5,7 @@ import { getSession } from '@/lib/get-session';
 import { requireContributor } from '@/lib/require-contributor';
 import { adminService } from '@/services/admin';
 import { handleApiError } from '@/lib/api-error';
+import { matchesConfirmWord } from '@/lib/utils';
 
 /** What the admin must type before anything is queued (matches the dialog). Not exported: route files may only export handlers. */
 const REDEPLOY_ALL_CONFIRMATION = 'redeploy all';
@@ -18,7 +19,7 @@ const redeployAllSchema = z
     /** The eligible ids from the preview; required to queue, so nothing the admin did not see is rebuilt. */
     projectIds: z.array(z.string().max(64)).max(10_000).optional(),
   })
-  .refine((b) => b.dryRun || b.confirm === REDEPLOY_ALL_CONFIRMATION, {
+  .refine((b) => b.dryRun || matchesConfirmWord(b.confirm, REDEPLOY_ALL_CONFIRMATION), {
     message: `Type "${REDEPLOY_ALL_CONFIRMATION}" to confirm`,
     path: ['confirm'],
   })

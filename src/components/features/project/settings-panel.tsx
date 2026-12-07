@@ -13,7 +13,7 @@ import { CopyValue } from '@/components/ui/copy-value';
 import { NotificationsPanel } from '@/components/features/notifications-panel';
 import { AccessListPanel } from '@/components/features/access-list-panel';
 import { AddToBatchCard } from '@/components/features/add-to-batch-card';
-import { cn } from '@/lib/utils';
+import { cn, matchesConfirmWord } from '@/lib/utils';
 import { apiRequest, failureMessage } from '@/lib/api-request';
 import type { GitLabWebhookSetup } from '@/services/webhook';
 import { PROJECT_TYPES } from '@/types/project.types';
@@ -463,7 +463,7 @@ export function SettingsPanel({
 
           <Button
             variant="destructive"
-            disabled={deleteConfirm !== project.name || deleting}
+            disabled={!matchesConfirmWord(deleteConfirm, project.name) || deleting}
             onClick={handleDelete}
           >
             {deleting ? (

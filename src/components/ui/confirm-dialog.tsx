@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input, CODE_FIELD_PROPS } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { matchesConfirmWord } from '@/lib/utils';
 
 interface ConfirmDialogProps {
   title: string;
@@ -13,7 +14,7 @@ interface ConfirmDialogProps {
   description: React.ReactNode;
   confirmLabel: string;
   destructive?: boolean;
-  /** When set, Confirm stays disabled until exactly this is typed. */
+  /** When set, Confirm stays disabled until this is typed (spaces around it and letter case are ignored). */
   confirmWord?: string;
   /** Extra content between the description and the buttons. */
   children?: React.ReactNode;
@@ -88,7 +89,7 @@ export function ConfirmDialog({
           <Button variant="outline" disabled={pending} onClick={onClose}>Cancel</Button>
           <Button
             variant={destructive ? 'destructive' : 'default'}
-            disabled={pending || (confirmWord !== undefined && typed !== confirmWord)}
+            disabled={pending || (confirmWord !== undefined && !matchesConfirmWord(typed, confirmWord))}
             onClick={() => void runConfirmed()}
           >
             {pending && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}

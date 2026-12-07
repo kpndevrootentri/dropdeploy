@@ -7,6 +7,7 @@ import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { PROJECT_TYPES } from '@/types/project.types';
 import { apiRequest, failureMessage } from '@/lib/api-request';
+import { matchesConfirmWord } from '@/lib/utils';
 
 const CONFIRMATION = 'redeploy all';
 const SOURCES = ['GITHUB', 'GITLAB', 'UPLOAD'];
@@ -184,7 +185,7 @@ export function RedeployAllDialog({
               {plan ? (
                 <Button
                   variant="destructive"
-                  disabled={busy || plan.eligible.length === 0 || confirm !== CONFIRMATION}
+                  disabled={busy || plan.eligible.length === 0 || !matchesConfirmWord(confirm, CONFIRMATION)}
                   onClick={() => void run(false)}
                 >
                   {busy ? 'Queuing…' : `Redeploy ${plan.eligible.length} project${plan.eligible.length === 1 ? '' : 's'}`}
