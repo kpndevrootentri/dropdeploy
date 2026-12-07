@@ -25,6 +25,9 @@ interface ConfirmDialogProps {
   onClose: () => void;
 }
 
+/** A question for the dialog, for a page that keeps the open one in state: Confirm runs onConfirm, whose failure the dialog shows. */
+export type ConfirmAsk = Omit<ConfirmDialogProps, 'onClose'>;
+
 /**
  * Asks before an action. Render it only while asking: mounting opens it, so every ask starts with an
  * empty word and no old error. Initial focus lands on Cancel, or on the word field when there is one.

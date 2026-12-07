@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { toast } from 'sonner';
 import { ExternalLink, Eye, EyeOff, Loader2, Star } from 'lucide-react';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { apiRequest } from '@/lib/api-request';
 
 interface AdminShowcase {
@@ -21,6 +22,7 @@ export default function AdminShowcasePage(): React.ReactElement {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [acting, setActing] = useState<string | null>(null);
+  const [unpublishing, setUnpublishing] = useState<AdminShowcase | null>(null);
 
   const load = useCallback(() => {
     apiRequest<AdminShowcase[]>('/api/admin/showcase')
@@ -31,17 +33,18 @@ export default function AdminShowcasePage(): React.ReactElement {
 
   useEffect(load, [load]);
 
-  const setFlags = async (s: AdminShowcase, flags: { isPublished?: boolean; featured?: boolean }): Promise<void> => {
+  // Throws on failure, so the unpublish dialog can show it.
+  const patchFlags = async (s: AdminShowcase, flags: { isPublished?: boolean; featured?: boolean }): Promise<void> => {
     setActing(s.projectId);
     try {
       await apiRequest(`/api/admin/showcase/${s.projectId}`, { method: 'PATCH', body: flags });
       load();
-    } catch (e) {
-      toast.error((e as Error).message);
     } finally {
       setActing(null);
     }
   };
+  const setFlags = (s: AdminShowcase, flags: { isPublished?: boolean; featured?: boolean }): Promise<void> =>
+    patchFlags(s, flags).catch((e: Error) => { toast.error(e.message); });
 
   if (loading) return <p className="text-sm text-muted-foreground">Loading…</p>;
   if (error) return <p className="text-sm text-destructive" role="alert">{error}</p>;
@@ -92,10 +95,7 @@ export default function AdminShowcasePage(): React.ReactElement {
                       <button
                         type="button"
                         disabled={acting !== null}
-                        onClick={() => {
-                          if (s.isPublished && !confirm(`Unpublish "${s.project.name}" from Explore?`)) return;
-                          void setFlags(s, { isPublished: !s.isPublished });
-                        }}
+                        onClick={() => { if (s.isPublished) setUnpublishing(s); else void setFlags(s, { isPublished: true }); }}
                         className="inline-flex items-center gap-1 px-2 py-1.5 rounded-md text-xs text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30"
                       >
                         {s.isPublished ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
@@ -123,6 +123,16 @@ export default function AdminShowcasePage(): React.ReactElement {
           </tbody>
         </table>
       </div>
+      {unpublishing && (
+        <ConfirmDialog
+          title={`Unpublish "${unpublishing.project.name}" from Explore?`}
+          description="You or its owner can republish it later."
+          confirmLabel="Unpublish"
+          destructive
+          onConfirm={() => patchFlags(unpublishing, { isPublished: false })}
+          onClose={() => setUnpublishing(null)}
+        />
+      )}
     </div>
   );
 }

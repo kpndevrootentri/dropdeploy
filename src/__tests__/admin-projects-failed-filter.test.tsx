@@ -51,7 +51,6 @@ beforeEach(() => {
   rows = [project('p-failed', 'broken-site', 'FAILED'), project('p-live', 'ok-site', 'DEPLOYED')];
   total = undefined;
   bulkBody = undefined;
-  jest.spyOn(window, 'confirm').mockReturnValue(true);
   fetchMock.mockReset();
   // A fake server: it filters and searches, and counts failed projects across the whole platform.
   fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
@@ -123,6 +122,8 @@ it('clears the ticks when the filter changes, so a bulk action never reaches a r
 
   const bar = screen.getByText('1 selected').parentElement!;
   fireEvent.click(within(bar).getByRole('button', { name: 'Redeploy' }));
+  expect(bulkBody).toBeUndefined();
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Redeploy 1' }));
   await waitFor(() => expect(bulkBody).toEqual({ projectIds: ['p-failed'] }));
 });
 
@@ -243,7 +244,6 @@ it.each([
 it('runs Stop and Delete only once confirmed, and Delete only with the project slug typed', async () => {
   mockQuery = '';
   rows = [{ ...project('p-live', 'ok-site', 'DEPLOYED'), slug: 'ok-site-a1' }];
-  (window.confirm as jest.Mock).mockClear();
   render(<AdminProjectsPage />);
   const row = (await screen.findByText('ok-site')).closest('tr')!;
   const actions = () => fetchMock.mock.calls.filter(([, init]) => init?.method);
@@ -263,7 +263,6 @@ it('runs Stop and Delete only once confirmed, and Delete only with the project s
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 
   expect(actions()).toHaveLength(0);
-  expect(window.confirm).not.toHaveBeenCalled();
 });
 
 it('pauses the poll during a row action, so a tick cannot cut its reload short and free the row early', async () => {

@@ -1,7 +1,8 @@
 /**
  * @jest-environment jsdom
  */
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { toast } from 'sonner';
 import AdminSettingsPage from '@/app/(dashboard)/dashboard/admin/settings/page';
 
 jest.mock('sonner', () => ({ toast: { error: jest.fn(), success: jest.fn(), info: jest.fn() } }));
@@ -11,15 +12,18 @@ const settings = {
   proxyHitRetentionDays: 90, cohortsEnabled: false, publicRegistrationAllowed: true,
 };
 let patches: unknown[] = [];
+let patchReply: { ok: boolean; body: unknown };
 
 beforeEach(() => {
+  jest.clearAllMocks();
   patches = [];
+  patchReply = { ok: true, body: { success: true, data: settings } };
   global.fetch = jest.fn(async (_url: string, init?: RequestInit) => {
-    if (init?.method === 'PATCH') patches.push(JSON.parse(String(init.body)));
-    return { ok: true, json: async () => ({ success: true, data: settings }) };
+    if (init?.method !== 'PATCH') return { ok: true, json: async () => ({ success: true, data: settings }) };
+    patches.push(JSON.parse(String(init.body)));
+    return { ok: patchReply.ok, json: async () => patchReply.body };
   }) as unknown as typeof fetch;
 });
-afterEach(() => jest.restoreAllMocks());
 
 const saveRetention = async (days: string): Promise<void> => {
   render(<AdminSettingsPage />);
@@ -28,22 +32,34 @@ const saveRetention = async (days: string): Promise<void> => {
 };
 
 it('asks before lowering the retention and saves nothing when the admin cancels', async () => {
-  const confirm = jest.spyOn(window, 'confirm').mockReturnValue(false);
   await saveRetention('9');
-  expect(confirm).toHaveBeenCalledWith(expect.stringContaining('older than 9 days'));
+  const dialog = screen.getByRole('dialog', { name: 'Lower proxy hit retention?' });
+  expect(dialog.textContent).toContain('Proxy hits older than 9 days will be deleted');
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(patches).toEqual([]);
 });
 
 it('saves a lowered retention once confirmed', async () => {
-  const confirm = jest.spyOn(window, 'confirm').mockReturnValue(true);
   await saveRetention('30');
-  await waitFor(() => expect(patches).toEqual([{ proxyHitRetentionDays: 30 }]));
-  expect(confirm).toHaveBeenCalledTimes(1);
+  expect(patches).toEqual([]);
+  await act(async () => { fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Save settings' })); });
+  expect(patches).toEqual([{ proxyHitRetentionDays: 30 }]);
+  expect(toast.success).toHaveBeenCalledWith('Settings saved');
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('keeps the dialog open with the error when the save fails', async () => {
+  patchReply = { ok: false, body: { error: { message: 'Minimum 7 days' } } };
+  await saveRetention('30');
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Save settings' }));
+  expect((await screen.findByRole('alert')).textContent).toBe('Minimum 7 days');
+  expect(screen.getByRole('dialog')).toBeTruthy();
+  expect(toast.error).not.toHaveBeenCalled();
 });
 
 it('does not ask when the retention goes up', async () => {
-  const confirm = jest.spyOn(window, 'confirm').mockReturnValue(true);
   await saveRetention('120');
   await waitFor(() => expect(patches).toEqual([{ proxyHitRetentionDays: 120 }]));
-  expect(confirm).not.toHaveBeenCalled();
+  expect(screen.queryByRole('dialog')).toBeNull();
 });

@@ -51,7 +51,6 @@ beforeEach(() => {
   mockQuery = '';
   mockRowRenders = 0;
   listUrls.length = 0;
-  jest.spyOn(window, 'confirm').mockReturnValue(true);
   global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
     if (init?.method) return { ok: true, json: async () => ({ success: true, data: {} }) };
     listUrls.push(url);
@@ -128,7 +127,6 @@ it('deletes a user only after the dialog is confirmed, and keeps the dialog open
   fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(deletes()).toHaveLength(0);
-  expect(window.confirm).not.toHaveBeenCalled();
 
   const base = (global.fetch as jest.Mock).getMockImplementation()!;
   (global.fetch as jest.Mock).mockImplementation((url: string, init?: RequestInit) =>
@@ -160,15 +158,19 @@ it('reloads in place after a row action, keeping the row spinner until the fresh
   });
 
   fireEvent.click(within(row).getByRole('button', { name: /Sign out/ }));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Sign out' }));
   await waitFor(() => expect(listUrls).toHaveLength(2));
-  expect(screen.getByRole('table').getAttribute('aria-busy')).toBe('false');
+  // The open dialog hides the page from the accessibility tree, hence `hidden`.
+  expect(screen.getByRole('table', { hidden: true }).getAttribute('aria-busy')).toBe('false');
   expect(screen.getByText('user-1@entri.me')).toBeTruthy();
-  expect(within(row).getByRole('button', { name: /Sign out/ }).hasAttribute('disabled')).toBe(true);
+  expect(within(row).getByRole('button', { name: /Sign out/, hidden: true }).hasAttribute('disabled')).toBe(true);
+  expect(screen.getByRole('dialog')).toBeTruthy();
   finishReload();
-  await waitFor(() => expect(within(row).getByRole('button', { name: /Sign out/ }).hasAttribute('disabled')).toBe(false));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(within(row).getByRole('button', { name: /Sign out/ }).hasAttribute('disabled')).toBe(false);
 });
 
-it('keeps each row busy until its own action finishes', async () => {
+it('keeps only the acting row busy until its action finishes', async () => {
   const listFetch = global.fetch as jest.Mock;
   const base = listFetch.getMockImplementation()!;
   const held: Record<string, () => void> = {};
@@ -180,19 +182,36 @@ it('keeps each row busy until its own action finishes', async () => {
   });
   render(<AdminUsersPage />);
   const signOut = (email: string) =>
-    within(screen.getByText(email).closest('tr') as HTMLElement).getByRole('button', { name: /Sign out/ });
+    within(screen.getByText(email).closest('tr') as HTMLElement).getByRole('button', { name: /Sign out/, hidden: true });
   await screen.findByText('a@entri.me');
 
   fireEvent.click(signOut('a@entri.me'));
-  fireEvent.click(signOut('b@entri.me'));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Sign out' }));
+  await waitFor(() => expect(held['/api/admin/users/a@entri.me/sign-out']).toBeDefined());
   expect(signOut('a@entri.me').hasAttribute('disabled')).toBe(true);
-  expect(signOut('b@entri.me').hasAttribute('disabled')).toBe(true);
+  expect(signOut('b@entri.me').hasAttribute('disabled')).toBe(false);
 
   held['/api/admin/users/a@entri.me/sign-out']();
-  await waitFor(() => expect(signOut('a@entri.me').hasAttribute('disabled')).toBe(false));
-  expect(signOut('b@entri.me').hasAttribute('disabled')).toBe(true);
-  held['/api/admin/users/b@entri.me/sign-out']();
-  await waitFor(() => expect(signOut('b@entri.me').hasAttribute('disabled')).toBe(false));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(signOut('a@entri.me').hasAttribute('disabled')).toBe(false);
+});
+
+it('asks before each one-click action and sends nothing when cancelled', async () => {
+  render(<AdminUsersPage />);
+  const row = (await screen.findByText('user-1@entri.me')).closest('tr') as HTMLElement;
+
+  for (const [button, title] of [
+    [/Promote/, 'Change role to CONTRIBUTOR?'],
+    [/View as/, 'View the dashboard as user-1@entri.me?'],
+    [/Sign out/, 'Sign "user-1@entri.me" out of every browser and the CLI?'],
+    [/Suspend/, 'Suspend "user-1@entri.me"?'],
+  ] as const) {
+    fireEvent.click(within(row).getByRole('button', { name: button }));
+    expect(screen.getByRole('dialog', { name: title })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  }
+  expect((global.fetch as jest.Mock).mock.calls.filter(([, init]) => init?.method)).toHaveLength(0);
 });
 
 it('refreshes the search on screen when a slow action finishes after the search changed', async () => {
@@ -205,19 +224,22 @@ it('refreshes the search on screen when a slow action finishes after the search 
   const row = (await screen.findByText('user-1@entri.me')).closest('tr') as HTMLElement;
 
   fireEvent.click(within(row).getByRole('button', { name: /Sign out/ }));
-  fireEvent.change(screen.getByRole('searchbox', { name: 'Search users' }), { target: { value: 'ann' } });
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Sign out' }));
+  // The view can still change under the dialog, e.g. with the browser's Back button.
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Search users', hidden: true }), { target: { value: 'ann' } });
   await screen.findByText('ann-1@entri.me');
   const fetched = listUrls.length;
 
   finishAction();
   await waitFor(() => expect(listUrls).toHaveLength(fetched + 1));
   expect(listUrls.at(-1)).toBe('/api/admin/users?page=1&pageSize=25&q=ann');
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   await waitFor(() => expect(screen.getByRole('table').getAttribute('aria-busy')).toBe('false'));
   expect(screen.getByText('ann-1@entri.me')).toBeTruthy();
   expect(screen.queryByText('user-1@entri.me')).toBeNull();
 });
 
-it('shows a failed row action as a toast, not an alert', async () => {
+it('shows a failed row action in the dialog, not an alert or a toast', async () => {
   const alert = jest.spyOn(window, 'alert').mockImplementation(() => {});
   render(<AdminUsersPage />);
   const row = (await screen.findByText('user-1@entri.me')).closest('tr') as HTMLElement;
@@ -228,16 +250,22 @@ it('shows a failed row action as a toast, not an alert', async () => {
       : base(url, init));
 
   fireEvent.click(within(row).getByRole('button', { name: /Sign out/ }));
-  await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Could not sign out'));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Sign out' }));
+  expect((await screen.findByRole('alert')).textContent).toBe('Could not sign out');
+  expect(screen.getByRole('dialog')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 
   (global.fetch as jest.Mock).mockImplementation(() => Promise.reject(new Error('offline')));
   fireEvent.click(within(row).getByRole('button', { name: /Suspend/ }));
-  await waitFor(() => expect(toast.error).toHaveBeenCalledWith(NETWORK_ERROR));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Suspend' }));
+  expect((await screen.findByRole('alert')).textContent).toBe(NETWORK_ERROR);
   expect(alert).not.toHaveBeenCalled();
+  expect(toast.error).not.toHaveBeenCalled();
   expect(listUrls).toHaveLength(1);
 });
 
-it('sends a role change as JSON and shows the API message, else the handler fallback, as a toast', async () => {
+it('sends a role change as JSON and shows the API message, else the handler fallback, in the dialog', async () => {
   render(<AdminUsersPage />);
   const row = (await screen.findByText('user-1@entri.me')).closest('tr') as HTMLElement;
   const base = (global.fetch as jest.Mock).getMockImplementation()!;
@@ -249,18 +277,25 @@ it('sends a role change as JSON and shows the API message, else the handler fall
     init?.method ? Promise.resolve(failures.shift()) : base(url, init));
 
   fireEvent.click(within(row).getByRole('button', { name: /Promote/ }));
-  await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Role is locked'));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Change role' }));
+  expect((await screen.findByRole('alert')).textContent).toBe('Role is locked');
   expect(global.fetch).toHaveBeenCalledWith('/api/admin/users/user-1@entri.me/role', {
     method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ role: 'CONTRIBUTOR' }),
   });
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 
   fireEvent.click(within(row).getByRole('button', { name: /View as/ }));
-  await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Could not view as this user'));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'View as' }));
+  expect((await screen.findByRole('alert')).textContent).toBe('Could not view as this user');
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(within(row).getByRole('button', { name: /View as/ }).hasAttribute('disabled')).toBe(false);
+  expect(toast.error).not.toHaveBeenCalled();
   expect(listUrls).toHaveLength(1);
 });
 
-it('shows a dropped connection on a new invite link as a network error toast', async () => {
+it('shows a dropped connection on a new invite link as a network error in the dialog', async () => {
   (global.fetch as jest.Mock).mockImplementation((_url: string, init?: RequestInit) => {
     if (init?.method) return Promise.reject(new TypeError('Failed to fetch'));
     const items = [{ ...user('new@entri.me'), mustResetPassword: true }];
@@ -270,7 +305,10 @@ it('shows a dropped connection on a new invite link as a network error toast', a
   const row = (await screen.findByText('new@entri.me')).closest('tr') as HTMLElement;
 
   fireEvent.click(within(row).getByRole('button', { name: /Invite link/ }));
-  await waitFor(() => expect(toast.error).toHaveBeenCalledWith(NETWORK_ERROR));
+  expect(screen.getByRole('dialog', { name: 'Email new@entri.me a new invite link?' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Email new link' }));
+  expect((await screen.findByRole('alert')).textContent).toBe(NETWORK_ERROR);
+  expect(screen.getByRole('dialog')).toBeTruthy();
 });
 
 it('typing in a dialog does not re-render the user rows', async () => {

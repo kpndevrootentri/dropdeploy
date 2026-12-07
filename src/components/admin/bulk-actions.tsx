@@ -2,12 +2,11 @@
 
 import { useState } from 'react';
 import { toast } from 'sonner';
-import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { ConfirmDialog, type ConfirmAsk } from '@/components/ui/confirm-dialog';
 import { apiRequest } from '@/lib/api-request';
 import type { CleanupResult } from '@/services/admin/admin-tools.service';
 
@@ -61,6 +60,7 @@ export function RowCheckbox({ id, label, selected, onChange }: { id: string; lab
 /** Only the items that failed stay selected, so the admin can retry or follow up on them. */
 const failedIds = (results: CleanupResult[]): Set<string> => new Set(results.filter((r) => !r.ok).map((r) => r.id));
 
+type BulkAction = 'stop' | 'redeploy' | 'delete';
 const CONFIRM_WORD = 'DELETE';
 /** The server's cap for a project bulk run (each item waits on the worker). */
 const MAX_PROJECTS = 50;
@@ -76,58 +76,63 @@ export function ProjectBulkBar({
   onChange: SetSelected;
   onDone: () => void;
 }): React.ReactElement | null {
-  const [busy, setBusy] = useState<string | null>(null);
-  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [asking, setAsking] = useState<BulkAction | null>(null);
   const label = (id: string): string => names.get(id) ?? id;
   const tooMany = selected.length > MAX_PROJECTS;
   const tooManyTitle = tooMany ? `At most ${MAX_PROJECTS} at a time` : undefined;
+  const count = selected.length;
 
-  /** Throws on failure: the delete dialog shows it, the other buttons toast it. */
-  const run = async (action: 'stop' | 'redeploy' | 'delete', verb: string, typed?: string): Promise<void> => {
-    setBusy(action);
-    try {
-      const results = await apiRequest<CleanupResult[]>(`/api/admin/projects/bulk/${action}`, {
-        method: 'POST',
-        body: { projectIds: selected, ...(action === 'delete' ? { confirm: typed } : {}) },
-      });
-      report(results, label, verb);
-      onChange(failedIds(results));
-      onDone();
-    } finally {
-      setBusy(null);
-    }
+  /** Throws on failure, so the dialog shows it. */
+  const run = async (action: BulkAction, verb: string, typed?: string): Promise<void> => {
+    const results = await apiRequest<CleanupResult[]>(`/api/admin/projects/bulk/${action}`, {
+      method: 'POST',
+      body: { projectIds: selected, ...(action === 'delete' ? { confirm: typed } : {}) },
+    });
+    report(results, label, verb);
+    onChange(failedIds(results));
+    onDone();
   };
-  const toastRun = (action: 'stop' | 'redeploy', verb: string): void => {
-    run(action, verb).catch((e: Error) => toast.error(e.message));
+
+  const dialogs: Record<BulkAction, ConfirmAsk> = {
+    stop: {
+      title: `Stop ${count} project container(s)?`,
+      description: 'The sites go offline until an admin restarts them.',
+      confirmLabel: `Stop ${count}`,
+      destructive: true,
+      onConfirm: () => run('stop', 'Stopped'),
+    },
+    redeploy: {
+      title: `Rebuild and redeploy ${count} project(s)?`,
+      description: 'Builds queue one after another.',
+      confirmLabel: `Redeploy ${count}`,
+      onConfirm: () => run('redeploy', 'Queued'),
+    },
+    delete: {
+      title: `Delete ${count} project(s)?`,
+      description: 'Each project, its container, images, data volume and every deployment are removed for good.',
+      confirmLabel: `Delete ${count}`,
+      destructive: true,
+      confirmWord: CONFIRM_WORD,
+      onConfirm: (typed) => run('delete', 'Deleted', typed),
+    },
   };
 
   return (
     <>
-      <Bar count={selected.length} onClear={() => onChange(new Set())}>
-        <Button type="button" variant="outline" size="sm" disabled={busy !== null || tooMany} title={tooManyTitle}
-          onClick={() => { if (confirm(`Stop ${selected.length} project container(s)?`)) toastRun('stop', 'Stopped'); }}>
-          {busy === 'stop' && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}Stop
+      <Bar count={count} onClear={() => onChange(new Set())}>
+        <Button type="button" variant="outline" size="sm" disabled={tooMany} title={tooManyTitle} onClick={() => setAsking('stop')}>
+          Stop
         </Button>
-        <Button type="button" variant="outline" size="sm" disabled={busy !== null || tooMany} title={tooManyTitle}
-          onClick={() => { if (confirm(`Rebuild and redeploy ${selected.length} project(s)? Builds queue one after another.`)) toastRun('redeploy', 'Queued'); }}>
-          {busy === 'redeploy' && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}Redeploy
+        <Button type="button" variant="outline" size="sm" disabled={tooMany} title={tooManyTitle} onClick={() => setAsking('redeploy')}>
+          Redeploy
         </Button>
-        <Button type="button" variant="destructive" size="sm" disabled={busy !== null || tooMany} title={tooManyTitle}
-          onClick={() => setDeleteOpen(true)}>
+        <Button type="button" variant="destructive" size="sm" disabled={tooMany} title={tooManyTitle} onClick={() => setAsking('delete')}>
           Delete
         </Button>
       </Bar>
 
-      {deleteOpen && (
-        <ConfirmDialog
-          title={`Delete ${selected.length} project(s)?`}
-          description="Each project, its container, images, data volume and every deployment are removed for good."
-          confirmLabel={`Delete ${selected.length}`}
-          destructive
-          confirmWord={CONFIRM_WORD}
-          onConfirm={(typed) => run('delete', 'Deleted', typed)}
-          onClose={() => setDeleteOpen(false)}
-        >
+      {asking && (
+        <ConfirmDialog {...dialogs[asking]} onClose={() => setAsking(null)}>
           <ul className="mt-3 max-h-40 overflow-y-auto rounded-md bg-muted p-2 text-xs">
             {selected.map((id) => <li key={id}>{label(id)}</li>)}
           </ul>

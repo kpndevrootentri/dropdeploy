@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { apiRequest } from '@/lib/api-request';
 import { formatBytes, formatDate, formatDateTime } from '@/lib/utils';
 import type { CleanupResult } from '@/services/admin/admin-tools.service';
@@ -29,6 +30,7 @@ function CleanupCard<T>({
   const [preview, setPreview] = useState<T | null>(null);
   const [busy, setBusy] = useState<'preview' | 'run' | null>(null);
   const [results, setResults] = useState<CleanupResult[] | null>(null);
+  const [asking, setAsking] = useState(false);
 
   const load = async (): Promise<void> => {
     setBusy('preview');
@@ -42,10 +44,9 @@ function CleanupCard<T>({
     }
   };
 
+  /** Throws on failure, so the confirm dialog can show it. */
   const run = async (): Promise<void> => {
     if (!preview) return;
-    const { summary } = describe(preview);
-    if (!confirm(`${summary}\n\n${warning}\n\nThis cannot be undone. Continue?`)) return;
     setBusy('run');
     try {
       const data = await apiRequest<CleanupResult[] | { deleted: number }>(`/api/admin/maintenance/${action}`, { method: 'POST', body: runBody(preview) });
@@ -58,8 +59,6 @@ function CleanupCard<T>({
         toast.success(`Deleted ${data.deleted.toLocaleString()} rows`);
       }
       setPreview(null);
-    } catch (e) {
-      toast.error((e as Error).message);
     } finally {
       setBusy(null);
     }
@@ -89,12 +88,22 @@ function CleanupCard<T>({
             {busy === 'preview' && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}
             {preview ? 'Refresh preview' : 'Preview'}
           </Button>
-          <Button type="button" variant="destructive" size="sm" disabled={busy !== null || count === 0} onClick={() => void run()}>
+          <Button type="button" variant="destructive" size="sm" disabled={busy !== null || count === 0} onClick={() => setAsking(true)}>
             {busy === 'run' && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}
             Clean up{count ? ` ${count.toLocaleString()}` : ''}
           </Button>
         </div>
       </CardContent>
+      {asking && preview && (
+        <ConfirmDialog
+          title={`Clean up ${title.toLowerCase()}?`}
+          description={`${describe(preview).summary} ${warning} This cannot be undone.`}
+          confirmLabel={`Clean up ${count.toLocaleString()}`}
+          destructive
+          onConfirm={run}
+          onClose={() => setAsking(false)}
+        />
+      )}
     </Card>
   );
 }

@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { CopyValue } from '@/components/ui/copy-value';
+import { ConfirmDialog, type ConfirmAsk as Ask } from '@/components/ui/confirm-dialog';
 import { apiRequest } from '@/lib/api-request';
 import { JoiningPill, NoPasswordPill, RolePill, StagePill, batchStage, isJoinable } from '@/components/admin/batch-status';
 import { formatDate } from '@/lib/utils';
@@ -109,6 +110,7 @@ export default function AdminBatchPage({ params }: { params: Promise<{ cohortId:
   const [batchesError, setBatchesError] = useState<string | null>(null);
   // Counts opens, so the answer for a dialog that was closed and reopened meanwhile is dropped.
   const moveRequest = useRef(0);
+  const [ask, setAsk] = useState<Ask | null>(null);
 
   const load = useCallback(() => apiRequest<Detail>(`/api/admin/cohorts/${cohortId}`).then(setDetail), [cohortId]);
 
@@ -121,21 +123,23 @@ export default function AdminBatchPage({ params }: { params: Promise<{ cohortId:
     load().catch((e: Error) => toast.error(e.message));
   };
 
-  // Resolves to whether the action worked; errors are shown as a toast.
-  const run = async (fn: () => Promise<unknown>, done: string): Promise<boolean> => {
+  // Throws on failure, so a confirm dialog can show it.
+  const confirmedRun = async (fn: () => Promise<unknown>, done: string): Promise<void> => {
     setActing(true);
     try {
       await fn();
       toast.success(done);
       reload();
-      return true;
-    } catch (e) {
-      toast.error((e as Error).message);
-      return false;
     } finally {
       setActing(false);
     }
   };
+  // Resolves to whether the action worked; errors are shown as a toast.
+  const run = (fn: () => Promise<unknown>, done: string): Promise<boolean> =>
+    confirmedRun(fn, done).then(() => true, (e: Error) => {
+      toast.error(e.message);
+      return false;
+    });
 
   if (error) return <p className="text-sm text-destructive" role="alert">{error}</p>;
   if (!detail) return <p className="text-sm text-muted-foreground">Loading…</p>;
@@ -170,8 +174,16 @@ export default function AdminBatchPage({ params }: { params: Promise<{ cohortId:
   };
 
   const toggleArchive = (): void => {
-    if (!cohort.archivedAt && !confirm(`Archive ${cohort.name}? Nobody can join, new projects are not added to it, and mentors lose access. Sites keep running.`)) return;
-    void run(() => patch({ archived: !cohort.archivedAt }), cohort.archivedAt ? 'Batch restored' : 'Batch archived');
+    if (cohort.archivedAt) {
+      void run(() => patch({ archived: false }), 'Batch restored');
+      return;
+    }
+    setAsk({
+      title: `Archive ${cohort.name}?`,
+      description: 'Nobody can join, new projects are not added to it, and mentors lose access. Sites keep running.',
+      confirmLabel: 'Archive batch',
+      onConfirm: () => confirmedRun(() => patch({ archived: true }), 'Batch archived'),
+    });
   };
 
   return (
@@ -284,10 +296,13 @@ export default function AdminBatchPage({ params }: { params: Promise<{ cohortId:
                         variant="ghost"
                         size="sm"
                         disabled={acting}
-                        onClick={() => {
-                          if (!confirm(`End ${m.user.email}'s membership? Their projects stay in the batch.`)) return;
-                          void run(() => apiRequest(`/api/admin/cohorts/${cohortId}/members/${m.userId}`, { method: 'DELETE' }), 'Membership ended');
-                        }}
+                        onClick={() => setAsk({
+                          title: `End ${m.user.email}'s membership?`,
+                          description: 'Their projects stay in the batch.',
+                          confirmLabel: 'End membership',
+                          destructive: true,
+                          onConfirm: () => confirmedRun(() => apiRequest(`/api/admin/cohorts/${cohortId}/members/${m.userId}`, { method: 'DELETE' }), 'Membership ended'),
+                        })}
                         className="text-muted-foreground hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950 dark:hover:text-red-400"
                       >
                         End membership
@@ -352,10 +367,13 @@ export default function AdminBatchPage({ params }: { params: Promise<{ cohortId:
                       variant="ghost"
                       size="sm"
                       disabled={acting}
-                      onClick={() => {
-                        if (!confirm(`Remove ${p.name} from ${cohort.name}? Its mentors lose access. The student can add it again unless you end their membership first. To take it out for good: End membership, then Remove from batch.`)) return;
-                        void run(() => apiRequest(`/api/admin/cohorts/${cohortId}/projects/${p.id}`, { method: 'DELETE' }), 'Project removed from batch');
-                      }}
+                      onClick={() => setAsk({
+                        title: `Remove ${p.name} from ${cohort.name}?`,
+                        description: 'Its mentors lose access. The student can add it again unless you end their membership first. To take it out for good: End membership, then Remove from batch.',
+                        confirmLabel: 'Remove from batch',
+                        destructive: true,
+                        onConfirm: () => confirmedRun(() => apiRequest(`/api/admin/cohorts/${cohortId}/projects/${p.id}`, { method: 'DELETE' }), 'Project removed from batch'),
+                      })}
                       className="text-muted-foreground hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950 dark:hover:text-red-400"
                     >
                       Remove from batch
@@ -397,10 +415,12 @@ export default function AdminBatchPage({ params }: { params: Promise<{ cohortId:
               variant="outline"
               size="sm"
               disabled={acting}
-              onClick={() => {
-                if (!confirm('Get a new join link? The current link stops working immediately.')) return;
-                void run(() => apiRequest(`/api/admin/cohorts/${cohortId}/join-code`, { method: 'POST' }), 'New join link ready');
-              }}
+              onClick={() => setAsk({
+                title: 'Get a new join link?',
+                description: 'The current link stops working immediately.',
+                confirmLabel: 'Get new link',
+                onConfirm: () => confirmedRun(() => apiRequest(`/api/admin/cohorts/${cohortId}/join-code`, { method: 'POST' }), 'New join link ready'),
+              })}
             >
               <RefreshCw className="mr-1 h-3.5 w-3.5" aria-hidden />New link
             </Button>
@@ -459,6 +479,8 @@ export default function AdminBatchPage({ params }: { params: Promise<{ cohortId:
         onOpenChange={(open) => setDialog(open ? 'students' : null)}
         onDone={reload}
       />
+
+      {ask && <ConfirmDialog {...ask} onClose={() => setAsk(null)} />}
 
       <Dialog open={dialog === 'mentor'} onOpenChange={(open) => setDialog(open ? 'mentor' : null)}>
         <DialogContent className="sm:max-w-md">
