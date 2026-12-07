@@ -6,7 +6,8 @@ import { Button } from '@/components/ui/button';
 import { Input, CODE_FIELD_PROPS } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
-import { cn, formatRelative, NETWORK_ERROR } from '@/lib/utils';
+import { cn, formatRelative } from '@/lib/utils';
+import { apiRequest, failureMessage } from '@/lib/api-request';
 import { CopyValue } from '@/components/ui/copy-value';
 import { InlineConfirm } from '@/components/ui/inline-confirm';
 import type { DomainStatus, DomainView, DnsInstruction } from '@/types/domain.types';
@@ -237,20 +238,16 @@ function DomainCard({
 
   const call = async (
     action: 'verify' | 'primary' | 'delete',
-    request: () => Promise<Response>,
+    url: string,
+    init: { method: string; body?: unknown },
   ): Promise<void> => {
     setBusy(action);
     setError(null);
     try {
-      const res = await request();
-      if (!res.ok) {
-        const data = await res.json().catch(() => null);
-        setError(data?.error?.message ?? 'That did not work. Try again in a moment.');
-      } else {
-        await onChanged();
-      }
-    } catch {
-      setError(NETWORK_ERROR);
+      await apiRequest(url, { ...init, fallback: 'That did not work. Try again in a moment.' });
+      await onChanged();
+    } catch (err) {
+      setError(failureMessage(err));
     } finally {
       setBusy(null);
     }
@@ -364,7 +361,7 @@ function DomainCard({
               size="xs"
               className="gap-1.5"
               disabled={busy !== null}
-              onClick={() => call('verify', () => fetch(`${base}/verify`, { method: 'POST' }))}
+              onClick={() => call('verify', `${base}/verify`, { method: 'POST' })}
             >
               {busy === 'verify' ? (
                 <Loader2 className="h-3 w-3 animate-spin" />
@@ -381,15 +378,7 @@ function DomainCard({
               size="xs"
               className="gap-1.5"
               disabled={busy !== null}
-              onClick={() =>
-                call('primary', () =>
-                  fetch(base, {
-                    method: 'PATCH',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ isPrimary: true }),
-                  }),
-                )
-              }
+              onClick={() => call('primary', base, { method: 'PATCH', body: { isPrimary: true } })}
             >
               {busy === 'primary' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Star className="h-3 w-3" />}
               Make primary
@@ -401,7 +390,7 @@ function DomainCard({
             confirmLabel="Yes, remove"
             pendingLabel="Removing"
             disabled={busy !== null}
-            onConfirm={() => call('delete', () => fetch(base, { method: 'DELETE' }))}
+            onConfirm={() => call('delete', base, { method: 'DELETE' })}
           >
             <Button
               variant="ghost"
@@ -444,21 +433,16 @@ function AddDomainForm({
     setSaving(true);
     setError(null);
     try {
-      const res = await fetch(`/api/projects/${projectId}/domains`, {
+      await apiRequest(`/api/projects/${projectId}/domains`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ hostname: hostname.trim() }),
+        body: { hostname: hostname.trim() },
+        fallback: 'That domain could not be added.',
       });
-      if (!res.ok) {
-        const data = await res.json().catch(() => null);
-        setError(data?.error?.message ?? 'That domain could not be added.');
-      } else {
-        setHostname('');
-        setOpen(false);
-        onCreated();
-      }
-    } catch {
-      setError(NETWORK_ERROR);
+      setHostname('');
+      setOpen(false);
+      onCreated();
+    } catch (err) {
+      setError(failureMessage(err));
     } finally {
       setSaving(false);
     }
@@ -545,18 +529,13 @@ export function DomainsPanel({ projectId, active = true }: { projectId: string; 
     async (signal?: AbortSignal): Promise<void> => {
       setError(null);
       try {
-        const res = await fetch(`/api/projects/${projectId}/domains`, { signal });
-        const data = await res.json();
-        if (data?.success && data.data) {
-          setDomains(data.data);
-        } else {
-          setError(data?.error?.message ?? 'Could not load your domains.');
-        }
+        const data = await apiRequest<DomainView[]>(`/api/projects/${projectId}/domains`, { signal, fallback: 'Could not load your domains.' });
+        setDomains(data);
       } catch (err) {
         // An abort is this component unmounting or re-fetching, not a failure —
         // reporting it would flash an error on the way out.
-        if ((err as Error)?.name === 'AbortError') return;
-        setError('Could not load your domains.');
+        if (signal?.aborted) return;
+        setError(failureMessage(err));
       } finally {
         if (!signal?.aborted) setLoading(false);
       }

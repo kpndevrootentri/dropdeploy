@@ -3,6 +3,7 @@
  */
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { CreateProjectForm } from '@/components/features/create-project-form';
+import { browser } from '@/lib/fetch-or-login';
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn(), refresh: jest.fn() }),
@@ -81,6 +82,16 @@ it('shows a blocked sign-in window next to the Reconnect button', async () => {
 it('picks the provider by host, so a github.com path naming gitlab.com still offers Reconnect GitHub', async () => {
   await pasteUrl('https://github.com/acme/gitlab.com-notes');
   expect(await screen.findByRole('button', { name: 'Reconnect GitHub' })).toBeTruthy();
+});
+
+it('sends a 401 from detection to login instead of offering Reconnect', async () => {
+  const assign = jest.spyOn(browser, 'assign').mockImplementation(() => {});
+  browser.leaving = undefined;
+  detectReply = { status: 401, body: { success: false, error: { code: 'UNAUTHORIZED', message: 'Not authenticated' } } };
+  await pasteUrl();
+  await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  expect(assign).toHaveBeenCalledWith('/login?from=%2F');
+  expect(screen.queryByRole('button', { name: /Reconnect/ })).toBeNull();
 });
 
 it('shows no Reconnect for other detection failures', async () => {

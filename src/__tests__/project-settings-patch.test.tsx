@@ -5,6 +5,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { SettingsPanel } from '@/components/features/project/settings-panel';
 import type { ProjectDetail } from '@/components/features/project/types';
 import { NETWORK_ERROR } from '@/lib/utils';
+import { browser } from '@/lib/fetch-or-login';
 
 jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn() }) }));
 jest.mock('@/components/features/notifications-panel', () => ({ NotificationsPanel: () => null }));
@@ -68,6 +69,19 @@ it('reverts the privacy switch and shows the network message when the request ge
   expect(switchFor('Private URL').getAttribute('aria-checked')).toBe('false');
   expect(screen.getByRole('alert').textContent).toBe(NETWORK_ERROR);
   expect(onUpdated).not.toHaveBeenCalled();
+});
+
+it('sends a 401 to login instead of showing an error', async () => {
+  const assign = jest.spyOn(browser, 'assign').mockImplementation(() => {});
+  browser.leaving = undefined;
+  respond({ ok: false, status: 401, json: async () => ({ error: { message: 'Not authenticated' } }) }, reply(true, {}));
+  const onUpdated = renderPanel();
+  await act(async () => { fireEvent.click(switchFor('Private URL')); });
+
+  expect(assign).toHaveBeenCalledWith('/login?from=%2F');
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(onUpdated).not.toHaveBeenCalled();
+  assign.mockRestore();
 });
 
 it('keeps each error beside its own setting', async () => {

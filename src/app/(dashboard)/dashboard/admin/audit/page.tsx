@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { apiRequest, failureMessage } from '@/lib/api-request';
 import { formatDateTime, formatStatus } from '@/lib/utils';
 
 interface AdminAction {
@@ -23,14 +24,15 @@ export default function AdminAuditPage(): React.ReactElement {
   const load = useCallback((before?: string) => {
     setLoading(true);
     setError(null);
-    fetch(`/api/admin/audit${before ? `?before=${encodeURIComponent(before)}` : ''}`)
-      .then((r) => r.json())
-      .then((body) => {
-        if (!body.success) throw new Error(body?.error?.message ?? body?.error ?? 'Failed to load the audit log');
-        setActions((prev) => (before ? [...prev, ...body.data.actions] : body.data.actions));
-        setHasMore(body.data.hasMore);
+    apiRequest<{ actions: AdminAction[]; hasMore: boolean }>(
+      `/api/admin/audit${before ? `?before=${encodeURIComponent(before)}` : ''}`,
+      { fallback: 'Failed to load the audit log' },
+    )
+      .then((data) => {
+        setActions((prev) => (before ? [...prev, ...data.actions] : data.actions));
+        setHasMore(data.hasMore);
       })
-      .catch((err: Error) => setError(err.message || 'Failed to load the audit log'))
+      .catch((err) => setError(failureMessage(err)))
       .finally(() => setLoading(false));
   }, []);
 

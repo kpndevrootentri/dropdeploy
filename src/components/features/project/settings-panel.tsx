@@ -13,7 +13,8 @@ import { CopyValue } from '@/components/ui/copy-value';
 import { NotificationsPanel } from '@/components/features/notifications-panel';
 import { AccessListPanel } from '@/components/features/access-list-panel';
 import { AddToBatchCard } from '@/components/features/add-to-batch-card';
-import { cn, NETWORK_ERROR } from '@/lib/utils';
+import { cn } from '@/lib/utils';
+import { apiRequest, failureMessage } from '@/lib/api-request';
 import type { GitLabWebhookSetup } from '@/services/webhook';
 import { PROJECT_TYPES } from '@/types/project.types';
 import { Check, GitBranch, Loader2, Lock, Trash2, Zap } from 'lucide-react';
@@ -95,20 +96,11 @@ export function SettingsPanel({
     setError(null);
     setBusy(true);
     try {
-      const res = await fetch(`/api/projects/${project.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(data?.error?.message ?? fallback);
-        return null;
-      }
+      const data = await apiRequest<{ gitlabWebhook?: GitLabWebhookSetup | null }>(`/api/projects/${project.id}`, { method: 'PATCH', body, fallback });
       onUpdated();
-      return data ?? {};
-    } catch {
-      setError(NETWORK_ERROR);
+      return { data };
+    } catch (err) {
+      setError(failureMessage(err));
       return null;
     } finally {
       setBusy(false);
@@ -166,15 +158,10 @@ export function SettingsPanel({
     setDeleteError(null);
     setDeleting(true);
     try {
-      const res = await fetch(`/api/projects/${project.id}`, { method: 'DELETE' });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        setDeleteError(data?.error?.message ?? 'Failed to delete');
-      } else {
-        router.push('/dashboard');
-      }
-    } catch {
-      setDeleteError(NETWORK_ERROR);
+      await apiRequest(`/api/projects/${project.id}`, { method: 'DELETE', fallback: 'Failed to delete' });
+      router.push('/dashboard');
+    } catch (err) {
+      setDeleteError(failureMessage(err));
     } finally {
       setDeleting(false);
     }

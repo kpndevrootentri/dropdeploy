@@ -11,7 +11,8 @@ import { CopyValue } from '@/components/ui/copy-value';
 import { InlineConfirm } from '@/components/ui/inline-confirm';
 import { Bell, Loader2, Plus, Trash2 } from 'lucide-react';
 import { DEFAULT_NOTIFICATION_EVENTS, type NotificationEvent } from '@/lib/notification-events';
-import { formatDateTime, NETWORK_ERROR } from '@/lib/utils';
+import { apiRequest, failureMessage } from '@/lib/api-request';
+import { formatDateTime } from '@/lib/utils';
 
 interface Hook {
   id: string;
@@ -39,11 +40,6 @@ function statusText(hook: Hook): string {
     : `Last delivery failed (${hook.lastStatus}) ${when}`;
 }
 
-async function errorMessage(res: Response, fallback: string): Promise<string> {
-  const data = await res.json().catch(() => null);
-  return data?.error?.message ?? fallback;
-}
-
 export function NotificationsPanel({ projectId }: { projectId: string }): React.ReactElement {
   const [hooks, setHooks] = useState<Hook[] | null>(null);
   const [url, setUrl] = useState('');
@@ -53,12 +49,9 @@ export function NotificationsPanel({ projectId }: { projectId: string }): React.
   const [error, setError] = useState<string | null>(null);
 
   const fetchHooks = useCallback(() => {
-    return fetch(`/api/projects/${projectId}/notifications`)
-      .then(async (res) => {
-        if (!res.ok) throw new Error(await errorMessage(res, 'Failed to load notifications'));
-        setHooks((await res.json()).data);
-      })
-      .catch((err: Error) => setError(err.message));
+    return apiRequest<Hook[]>(`/api/projects/${projectId}/notifications`, { fallback: 'Failed to load notifications' })
+      .then(setHooks)
+      .catch((err) => setError(failureMessage(err)));
   }, [projectId]);
 
   useEffect(() => {
@@ -70,20 +63,16 @@ export function NotificationsPanel({ projectId }: { projectId: string }): React.
     setSaving(true);
     setError(null);
     try {
-      const res = await fetch(`/api/projects/${projectId}/notifications`, {
+      const data = await apiRequest<{ secret: string }>(`/api/projects/${projectId}/notifications`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: url.trim(), events }),
+        body: { url: url.trim(), events },
+        fallback: 'Failed to add',
       });
-      if (!res.ok) {
-        setError(await errorMessage(res, 'Failed to add'));
-        return;
-      }
-      setSecret((await res.json()).data.secret);
+      setSecret(data.secret);
       setUrl('');
       fetchHooks();
-    } catch {
-      setError(NETWORK_ERROR);
+    } catch (err) {
+      setError(failureMessage(err));
     } finally {
       setSaving(false);
     }
@@ -91,8 +80,8 @@ export function NotificationsPanel({ projectId }: { projectId: string }): React.
 
   const handleDelete = async (hookId: string): Promise<void> => {
     setError(null);
-    const res = await fetch(`/api/projects/${projectId}/notifications/${hookId}`, { method: 'DELETE' }).catch(() => null);
-    if (!res?.ok) setError(res ? await errorMessage(res, 'Failed to remove') : NETWORK_ERROR);
+    await apiRequest(`/api/projects/${projectId}/notifications/${hookId}`, { method: 'DELETE', fallback: 'Failed to remove' })
+      .catch((err) => setError(failureMessage(err)));
     await fetchHooks();
   };
 

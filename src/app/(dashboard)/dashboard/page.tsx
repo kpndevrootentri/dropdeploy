@@ -16,6 +16,7 @@ import { ProductTour } from '@/components/features/product-tour';
 import { FirstDeployGuide, type FirstDeployChoice } from '@/components/features/first-deploy-guide';
 import { WelcomeModal } from '@/components/features/welcome-modal';
 import { chunkErrorFallback } from '@/lib/chunk-error';
+import { apiRequest } from '@/lib/api-request';
 import { Loader2, Plus } from 'lucide-react';
 
 // Opened on demand, so its code loads with the dialog instead of with the page.
@@ -106,10 +107,9 @@ export default function DashboardPage(): React.ReactElement {
   useEffect(() => {
     if (!isFresh) return;
     const controller = new AbortController();
-    fetch('/api/onboarding/welcome', { signal: controller.signal })
-      .then((res) => res.json())
+    apiRequest<{ seen: boolean; email?: string | null }>('/api/onboarding/welcome', { signal: controller.signal })
       .then((data) => {
-        if (data?.success && data.data?.seen === false && !hasStartedRef.current) setWelcomeEmail(data.data.email ?? '');
+        if (data?.seen === false && !hasStartedRef.current) setWelcomeEmail(data.email ?? '');
       })
       // Aborted on unmount, or the request failed: no welcome this visit, nothing lost.
       .catch(() => {});

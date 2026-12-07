@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { formatDateTime, formatDuration, formatLiveDuration, formatStatus } from '@/lib/utils';
+import { apiRequest, failureMessage } from '@/lib/api-request';
 import { BarChart, StatCard, countDayBars, deployDayBars, type ChartBar } from '@/components/features/analytics-charts';
 import { Activity, Loader2, Rocket, TrendingUp, Wifi, Zap } from 'lucide-react';
 import type { AnalyticsData, TrafficData } from './types';
@@ -31,13 +32,9 @@ export function AnalyticsPanel({ projectId }: { projectId: string }): React.Reac
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch(`/api/projects/${projectId}/analytics`)
-      .then((res) => res.json())
-      .then((json: { success: boolean; data?: AnalyticsData; error?: { message: string } }) => {
-        if (json.success && json.data) setData(json.data);
-        else setError(json.error?.message ?? 'Failed to load analytics');
-      })
-      .catch(() => setError('Failed to load analytics'))
+    apiRequest<AnalyticsData>(`/api/projects/${projectId}/analytics`, { fallback: 'Failed to load analytics' })
+      .then(setData)
+      .catch((err) => setError(failureMessage(err)))
       .finally(() => setLoading(false));
   }, [projectId]);
 

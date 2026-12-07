@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { Card, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import { apiRequest, failureMessage } from '@/lib/api-request';
 
 interface Stats {
   userCount: number;
@@ -14,13 +15,9 @@ export default function AdminOverviewPage(): React.ReactElement {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch('/api/admin/stats')
-      .then((r) => r.json())
-      .then((res: { success: boolean; data?: Stats; error?: { message: string } }) => {
-        if (res.success && res.data) setStats(res.data);
-        else setError(res.error?.message ?? 'Failed to load stats');
-      })
-      .catch(() => setError('Failed to load stats'))
+    apiRequest<Stats>('/api/admin/stats', { fallback: 'Failed to load stats' })
+      .then(setStats)
+      .catch((err) => setError(failureMessage(err)))
       .finally(() => setLoading(false));
   }, []);
 

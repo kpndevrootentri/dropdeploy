@@ -15,6 +15,7 @@ import { GUIDE_RING } from '@/components/features/first-deploy-guide';
 import { useGitConnect } from '@/hooks/use-git-connect';
 import { GitReconnectRequiredError } from '@/lib/errors';
 import { apiRequest, failureMessage } from '@/lib/api-request';
+import { fetchOrLogin } from '@/lib/fetch-or-login';
 import { cn } from '@/lib/utils';
 import { sourceOfRepoUrl, type GitSource } from '@/lib/git-url';
 import { PROJECT_TYPES, type ProjectType as FrameworkType } from '@/types/project.types';
@@ -121,7 +122,7 @@ export function CreateProjectForm({ onSuccess, className, embedded = false, guid
     if (detecting) return;
     setDetecting(true);
     try {
-      const res = await fetch('/api/detect-type', {
+      const res = await fetchOrLogin('/api/detect-type', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ repoUrl: trimmedUrl, branch: branchVal.trim() || 'main' }),
