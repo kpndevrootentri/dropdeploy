@@ -57,6 +57,15 @@ export function extractEmails(text: string): string[] {
   return [...new Set((text.match(/[^\s,;"'<>()]+@[^\s,;"'<>()]+/g) ?? []).map((e) => e.toLowerCase()))];
 }
 
+/**
+ * Whether a typed confirmation matches its word, ignoring surrounding spaces and letter case
+ * (`"  My-Project "` matches `"my-project"`). Blank never matches. Client and server both use it.
+ */
+export function matchesConfirmWord(typed: string | undefined, word: string): boolean {
+  const normalized = (typed ?? '').trim().toLowerCase();
+  return normalized !== '' && normalized === word.trim().toLowerCase();
+}
+
 /** What a client shows when a request never got an answer (offline, DNS, dropped connection). */
 export const NETWORK_ERROR = 'Could not reach Entrify. Check your connection and try again.';
 
