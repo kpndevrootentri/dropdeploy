@@ -145,7 +145,7 @@ describe('DragDropZone: dropped folders', () => {
     ])]);
     publish();
 
-    expect(await screen.findByText(/This looks like your project folder, not its build output\. Drop your build output folder/)).toBeTruthy();
+    expect(await screen.findByText(/This looks like your project folder, not its build output\. Use your build output folder/)).toBeTruthy();
     expect(generateSpy).not.toHaveBeenCalled();
     expect(opened).toEqual([]);
     expectRefused();
@@ -178,7 +178,7 @@ describe('DragDropZone: dropped folders', () => {
     drop([dirEntry('photos', files)]);
     publish();
 
-    expect(await screen.findByText(`Your site has more than ${UPLOAD_MAX_FILES} files. Drop your build output folder (dist, build or out) instead.`)).toBeTruthy();
+    expect(await screen.findByText(`Your site has more than ${UPLOAD_MAX_FILES} files. Use your build output folder (dist, build or out) instead.`)).toBeTruthy();
     expect(files[UPLOAD_MAX_FILES].file).not.toHaveBeenCalled();
     expect(opened).toEqual([]);
   });
@@ -199,7 +199,7 @@ describe('DragDropZone: dropped folders', () => {
     drop([dirEntry('photos', [fileEntry('a.png', half), fileEntry('b.png', half + 1), last])]);
     publish();
 
-    expect(await screen.findByText(/Your site is over 100 MB\. Drop your build output folder/)).toBeTruthy();
+    expect(await screen.findByText(/Your site is over 100 MB\. Use your build output folder/)).toBeTruthy();
     expect(last.file).not.toHaveBeenCalled();
     expect(generateSpy).not.toHaveBeenCalled();
     expect(opened).toEqual([]);
@@ -262,5 +262,155 @@ describe('DragDropZone: several dropped files', () => {
     render(<DragDropZone />);
     drop([fileEntry('site.zip'), fileEntry('extra.html')]);
     expect(screen.getByText('Drop a ZIP file on its own, not together with other files.')).toBeTruthy();
+  });
+});
+
+describe('DragDropZone: picked folders', () => {
+  /** A file from a directory input, named by its path below the picked folder's parent. */
+  function picked(path: string, size = 10, name = path.split('/').pop()!): File {
+    const file = sized(new File(['x'], name), size);
+    Object.defineProperty(file, 'webkitRelativePath', { value: path });
+    return file;
+  }
+
+  function pickFolder(container: HTMLElement, files: File[]): void {
+    fireEvent.change(container.querySelector('input[webkitdirectory]')!, { target: { files } });
+  }
+
+  describe('where directory inputs are supported', () => {
+    beforeEach(() => {
+      Object.defineProperty(HTMLInputElement.prototype, 'webkitdirectory', { configurable: true, writable: true, value: false });
+    });
+    afterEach(() => {
+      delete (HTMLInputElement.prototype as { webkitdirectory?: boolean }).webkitdirectory;
+    });
+
+    it('offers a Choose a folder button that opens the folder input, not the file picker', () => {
+      const { container } = render(<DragDropZone />);
+      const zone = screen.getByRole('button', {
+        name: 'Browse files: choose a ZIP file or HTML page to publish, or use Choose a folder for a site folder',
+        description: /browse for a ZIP or HTML file, or choose a folder\./,
+      });
+      const folderInput = container.querySelector('input[webkitdirectory]') as HTMLInputElement;
+      const fileInput = zone.querySelector('input[type="file"]') as HTMLInputElement;
+      const folderClick = jest.spyOn(folderInput, 'click').mockImplementation(() => {});
+      const fileClick = jest.spyOn(fileInput, 'click').mockImplementation(() => {});
+
+      const button = screen.getByRole('button', { name: 'Choose a folder', description: /Drop built output only/ });
+      expect(zone.contains(button)).toBe(false);
+      button.focus();
+      expect(document.activeElement).toBe(button);
+      fireEvent.click(button);
+
+      expect(folderClick).toHaveBeenCalledTimes(1);
+      expect(fileClick).not.toHaveBeenCalled();
+    });
+
+    it('keeps Choose a folder inside the spotlight with the zone, so its first click opens the picker', () => {
+      // jsdom does no layout or media queries.
+      window.matchMedia = jest.fn().mockReturnValue({ matches: true }) as unknown as typeof window.matchMedia;
+      Element.prototype.scrollIntoView = jest.fn();
+      global.ResizeObserver = class {
+        observe(): void {}
+        unobserve(): void {}
+        disconnect(): void {}
+      };
+      render(<DragDropZone highlighted />);
+
+      const zone = screen.getByRole('button', { name: /^Browse files/ });
+      expect(document.activeElement).toBe(zone);
+      const raised = zone.parentElement as HTMLElement;
+      expect(raised.className).toContain('z-[95]');
+      expect(raised.contains(screen.getByRole('button', { name: 'Choose a folder' }))).toBe(true);
+    });
+
+    it('zips the files under the folder root, skipping .git as a drop does, and uploads', async () => {
+      const { container } = render(<DragDropZone uploadProjects={[{ id: 'p1', name: 'blog', slug: 'blog' }]} />);
+      pickFolder(container, [
+        picked('portfolio/index.html'),
+        picked('portfolio/.git/HEAD'),
+        picked('portfolio/assets/app.js'),
+        picked('portfolio/assets/node_modules/font.ttf'),
+      ]);
+
+      expect(screen.getByText('portfolio')).toBeTruthy();
+      expect((screen.getByLabelText('What do you want to call your site?') as HTMLInputElement).value).toBe('portfolio');
+      publish();
+
+      await waitFor(() => expect(opened).toEqual(['/api/projects/upload']));
+      expect(zipped).toEqual(['portfolio/index.html', 'portfolio/assets/app.js', 'portfolio/assets/node_modules/font.ttf']);
+    });
+
+    it('refuses a picked project folder holding node_modules, as for a dropped one', async () => {
+      const { container } = render(<DragDropZone />);
+      pickFolder(container, [picked('my-app/index.html'), picked('my-app/node_modules/react.js')]);
+      publish();
+
+      expect(await screen.findByText(`This looks like your project folder, not its build output. Use your build output folder (dist, build or out) instead.`)).toBeTruthy();
+      expect(opened).toEqual([]);
+      expectRefused();
+    });
+
+    const overFiles = `Your site has more than ${UPLOAD_MAX_FILES} files. Use your build output folder (dist, build or out) instead.`;
+    const overBytes = 'Your site is over 100 MB. Use your build output folder (dist, build or out) instead.';
+    it.each([
+      ['picked', overFiles, (c: HTMLElement): void => pickFolder(c, Array.from({ length: UPLOAD_MAX_FILES + 1 }, (_, i) => picked(`photos/${i}.png`)))],
+      ['dropped', overFiles, (): void => drop([dirEntry('photos', Array.from({ length: UPLOAD_MAX_FILES + 1 }, (_, i) => fileEntry(`${i}.png`)))])],
+      ['picked', overBytes, (c: HTMLElement): void => pickFolder(c, [picked('photos/a.png', UPLOAD_MAX_EXTRACTED_BYTES), picked('photos/b.png', 1)])],
+      ['dropped', overBytes, (): void => drop([dirEntry('photos', [fileEntry('a.png', UPLOAD_MAX_EXTRACTED_BYTES), fileEntry('b.png', 1)])])],
+    ])('refuses a %s folder over the limit with the same message: %s', async (_how, message, give) => {
+      const generateSpy = jest.fn(generate);
+      generate = generateSpy;
+      const { container } = render(<DragDropZone />);
+      give(container);
+      publish();
+
+      expect(await screen.findByText(message)).toBeTruthy();
+      expect(generateSpy).not.toHaveBeenCalled();
+      expect(opened).toEqual([]);
+      expectRefused();
+    });
+
+    it('treats a plain file picked through the folder button (no folder path) as a browsed file', () => {
+      const { container } = render(<DragDropZone />);
+      pickFolder(container, [picked('', 10, 'index.html')]);
+
+      expect(screen.getByText('index.html')).toBeTruthy();
+      expect((screen.getByLabelText('What do you want to call your site?') as HTMLInputElement).value).toBe('index');
+    });
+
+    it('refuses an empty picked folder without asking for a name', () => {
+      const { container } = render(<DragDropZone />);
+      pickFolder(container, []);
+
+      expect(screen.getByText('This folder has no files to publish. Use your build output folder (dist, build or out) instead.')).toBeTruthy();
+      expectRefused();
+      expect(opened).toEqual([]);
+    });
+
+    it.each([
+      ['picked folder holding only .git', (c: HTMLElement): void => pickFolder(c, [picked('site/.git/HEAD')])],
+      ['dropped empty folder', (): void => drop([dirEntry('site', [])])],
+    ])('refuses a %s before zipping', async (_label, give) => {
+      const generateSpy = jest.fn(generate);
+      generate = generateSpy;
+      const { container } = render(<DragDropZone />);
+      give(container);
+      publish();
+
+      expect(await screen.findByText(/This folder has no files to publish\./)).toBeTruthy();
+      expect(generateSpy).not.toHaveBeenCalled();
+      expect(opened).toEqual([]);
+    });
+  });
+
+  it('hides the button, and keeps the files-only name, where directory inputs are unsupported', () => {
+    const { container } = render(<DragDropZone />);
+    expect(screen.queryByRole('button', { name: 'Choose a folder' })).toBeNull();
+    expect(container.querySelector('input[webkitdirectory]')).toBeNull();
+    expect(screen.getByRole('button', {
+      name: 'Browse files: choose a ZIP file or HTML page to publish',
+      description: /or browse for a ZIP or HTML file\. No setup required/,
+    })).toBeTruthy();
   });
 });
