@@ -5,6 +5,7 @@ type Handler = (...args: unknown[]) => void;
 /** Each BullMQ Worker the module starts: its queue name, job processor and event handlers. */
 const mockWorkers: { name: string; processor: (job: unknown) => Promise<unknown>; handlers: Record<string, Handler> }[] = [];
 jest.mock('bullmq', () => ({
+  isNotConnectionError: jest.requireActual('bullmq').isNotConnectionError,
   Worker: class {
     handlers: Record<string, Handler> = {};
     constructor(public name: string, public processor: (job: unknown) => Promise<unknown>) { mockWorkers.push(this); }
@@ -179,6 +180,20 @@ it('settles leftover candidate containers after stale-build recovery, starting t
 it("logs BullMQ's worker errors with the project's logger", () => {
   deployments().handlers.error(new Error('Missing lock for job dep-1. moveToFinished'));
   expect(mockLogError).toHaveBeenCalledWith('Deployment worker error', { error: 'Missing lock for job dep-1. moveToFinished' });
+});
+
+it.each([
+  ['docker-ops', 'Docker operations worker error'],
+  ['notifications', 'Notification worker error'],
+])("logs the %s worker's BullMQ errors with the project's logger", (name, message) => {
+  mockWorkers.find((w) => w.name === name)!.handlers.error(new Error('could not renew lock for job 7'));
+  expect(mockLogError).toHaveBeenCalledWith(message, { error: 'could not renew lock for job 7' });
+});
+
+it.each(['docker-ops', 'notifications'])("leaves Redis connection errors on the %s worker to the deployment worker's listener", (name) => {
+  mockLogError.mockClear();
+  mockWorkers.find((w) => w.name === name)!.handlers.error(new Error('connect ECONNREFUSED 127.0.0.1:6379'));
+  expect(mockLogError).not.toHaveBeenCalled();
 });
 
 describe('the deployment worker prunes old proxy hits', () => {

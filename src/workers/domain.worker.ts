@@ -15,7 +15,7 @@
  */
 
 import '@/lib/load-env';
-import { Worker, Queue, type Job } from 'bullmq';
+import { Worker, Queue, isNotConnectionError, type Job } from 'bullmq';
 import { getRedisConnection } from '@/lib/redis';
 import { getConfig } from '@/lib/config';
 import { createLogger } from '@/lib/logger';
@@ -132,6 +132,10 @@ async function main(): Promise<void> {
 
   const connection = getRedisConnection();
   const queue = new Queue(QUEUE_NAME, { connection });
+  // BullMQ drops connection errors unless something listens; log them so a Redis outage (even during the startup add) is visible.
+  queue.on('error', (err) => {
+    log.error('Domain queue error', { error: err.message });
+  });
 
   // A fixed job id means restarting the worker re-uses the same schedule rather
   // than stacking a second repeatable job on top of the first.
@@ -157,6 +161,11 @@ async function main(): Promise<void> {
 
   worker.on('failed', (job, err) => {
     log.error('Domain sweep job failed', { jobId: job?.id, error: err.message });
+  });
+
+  // Connection errors already reach the queue's listener above; log only the rest (e.g. a lost lock) here.
+  worker.on('error', (err) => {
+    if (isNotConnectionError(err)) log.error('Domain worker error', { error: err.message });
   });
 
   log.info('Domain worker started', { intervalMs: SWEEP_INTERVAL_MS, batchSize: BATCH_SIZE });

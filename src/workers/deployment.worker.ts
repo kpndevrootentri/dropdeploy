@@ -5,7 +5,7 @@
  */
 
 import '@/lib/load-env';
-import { Worker, type Job } from 'bullmq';
+import { Worker, isNotConnectionError, type Job } from 'bullmq';
 import type { Redis } from 'ioredis';
 import { getRedisConnection } from '@/lib/redis';
 import { getConfig } from '@/lib/config';
@@ -192,6 +192,13 @@ async function main(): Promise<void> {
   // e.g. "Missing lock" when a run whose lock was lost finishes; without a listener it goes to console.error.
   worker.on('error', (err) => {
     log.error('Deployment worker error', { error: err.message });
+  });
+  // The listener above already logs Redis connection errors once; these two log only the rest.
+  dockerOpsWorker.on('error', (err) => {
+    if (isNotConnectionError(err)) log.error('Docker operations worker error', { error: err.message });
+  });
+  notificationWorker.on('error', (err) => {
+    if (isNotConnectionError(err)) log.error('Notification worker error', { error: err.message });
   });
 
   const heartbeatTimer = startHeartbeat(redis);
