@@ -56,6 +56,8 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      - name: Desktop extension bundle matches plugin/
+        run: npm run check:mcpb
 
   commits:
     name: One single-line commit

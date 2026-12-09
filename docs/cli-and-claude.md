@@ -142,7 +142,7 @@ The README route is: install the CLI, `entrify auth login` in a terminal, find a
 - **The login expires:** the JWT lasts 7 days, so a token in the config goes stale every week.
 
 What fixes it:
-- **One-click Desktop extension:** `plugin/mcpb/manifest.json` describes an MCP Bundle that Desktop runs with its own Node and a token field it keeps in the OS keychain. `npm run pack:mcpb` (in `plugin/`) builds `dist/` and writes `public/downloads/entrify.mcpb`; `src/__tests__/mcpb-sync.test.ts` fails if the bundle's version drifts from `plugin/package.json`, so rerun it on every version bump.
+- **One-click Desktop extension:** `plugin/mcpb/manifest.json` describes an MCP Bundle that Desktop runs with its own Node and a token field it keeps in the OS keychain. `npm run pack:mcpb` (in `plugin/`) builds `dist/` and writes `public/downloads/entrify.mcpb`; `src/__tests__/mcpb-sync.test.ts` fails if the bundle's version drifts from `plugin/package.json`, so rerun it on every version bump. CI also runs `npm run check:mcpb` (in `plugin/`), which packs a fresh bundle to a temp file and fails if any file in it (path or bytes) differs from the committed one. Zip timestamps, file order and modes are ignored. So any change to `plugin/src/`, `plugin/package.json`, the manifest or the icon needs a rerun of `npm run pack:mcpb` and a commit of the bundle.
 - **Scoped API tokens:** long-lived `ent_…` tokens made at `/settings#api-tokens` (`src/services/api-token/`, `src/lib/api-token-scope.ts`). Only their sha256 is stored. Deploy only tokens may call just the upload, deploy, deployment and log routes; no token may use admin, auth, token, onboarding, cohort, git-provider or terminal routes, or a path with `%`, `//` or dot segments.
 
 ## 7. Tests
