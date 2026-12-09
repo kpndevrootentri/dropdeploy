@@ -1,0 +1,191 @@
+name: Release CLI
+
+# Push a cli-v<version> tag on a commit that is on main, e.g. cli-v1.5.1. See docs/cli-and-claude.md section 8.
+on:
+  push:
+    tags: ['cli-v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false # never cancel a publish half way
+
+jobs:
+  check:
+    name: Check versions, typecheck, tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24 # no cache: release builds install fresh
+      - name: Check the tag matches every version file
+        id: version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="${TAG#cli-v}"
+          if [ "$version" = "$TAG" ] || ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Tag $TAG is not cli-v<major>.<minor>.<patch>, e.g. cli-v1.5.1."
+            exit 1
+          fi
+          fail=0
+          check() { # <file> <what> <found>
+            if [ "$3" = "$version" ]; then echo "ok  $1 $2 = $3"
+            else echo "::error file=$1::$1 $2 is '$3', but the tag $TAG says $version."; fail=1; fi
+          }
+          check plugin/package.json version "$(jq -r .version plugin/package.json)"
+          check plugin/plugins/entrify/.claude-plugin/plugin.json version "$(jq -r .version plugin/plugins/entrify/.claude-plugin/plugin.json)"
+          check plugin/server.json version "$(jq -r .version plugin/server.json)"
+          check plugin/server.json 'packages[0].version' "$(jq -r '.packages[0].version' plugin/server.json)"
+          check plugin/mcpb/manifest.json version "$(jq -r .version plugin/mcpb/manifest.json)"
+          check public/downloads/entrify.mcpb 'manifest version' "$(unzip -p public/downloads/entrify.mcpb manifest.json | jq -r .version)"
+          if [ "$fail" -ne 0 ]; then
+            echo "::error::Bump every version above to $version (and rerun npm run pack:mcpb in plugin/), merge, then tag again."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Check the tagged commit is on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          ahead=$(gh api "repos/$REPO/compare/main...$SHA" --jq .ahead_by)
+          if [ "$ahead" != 0 ]; then
+            echo "::error::Commit $SHA is not on main ($ahead commits ahead of it). Merge the release PR first, then tag the merge commit."
+            exit 1
+          fi
+      - run: npm ci
+        working-directory: plugin
+      - run: npm run typecheck
+        working-directory: plugin
+      - run: npm test
+        working-directory: plugin
+
+  publish:
+    name: Publish to npm and the MCP Registry
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: release # npm's trusted publisher is tied to this environment
+    permissions:
+      contents: read
+      id-token: write # GitHub OIDC for npm trusted publishing and mcp-publisher login github-oidc
+    defaults:
+      run:
+        working-directory: plugin
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      MCP_PUBLISHER_VERSION: v1.8.23
+      MCP_PUBLISHER_SHA256: d338561760933e87af6dfce4673b0b9e76d2bb7b954f8d090a9285a77a2d449c # mcp-publisher_linux_amd64.tar.gz, from the release's checksums.txt
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - name: Check npm is new enough for trusted publishing
+        run: |
+          npm_version=$(npm --version)
+          if ! printf '11.5.1\n%s\n' "$npm_version" | sort -V -C; then
+            echo "::error::npm $npm_version is older than 11.5.1, the first version with trusted publishing."
+            exit 1
+          fi
+      # Tests ran in the check job; this job only builds, so no dependency install scripts run next to the OIDC token.
+      - run: npm ci --ignore-scripts
+      - name: Publish to npm
+        run: |
+          if npm view "entrify-deploy@$VERSION" version >/dev/null 2>&1; then
+            echo "::notice::entrify-deploy@$VERSION is already on npm, so this rerun skips npm publish."
+          else
+            npm publish # prepublishOnly builds dist/; npm uses OIDC and adds provenance on its own
+          fi
+          for _ in $(seq 1 12); do
+            npm view "entrify-deploy@$VERSION" version >/dev/null 2>&1 && exit 0
+            sleep 10
+          done
+          echo "::error::npm does not serve entrify-deploy@$VERSION yet, and the MCP Registry checks it. Rerun the failed jobs in a few minutes."
+          exit 1
+      - name: Install mcp-publisher
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL -o mcp-publisher.tar.gz "https://github.com/modelcontextprotocol/registry/releases/download/$MCP_PUBLISHER_VERSION/mcp-publisher_linux_amd64.tar.gz"
+          echo "$MCP_PUBLISHER_SHA256  mcp-publisher.tar.gz" | sha256sum -c -
+          tar xzf mcp-publisher.tar.gz mcp-publisher
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - run: mcp-publisher login github-oidc
+      - run: mcp-publisher publish
+
+  mirror:
+    name: Open a sync PR on the mirror
+    needs: [check, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      MIRROR: kpndevrootentri/entrify-cli
+      HAS_TOKEN: ${{ secrets.ENTRIFY_CLI_MIRROR_TOKEN != '' }}
+    steps:
+      - name: Skip without the mirror token
+        if: env.HAS_TOKEN != 'true'
+        run: |
+          {
+            echo "### Mirror not synced"
+            echo "The ENTRIFY_CLI_MIRROR_TOKEN secret is not set. npm and the MCP Registry are done; sync the mirror by hand:"
+            echo '```'
+            echo "git clone https://github.com/$MIRROR.git && cd entrify-cli && git checkout -b sync-$VERSION"
+            echo "rsync -a --delete --exclude .git --exclude node_modules --exclude dist <dropdeploy checkout at cli-v$VERSION>/plugin/ ./"
+            echo "npm ci && npm test && git add -A && git commit -m \"chore: sync with entrify-deploy $VERSION from the main repo's plugin/\""
+            echo "git push -u origin sync-$VERSION && gh pr create --title \"Sync with entrify-deploy $VERSION\" --body \"\""
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "::warning::ENTRIFY_CLI_MIRROR_TOKEN is not set, so no PR was opened on $MIRROR. The manual steps are in the run summary."
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: env.HAS_TOKEN == 'true'
+        with:
+          path: source
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: env.HAS_TOKEN == 'true'
+        with:
+          repository: kpndevrootentri/entrify-cli
+          token: ${{ secrets.ENTRIFY_CLI_MIRROR_TOKEN }}
+          path: mirror
+      # No npm ci/test here: the check job tested these same files, and the token stays away from install scripts.
+      - name: Push a sync branch and open a PR
+        if: env.HAS_TOKEN == 'true'
+        working-directory: mirror
+        env:
+          GH_TOKEN: ${{ secrets.ENTRIFY_CLI_MIRROR_TOKEN }}
+          SOURCE: ${{ github.repository }}@${{ github.sha }}
+        run: |
+          rsync -a --delete --exclude .git --exclude node_modules --exclude dist ../source/plugin/ ./
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "::notice::$MIRROR already matches plugin/ at $VERSION."
+            exit 0
+          fi
+          branch="sync-$VERSION"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout -B "$branch"
+          git add -A
+          git commit -q -m "chore: sync with entrify-deploy $VERSION from the main repo's plugin/"
+          git push --force origin "$branch"
+          gh pr view "$branch" --repo "$MIRROR" --json url --jq .url 2>/dev/null ||
+            gh pr create --repo "$MIRROR" --base main --head "$branch" \
+              --title "Sync with entrify-deploy $VERSION" \
+              --body "Copied from $SOURCE plugin/ by the release workflow, after npm ci, typecheck and tests passed there."
