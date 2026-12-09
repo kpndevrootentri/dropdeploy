@@ -41,7 +41,8 @@
     "typecheck": "tsc --noEmit",
     "prepublishOnly": "npm run build",
     "test": "node --import tsx --test src/*.test.ts",
-    "pack:mcpb": "npm run build && node scripts/pack-mcpb.mjs"
+    "pack:mcpb": "npm run build && node scripts/pack-mcpb.mjs",
+    "check:mcpb": "npm run build && node scripts/pack-mcpb.mjs --check"
   },
   "devDependencies": {
     "@anthropic-ai/mcpb": "^2.1.2",
