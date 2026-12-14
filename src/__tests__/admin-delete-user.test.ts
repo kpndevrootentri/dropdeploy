@@ -20,6 +20,7 @@ function setup({
   removeProjectResources = jest.fn(async () => undefined) as jest.Mock,
   building = [] as string[],
   queued = [] as string[],
+  deleteAllForUser = jest.fn(async () => undefined) as jest.Mock,
 } = {}) {
   const userRepo = {
     findById: jest.fn(async () => ({ id: 'u1', email: 'u1@entri.me', role: 'USER' })),
@@ -42,8 +43,12 @@ function setup({
     docker as unknown as IDockerOps,
     deploymentRepo as unknown as IDeploymentRepository,
     { create: jest.fn(async () => ({})) } as unknown as IAdminActionRepository,
+    undefined,
+    undefined,
+    undefined,
+    { deleteAllForUser },
   );
-  return { service, userRepo, projectRepo, docker };
+  return { service, userRepo, projectRepo, docker, deleteAllForUser };
 }
 
 describe('AdminService.deleteUser', () => {
@@ -52,6 +57,24 @@ describe('AdminService.deleteUser', () => {
     await service.deleteUser('u1', 'admin');
     expect(docker.removeProjectResources.mock.calls).toEqual([['site-a'], ['site-b']]);
     expect(userRepo.delete).toHaveBeenCalledWith('u1', expect.anything());
+  });
+
+  it("deletes the user's database collections before the user", async () => {
+    const { service, userRepo, deleteAllForUser } = setup();
+    await service.deleteUser('u1', 'admin');
+    expect(deleteAllForUser).toHaveBeenCalledWith('u1');
+    expect(deleteAllForUser.mock.invocationCallOrder[0]).toBeLessThan(userRepo.delete.mock.invocationCallOrder[0]);
+  });
+
+  it('keeps the user when their database collections cannot be deleted', async () => {
+    const deleteAllForUser = jest.fn(async () => {
+      throw new AppError('DATABASE_UNAVAILABLE', 'The database is not reachable right now.', 502);
+    });
+    const { service, userRepo } = setup({ deleteAllForUser });
+    const err = await service.deleteUser('u1', 'admin').catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: 'DATABASE_UNAVAILABLE', statusCode: 502 });
+    expect((err as Error).message).toMatch(/database collections.*not deleted/);
+    expect(userRepo.delete).not.toHaveBeenCalled();
   });
 
   it('keeps the user when a container cannot be removed, so nothing is orphaned', async () => {

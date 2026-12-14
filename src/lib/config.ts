@@ -19,6 +19,9 @@ const envBool = (defaultValue: boolean) =>
 const envInt = (min: number, defaultValue: number) =>
   z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? undefined : v), z.coerce.number().int().min(min).default(defaultValue));
 
+/** An optional URL env var; empty counts as unset. */
+const optionalUrl = z.preprocess((v) => (v === '' ? undefined : v), z.string().url().optional());
+
 const envSchema = z.object({
   DATABASE_URL: z.string().url(),
   REDIS_HOST: z.string().default('localhost'),
@@ -126,6 +129,16 @@ const envSchema = z.object({
   // answers 429 until midnight UTC. Every tenant byte leaves through this one
   // server, and outbound traffic is billed. 0 turns the cap off.
   SITE_BANDWIDTH_GB_PER_DAY: envInt(0, 5),
+
+  // ── Databases (shared PocketBase) ────────────────────────────────────────
+  // Off unless all four are set. POCKETBASE_URL is where this server reaches
+  // the admin API; POCKETBASE_PUBLIC_URL is the address students' apps use.
+  POCKETBASE_URL: optionalUrl,
+  POCKETBASE_PUBLIC_URL: optionalUrl,
+  POCKETBASE_SUPERUSER_EMAIL: z.preprocess((v) => (v === '' ? undefined : v), z.string().email().optional()),
+  POCKETBASE_SUPERUSER_PASSWORD: z.preprocess((v) => (v === '' ? undefined : v), z.string().optional()),
+  // Comma-separated emails that may use databases; unset lets every user in.
+  POCKETBASE_ALLOWED_EMAILS: z.string().optional(),
 });
 
 /**

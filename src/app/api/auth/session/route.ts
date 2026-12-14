@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authService } from '@/services/auth';
 import { cohortService } from '@/services/cohort';
+import { canUseDatabase, pocketBaseSettings } from '@/services/database';
 import { getTokenFromCookie } from '@/lib/auth-cookie';
 import { UnauthorizedError } from '@/lib/errors';
 import type { ClientSession } from '@/lib/client-session';
@@ -20,7 +21,7 @@ export async function GET(req: NextRequest): Promise<NextResponse<unknown>> {
     const inCohort = (await cohortService.myMemberships(user.userId)).length > 0;
     return NextResponse.json({
       success: true,
-      data: { userId: user.userId, email: user.email, role: user.role, impersonating: Boolean(user.impersonatorId), inCohort } satisfies ClientSession,
+      data: { userId: user.userId, email: user.email, role: user.role, impersonating: Boolean(user.impersonatorId), inCohort, database: canUseDatabase(pocketBaseSettings(), user.email) } satisfies ClientSession,
     });
   } catch (e) {
     if (e instanceof UnauthorizedError) {
