@@ -9,10 +9,11 @@
 /**
  * A tenant container is `dropdeploy-<slug>` (containerNameFor), so these slugs would take the
  * name of the platform's own Docker resources: `caddy` → the edge container `dropdeploy-caddy`
- * (infra/caddy), `tenants` → the tenant network `dropdeploy-tenants` (TENANT_NETWORK).
+ * (infra/caddy), `tenants` → the tenant network `dropdeploy-tenants` (TENANT_NETWORK),
+ * `pocketbase` → the shared database container `dropdeploy-pocketbase` (infra/pocketbase).
  * Reserved for new projects below; the Docker-ops worker refuses them for existing ones.
  */
-export const PLATFORM_RESOURCE_SLUGS: readonly string[] = ['caddy', 'tenants'];
+export const PLATFORM_RESOURCE_SLUGS: readonly string[] = ['caddy', 'tenants', 'pocketbase'];
 
 const RESERVED_SLUGS = new Set([
   'www', 'app', 'api', 'admin', 'administrator', 'dashboard', 'console', 'panel',
@@ -22,6 +23,7 @@ const RESERVED_SLUGS = new Set([
   'mail', 'email', 'smtp', 'imap', 'pop', 'mx', 'ftp', 'ns', 'ns1', 'ns2', 'dns',
   'cdn', 'static', 'assets', 'status', 'health', 'docs', 'help', 'support', 'blog', 'explore',
   'ingress', // custom domains CNAME to ingress.<BASE_DOMAIN>
+  'db', // the shared PocketBase instance at db.<BASE_DOMAIN> (infra/pocketbase)
   'localhost', 'staging', 'dev', 'test',
   ...PLATFORM_RESOURCE_SLUGS,
 ]);

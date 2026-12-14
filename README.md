@@ -224,6 +224,7 @@ For a detailed breakdown, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 | [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md) | End-to-end system behavior with deployment pipeline details |
 | [docs/TODO.md](docs/TODO.md) | Improvement roadmap organized by priority |
 | [docs/learn.md](docs/learn.md) | Step-by-step codebase learning guide (~4-5 hours) |
+| [docs/pocketbase.md](docs/pocketbase.md) | Shared PocketBase for per-user databases: setup, upgrades, security model |
 
 ---
 

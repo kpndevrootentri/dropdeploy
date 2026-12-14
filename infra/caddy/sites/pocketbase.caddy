@@ -1,0 +1,29 @@
+# Shared PocketBase for per-user databases (infra/pocketbase, docs/pocketbase.md).
+# Platform infrastructure, not a tenant site, so it intentionally bypasses the app proxy.
+# A named host wins over the *.{$BASE_DOMAIN} wildcard block; `db` is a reserved slug.
+db.{$BASE_DOMAIN} {
+	tls {$WILDCARD_CERT} {$WILDCARD_KEY}
+
+	# Only Entrify uses the superuser login and admin UI, over loopback (POCKETBASE_URL),
+	# so neither is offered to the internet.
+	@admin path /_ /_/* /api/collections/_superusers/*
+	respond @admin 404
+	# A collection can also be addressed by id, so auth endpoints are allowed only for
+	# tenant names (<handle>_<name>); that keeps the superuser login off this host either way.
+	@nonTenantAuth {
+		path_regexp ^/api/collections/[^/]+/(auth-|request-|confirm-|impersonate)
+		not path_regexp ^/api/collections/[a-z0-9]{3,20}_[a-z][a-z0-9_]*/
+	}
+	respond @nonTenantAuth 404
+
+	reverse_proxy 127.0.0.1:8090 {
+		# Realtime is SSE; buffering would hold events back.
+		flush_interval -1
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		-Server
+	}
+}
