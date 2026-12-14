@@ -1,0 +1,29 @@
+# Shared PocketBase for Entrify's per-user databases (docs/pocketbase.md).
+#
+#   docker compose -f infra/pocketbase/docker-compose.pocketbase.yml up -d --build
+#
+# Only Entrify holds the superuser login; students reach it through the app and
+# through db.<BASE_DOMAIN> (infra/caddy/sites/pocketbase.caddy).
+services:
+  pocketbase:
+    build: .
+    container_name: dropdeploy-pocketbase
+    restart: unless-stopped
+    # Loopback only: Caddy (host network) and the app reach it here, nothing else does.
+    ports:
+      - "127.0.0.1:8090:8090"
+    # PB_SUPERUSER_EMAIL / PB_SUPERUSER_PASSWORD; the entrypoint refuses to start without them.
+    env_file: .env
+    volumes:
+      # All tenant data and PocketBase's own backups. Must survive rebuilds.
+      - pocketbase_data:/pb_data
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8090/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  pocketbase_data:

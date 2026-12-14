@@ -14,6 +14,7 @@ jest.mock('@/lib/prisma', () => {
 });
 
 import { projectRepository } from '@/repositories/project.repository';
+import { isReservedSlug } from '@/lib/reserved-slugs';
 
 const base = { source: 'GITHUB' as const, githubUrl: 'https://github.com/a/b' };
 
@@ -30,4 +31,14 @@ describe('slugs that would take a platform Docker name', () => {
     const project = await projectRepository.create('u1', { ...base, name: 'Tenants' }, 5);
     expect(project?.slug).toBe('tenants-1');
   });
+
+  it('does not give out the PocketBase container name', async () => {
+    const project = await projectRepository.create('u1', { ...base, name: 'PocketBase' }, 5);
+    expect(project?.slug).toBe('pocketbase-1');
+  });
+});
+
+// db.<BASE_DOMAIN> is the shared PocketBase (infra/caddy/sites/pocketbase.caddy).
+describe('isReservedSlug', () => {
+  it.each(['db', 'DB'])('reserves %j', (slug) => expect(isReservedSlug(slug)).toBe(true));
 });
