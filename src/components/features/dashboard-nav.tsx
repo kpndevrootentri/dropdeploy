@@ -99,6 +99,15 @@ export function DashboardNav(): React.ReactElement {
         <BookOpen className="h-3.5 w-3.5" />
         Docs
       </Link>
+      {session.database && (
+        <Link
+          href="/dashboard/database"
+          className="hidden sm:flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+        >
+          <Database className="h-3.5 w-3.5" />
+          Database
+        </Link>
+      )}
       <ThemeToggle variant="ghost" size="icon" />
 
       <DropdownMenu>

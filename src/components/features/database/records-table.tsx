@@ -3,14 +3,17 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Trash2 } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Pagination } from '@/components/ui/pagination';
 import { ConfirmDialog, type ConfirmAsk } from '@/components/ui/confirm-dialog';
 import { usePaginatedList } from '@/hooks/use-paginated-list';
 import { apiRequest, failureMessage } from '@/lib/api-request';
 import { TITLE_SUFFIX } from '@/lib/json-ld';
 import type { DatabaseCollection } from '@/types/database.types';
-import { presetLabel } from './shared';
+import { PRESETS, fieldTypeLabel, presetLabel, recordSnippet } from './shared';
+import { CodeBlock } from './code-block';
 
 const MAX_CELL_CHARS = 80;
 
@@ -66,9 +69,42 @@ export function RecordsTable({ name }: { name: string }): React.ReactElement {
       <title>{`${collection.fullName}${TITLE_SUFFIX}`}</title>
       <div className="space-y-1">
         {back}
-        <h1 className="text-xl font-semibold tracking-tight break-all">{collection.fullName}</h1>
-        <p className="text-sm text-muted-foreground">{presetLabel(collection.preset)} · read-only view</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="text-2xl font-bold break-all">{collection.name}</h1>
+          <Badge variant="secondary">{presetLabel(collection.preset)}</Badge>
+        </div>
+        <p className="text-sm text-muted-foreground">
+          In your code: <code>{collection.fullName}</code>. {PRESETS.find((p) => p.value === collection.preset)?.help}
+        </p>
       </div>
+      <div className="grid gap-4 md:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]">
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm">Fields</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ul className="space-y-1.5 text-sm">
+              {collection.fields.map((f) => (
+                <li key={f.name} className="flex items-baseline justify-between gap-2">
+                  <span className="font-mono text-xs break-all">{f.name}{f.required && <span className="text-destructive" aria-label="required">*</span>}</span>
+                  <span className="text-xs text-muted-foreground whitespace-nowrap">{fieldTypeLabel(f.type)}</span>
+                </li>
+              ))}
+              {collection.fields.length === 0 && <li className="text-xs text-muted-foreground">No fields besides id and created.</li>}
+            </ul>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm">Use it in your code</CardTitle>
+            <CardDescription>Save a record and list the newest ones. Set up the connection first in Database → Connect app.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <CodeBlock code={recordSnippet(collection.fullName, collection.fields, collection.preset)} label="Record code example" />
+          </CardContent>
+        </Card>
+      </div>
+      <h2 className="text-base font-semibold">Records</h2>
       {list.error && <p role="alert" className="text-sm text-destructive">{list.error}</p>}
       <div className="relative overflow-x-auto">
         <table className="w-full text-sm border-collapse">
@@ -95,7 +131,7 @@ export function RecordsTable({ name }: { name: string }): React.ReactElement {
             })}
             {list.items.length === 0 && !list.loading && (
               <tr>
-                <td colSpan={columns.length + 1} className="py-8 text-center text-muted-foreground">No records yet. Records your app saves show up here.</td>
+                <td colSpan={columns.length + 1} className="py-8 text-center text-muted-foreground">No records yet. Run the code above from your app, and new records show up here.</td>
               </tr>
             )}
           </tbody>
