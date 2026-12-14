@@ -14,8 +14,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24 # production runs Node 24
           cache: npm
@@ -32,7 +32,7 @@ jobs:
             const rows = ["statements", "branches", "functions", "lines"].map((k) => `| ${k} | ${t[k].pct}% | ${t[k].covered} / ${t[k].total} |`);
             console.log(["### Test coverage", "", "| | % | covered / total |", "|---|---|---|", ...rows].join("\n"));
           ' >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ !cancelled() && hashFiles('coverage/coverage-summary.json') != '' }}
         with:
           name: coverage
@@ -47,8 +47,8 @@ jobs:
       run:
         working-directory: plugin
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
           cache: npm
@@ -56,3 +56,33 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+
+  commits:
+    name: One single-line commit
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Check the PR has one commit with a one-line message
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          commits=$(gh api "repos/$REPO/pulls/$PR/commits?per_page=100")
+          count=$(jq length <<<"$commits")
+          if [ "$count" -ne 1 ]; then
+            echo "::error::This PR has $count commits. Squash them into one."
+            jq -r '.[] | "  " + .sha[0:7] + " " + (.commit.message | split("\n")[0])' <<<"$commits"
+            exit 1
+          fi
+          lines=$(jq -r '.[0].commit.message | sub("\\s+$"; "") | split("\n") | length' <<<"$commits")
+          if [ "$lines" -ne 1 ]; then
+            echo "::error::The commit message has $lines lines. Use one line, with no body or trailers."
+            exit 1
+          fi
+          echo "OK: one commit with a one-line message."
