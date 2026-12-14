@@ -27,6 +27,7 @@ import {
   BookOpen,
   Compass,
   GraduationCap,
+  Database,
 } from 'lucide-react';
 
 function UserAvatar({ email }: { email: string }): React.ReactElement {
@@ -150,6 +151,14 @@ export function DashboardNav(): React.ReactElement {
                 <Link href="/dashboard/batches" className="cursor-pointer">
                   <GraduationCap />
                   Batches
+                </Link>
+              </DropdownMenuItem>
+            )}
+            {session.database && (
+              <DropdownMenuItem asChild>
+                <Link href="/dashboard/database" className="cursor-pointer">
+                  <Database />
+                  Database
                 </Link>
               </DropdownMenuItem>
             )}
