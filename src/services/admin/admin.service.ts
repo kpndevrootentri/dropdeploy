@@ -33,6 +33,7 @@ import { planRedeployAll, unbuildableReason, type RedeployCandidate, type Redepl
 import { SALT_ROUNDS } from '@/services/auth/auth.service';
 import { newUserQuotas, platformSettingsService, type PlatformSettingsService } from '@/services/platform-settings/platform-settings.service';
 import { splitEmails } from '@/validators/auth.validator';
+import { databaseService, type DatabaseService } from '@/services/database/database.service';
 
 const log = createLogger('admin');
 
@@ -135,6 +136,7 @@ export class AdminService {
     private readonly settings: Pick<PlatformSettingsService, 'get'> = platformSettingsService,
     private readonly invites: Pick<InviteService, 'issue'> = inviteService,
     private readonly domains: Pick<IDomainRepository, 'countByUsers'> = domainRepository,
+    private readonly databases: Pick<DatabaseService, 'deleteAllForUser'> = databaseService,
   ) {}
 
   /** Quotas for accounts created now, from the admin-editable platform settings. */
@@ -268,6 +270,17 @@ export class AdminService {
         );
       }
     }
+    // A no-op when databases are off; otherwise a failure keeps the user, so their records are never orphaned.
+    try {
+      await this.databases.deleteAllForUser(userId);
+    } catch (err) {
+      if (!(err instanceof AppError)) throw err;
+      throw new AppError(
+        err.code,
+        `Could not delete the user's database collections (${err.message}). The user was not deleted, and retrying is safe.`,
+        err.statusCode,
+      );
+    }
     await this.writeKeepingAnActiveContributor(userId, 'Cannot delete the last CONTRIBUTOR', (tx) =>
       this.userRepo.delete(userId, tx));
     await this.record(actorId, 'USER_DELETED', userTarget(user));
@@ -324,6 +337,7 @@ export class AdminService {
     ));
     await this.record(actorId, suspended ? 'USER_SUSPENDED' : 'USER_UNSUSPENDED', userTarget(user));
     if (suspended) await this.stopAllProjects(userId, actorId);
+    // ponytail: suspension does not lock the user's PocketBase collections; add in phase 2
     return updated;
   }
 
@@ -651,4 +665,5 @@ export const adminService = new AdminService(
   platformSettingsService,
   inviteService,
   domainRepository,
+  databaseService,
 );

@@ -1,5 +1,6 @@
 import type { Prisma, User, UserRole } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
+import { ConflictError } from '@/lib/errors';
 
 /** An invite link's stored half: the token's hash and when it stops working. */
 export interface NewInvite {
@@ -52,6 +53,9 @@ export interface IUserRepository {
   /** Signs the user out of every browser and CLI, and revokes their API tokens. */
   revokeSessions(id: string): Promise<void>;
   delete(id: string, tx?: Prisma.TransactionClient): Promise<void>;
+  /** Sets the database handle only if none is set yet; false when one already is. Throws ConflictError if another user has it. */
+  claimDbHandle(id: string, handle: string): Promise<boolean>;
+  releaseDbHandle(id: string): Promise<void>;
   /** Whether the dashboard product tour has been offered and answered. */
   isTourSeen(id: string): Promise<boolean>;
   /** Declined, skipped and completed all count; replays keep the first timestamp. */
@@ -170,6 +174,20 @@ export class UserRepository implements IUserRepository {
 
   async delete(id: string, tx: Prisma.TransactionClient = prisma): Promise<void> {
     await tx.user.delete({ where: { id } });
+  }
+
+  async claimDbHandle(id: string, handle: string): Promise<boolean> {
+    try {
+      const { count } = await prisma.user.updateMany({ where: { id, dbHandle: null }, data: { dbHandle: handle } });
+      return count === 1;
+    } catch (err) {
+      if ((err as { code?: string })?.code === 'P2002') throw new ConflictError('That handle is taken. Pick another.');
+      throw err;
+    }
+  }
+
+  async releaseDbHandle(id: string): Promise<void> {
+    await prisma.user.updateMany({ where: { id }, data: { dbHandle: null } });
   }
 
   async isTourSeen(id: string): Promise<boolean> {

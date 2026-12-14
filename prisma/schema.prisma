@@ -43,6 +43,9 @@ model User {
   // Display name. Optional: older accounts only have an email.
   name String?
 
+  // Prefix of the user's PocketBase collections ("<handle>_notes"). Chosen once.
+  dbHandle String? @unique @map("db_handle")
+
   projects          Project[]
   auditLogs         AuditLog[]
   adminActions      AdminAction[]

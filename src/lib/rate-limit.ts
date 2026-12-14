@@ -364,3 +364,11 @@ export function holdAbuseReportDailyLimit(): ReturnType<typeof holdRateLimit> {
     1,
   );
 }
+
+const DATABASE_MUTATION_WINDOW_MS = 60_000; // 1 minute
+const DATABASE_MUTATION_MAX = 20; // 20 per minute per user
+
+/** Rate limit turning on the database and creating collections — 20/min/user. Each one changes the shared PocketBase schema. */
+export function checkDatabaseMutationRateLimit(userId: string): NextResponse | null {
+  return checkRateLimit(`database:${userId}`, { windowMs: DATABASE_MUTATION_WINDOW_MS, max: DATABASE_MUTATION_MAX });
+}

@@ -6,6 +6,8 @@ export interface ClientSession {
   impersonating: boolean;
   // In a batch as a student or mentor: shows the Batches item.
   inCohort: boolean;
+  // May use databases: shows the Database item.
+  database: boolean;
 }
 
 let pending: Promise<ClientSession | null> | null = null;
