@@ -15,6 +15,7 @@ import { ProjectList, type ProjectItem, type ProjectQuota } from '@/components/f
 import { ProductTour } from '@/components/features/product-tour';
 import { FirstDeployGuide, type FirstDeployChoice } from '@/components/features/first-deploy-guide';
 import { WelcomeModal } from '@/components/features/welcome-modal';
+import { DatabaseCard } from '@/components/features/database/database-card';
 import { chunkErrorFallback } from '@/lib/chunk-error';
 import { apiRequest } from '@/lib/api-request';
 import { Loader2, Plus } from 'lucide-react';
@@ -168,6 +169,8 @@ export default function DashboardPage(): React.ReactElement {
         highlighted={isFresh && guideChoice === 'upload'}
         onDismissHighlight={() => setGuideChoice(null)}
       />
+
+      <DatabaseCard />
 
       <ProjectList
         onRefresh={listRefresh}
