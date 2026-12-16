@@ -380,6 +380,8 @@ enum SourceType {
   GITHUB
   GITLAB
   UPLOAD
+  /// A one-click site: no repo or upload; it runs a platform image (see one-click-wordpress.ts).
+  TEMPLATE
 }
 
 model GitProvider {

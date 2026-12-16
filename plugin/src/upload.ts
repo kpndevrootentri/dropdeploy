@@ -39,6 +39,9 @@ export interface UploadOutcome {
 type SiteRef = Pick<Project, 'id' | 'slug' | 'name'>;
 const publicProject = ({ id, slug, name }: SiteRef): SiteRef => ({ id, slug, name });
 
+/** Why a site that is not an upload cannot take files, for messages: "is deployed from git" or "is a one-click WordPress site". */
+export const notUploaded = (source: unknown): string => (source === 'TEMPLATE' ? 'is a one-click WordPress site' : 'is deployed from git');
+
 function checkSize(bytes: number): void {
   if (bytes > MAX_BYTES) {
     throw new CliError(`The upload is ${(bytes / 1024 / 1024).toFixed(1)} MB; Entrify accepts up to 50 MB.`, 'TOO_LARGE', EXIT.NEEDS_INPUT);
@@ -196,7 +199,10 @@ export async function deploySite(
     existing = projects.find((p) => p.id === opts.projectId || p.slug === opts.projectId);
     if (!existing) throw new CliError(`No site with id or slug "${opts.projectId}" in your projects.`, 'PROJECT_NOT_FOUND', EXIT.NEEDS_INPUT);
     if (existing.source !== 'UPLOAD') {
-      throw new CliError(`"${existing.slug}" is deployed from git, so files cannot be uploaded to it.`, 'NOT_UPLOAD_PROJECT', EXIT.NEEDS_INPUT);
+      throw new CliError(`"${existing.slug}" ${notUploaded(existing.source)}, so files cannot be uploaded to it.`, 'NOT_UPLOAD_PROJECT', EXIT.NEEDS_INPUT, {
+        project: publicProject(existing),
+        source: existing.source,
+      });
     }
   } else {
     const wanted = opts.name.trim().toLowerCase();
@@ -204,7 +210,7 @@ export async function deploySite(
     if (taken) {
       const message = taken.source === 'UPLOAD'
         ? `A site named "${opts.name}" already exists (${taken.slug}). Pass --project-id ${taken.slug} to upload a new version to it, or choose another --name.`
-        : `A site named "${opts.name}" already exists (${taken.slug}) and is deployed from git. Choose another --name.`;
+        : `A site named "${opts.name}" already exists (${taken.slug}) and ${notUploaded(taken.source)}. Choose another --name.`;
       throw new CliError(message, 'NAME_TAKEN', EXIT.NEEDS_INPUT, { project: publicProject(taken), source: taken.source });
     }
   }

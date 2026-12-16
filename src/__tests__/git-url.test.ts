@@ -1,4 +1,4 @@
-import { parseSafeRepoUrl, hostMatchesSource, sourceOfRepoUrl, repoFullNameFromUrl, gitlabPathFromUrl, compareUrl } from '@/lib/git-url';
+import { parseSafeRepoUrl, hostMatchesSource, sourceOfRepoUrl, repoFullNameFromUrl, gitlabPathFromUrl, compareUrl, isGitSource } from '@/lib/git-url';
 import { ValidationError } from '@/lib/errors';
 
 describe('parseSafeRepoUrl', () => {
@@ -63,6 +63,14 @@ describe('hostMatchesSource', () => {
     expect(hostMatchesSource('gitlab.com', 'GITLAB')).toBe(true);
     expect(hostMatchesSource('github.com', 'GITLAB')).toBe(false);
     expect(hostMatchesSource('gitlab.com', 'GITHUB')).toBe(false);
+  });
+});
+
+describe('isGitSource', () => {
+  it('is true only for GITHUB and GITLAB', () => {
+    expect(isGitSource('GITHUB')).toBe(true);
+    expect(isGitSource('GITLAB')).toBe(true);
+    for (const source of ['UPLOAD', 'TEMPLATE', 'github', '', null, undefined]) expect(isGitSource(source)).toBe(false);
   });
 });
 

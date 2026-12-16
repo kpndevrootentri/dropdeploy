@@ -6,10 +6,12 @@ import Docker from 'dockerode';
 import * as fs from 'fs';
 import * as http from 'http';
 import * as net from 'net';
+import * as os from 'os';
 import * as path from 'path';
 import type { Readable } from 'stream';
 import * as tarStream from 'tar-stream';
 import type { Project } from '@prisma/client';
+import { ONE_CLICK_WORDPRESS_IMAGE } from './one-click-wordpress';
 import { getConfig } from '@/lib/config';
 import { createLogger } from '@/lib/logger';
 import { assertNotPlatformResource, candidatePrefixFor } from '@/lib/docker-ops';
@@ -134,6 +136,8 @@ export class DockerService {
   private cpuShares: number;
   /** Set once the daemon refuses a BuildKit build; the worker then builds classic until it restarts. */
   private buildKitRefused = false;
+  /** The shared WordPress image's check-and-build in flight, shared so concurrent deploys build it once. */
+  private sharedWordPressImage: Promise<string> | null = null;
 
   constructor (config: DockerServiceConfig = {}) {
     const socketPath =
@@ -239,7 +243,7 @@ export class DockerService {
           ...(buildkit ? { version: '2' } : {}),
           // Aborting closes the connection, which makes the daemon cancel the build.
           abortSignal: signal,
-        } as Record<string, unknown>,
+        },
       ).catch((err: unknown) => {
         packed.destroy();
         throw err;
@@ -266,9 +270,78 @@ export class DockerService {
     // The same redaction as the failure reason, so a value hidden there is hidden here too.
     const scrub = (text: string): string => redact(text, secretValues);
 
+    await this.followBuild(stream, buildkit, scrub, onLog).finally(() => {
+      context?.destroy();
+      // Failed builds leave cache too.
+      if (buildkit) void this.pruneBuildCache();
+    });
+
+    // Verify the image exists (Docker build can "succeed" from stream perspective but fail to produce an image).
+    try {
+      await this.docker.getImage(imageName).inspect();
+    } catch {
+      throw new Error(
+        'Docker build did not produce an image. For Node.js: ensure package.json has a "start" script (e.g. "node index.js"). Check your repo and try again.'
+      );
+    }
+
+    return imageName;
+  }
+
+  /**
+   * The image every one-click WordPress site runs (see one-click-wordpress.ts),
+   * built by the first such deploy on this server and reused by every later one.
+   * ponytail: a second deploy shares the first's build: it gets no build log, and cancelling the first fails it too; give each its own wait if that matters.
+   */
+  ensureSharedWordPressImage(onLog?: (line: string) => void, signal?: AbortSignal): Promise<string> {
+    this.sharedWordPressImage ??= this.findOrBuildSharedWordPressImage(onLog, signal).finally(() => {
+      this.sharedWordPressImage = null;
+    });
+    return this.sharedWordPressImage;
+  }
+
+  private async findOrBuildSharedWordPressImage(onLog?: (line: string) => void, signal?: AbortSignal): Promise<string> {
+    const { name, files } = ONE_CLICK_WORDPRESS_IMAGE;
+    if (await this.docker.getImage(name).inspect().then(() => true, () => false)) return name;
+
+    onLog?.('Building the shared WordPress image. Only the first site on this server waits for this.\n');
+    log.info('Building image', { imageName: name });
+    const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'dropdeploy-wordpress-'));
+    let context: Readable | undefined;
+    try {
+      for (const [file, content] of Object.entries(files)) await fs.promises.writeFile(path.join(dir, file), content);
+      context = await packBuildContext(dir);
+      const { BUILD_MEMORY_MB, BUILD_CPUS } = getConfig();
+      const buildMemory = BUILD_MEMORY_MB * 1024 * 1024;
+      const stream = await this.docker.buildImage(context, {
+        t: name,
+        memory: buildMemory,
+        memswap: buildMemory,
+        cpuperiod: 100_000,
+        cpuquota: Math.round(BUILD_CPUS * 100_000),
+        abortSignal: signal,
+      });
+      await this.followBuild(stream, false, (text) => text, onLog);
+    } finally {
+      context?.destroy();
+      await fs.promises.rm(dir, { recursive: true, force: true });
+    }
+    await this.docker.getImage(name).inspect().catch(() => {
+      throw new Error('The shared WordPress image did not build. Try the deploy again; if it fails again, ask an admin.');
+    });
+    return name;
+  }
+
+  /** Follows a build's output to its end; rejects with the build's error and its last 20 lines. */
+  private followBuild(
+    stream: NodeJS.ReadableStream,
+    buildkit: boolean,
+    scrub: (text: string) => string,
+    onLog?: (line: string) => void,
+  ): Promise<void> {
     // The last 20 lines of build output, for the failure message
     const buildLog: string[] = [];
-    await new Promise<void>((resolve, reject) => {
+    return new Promise<void>((resolve, reject) => {
       this.docker.modem.followProgress(
         stream,
         (err: Error | null, output: Array<{ stream?: string; error?: string; errorDetail?: { message?: string } }>) => {
@@ -303,22 +376,7 @@ export class DockerService {
           }
         }
       );
-    }).finally(() => {
-      context?.destroy();
-      // Failed builds leave cache too.
-      if (buildkit) void this.pruneBuildCache();
     });
-
-    // Verify the image exists (Docker build can "succeed" from stream perspective but fail to produce an image).
-    try {
-      await this.docker.getImage(imageName).inspect();
-    } catch {
-      throw new Error(
-        'Docker build did not produce an image. For Node.js: ensure package.json has a "start" script (e.g. "node index.js"). Check your repo and try again.'
-      );
-    }
-
-    return imageName;
   }
 
   /**
@@ -403,6 +461,9 @@ export class DockerService {
       const container = await this.docker.createContainer({
         Image: imageName,
         name: containerName,
+        // Set here, not only inherited: a shared image carries no project's label,
+        // and the cleanup of leftover candidates and orphans finds containers by it.
+        Labels: { [SLUG_LABEL]: slug },
         Env: envArray.length > 0 ? envArray : undefined,
         ExposedPorts: { [`${containerPort}/tcp`]: {} },
         HostConfig: {

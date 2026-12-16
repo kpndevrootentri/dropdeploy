@@ -134,7 +134,14 @@ test('mcp server answers requests, deploys HTML, reports errors as tool results,
   assert.match(takenByGit.content[0].text, /deployed from git.*Choose another name/);
   assert.doesNotMatch(takenByGit.content[0].text, /project_id|--/);
   assert.match((await call(10, { name: 'x', html: '<p>x</p>', project_id: 'nope' })).content[0].text, /PROJECT_NOT_FOUND.*list_my_sites/);
-  assert.match((await call(11, { name: 'x', html: '<p>x</p>', project_id: 'git-app' })).content[0].text, /NOT_UPLOAD_PROJECT.*Leave out project_id/);
+  assert.match((await call(11, { name: 'x', html: '<p>x</p>', project_id: 'git-app' })).content[0].text, /NOT_UPLOAD_PROJECT.*deployed from git.*Leave out project_id/);
+  projects.push({ id: 'wp1', name: 'Blog', slug: 'blog', type: 'WORDPRESS', source: 'TEMPLATE', githubUrl: null });
+  const takenByTemplate = (await call(15, { name: 'Blog', html: '<p>x</p>' })).content[0].text;
+  const updateTemplate = (await call(16, { name: 'x', html: '<p>x</p>', project_id: 'blog' })).content[0].text;
+  projects.pop();
+  assert.match(takenByTemplate, /NAME_TAKEN.*one-click WordPress site.*Choose another name/);
+  assert.match(updateTemplate, /NOT_UPLOAD_PROJECT.*"blog" is a one-click WordPress site.*Leave out project_id/);
+  for (const text of [takenByTemplate, updateTemplate]) assert.doesNotMatch(text, /git/);
   assert.match((await call(12, { name: 'a.b', html: '<p>x</p>' })).content[0].text, /INVALID_NAME.*choose a name/);
 
   const sites = await call(13, {}, 'list_my_sites');
@@ -172,7 +179,7 @@ test('mcp server answers requests, deploys HTML, reports errors as tool results,
   assert.equal(exitCode, 0);
   const parsed = lines.map((line) => JSON.parse(line) as Message);
   // Fourteen requests plus the parse error; the notification got no reply.
-  assert.deepEqual(parsed.map((m) => m.id).sort(), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, null].sort());
+  assert.deepEqual(parsed.map((m) => m.id).sort(), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, null].sort());
 });
 
 test('without a token, the tools say how to add one in each MCP client', { timeout: 30_000 }, async () => {

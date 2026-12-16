@@ -69,7 +69,7 @@ With `--json`, every command prints exactly one JSON object on stdout: `{"ok": t
 |---|---|---|
 | 0 | ok | |
 | 1 | failed | `DEPLOY_FAILED`, `DEPLOY_TIMEOUT`, `DEPLOY_CANCELLED`, `NETWORK`, `TIMEOUT`, `HTTP_<status>`, `ERROR` |
-| 2 | needs input | `NO_PROJECTS`, `NO_PROJECT_MATCH`, `NAME_TAKEN`, `INVALID_NAME`, `INVALID_PATH`, `NO_INDEX_HTML`, `PROJECT_SOURCE`, `TOO_LARGE`, `TOO_MANY_FILES`, `QUOTA_EXCEEDED`, `PROJECT_NOT_FOUND`, `NOT_UPLOAD_PROJECT`, `UPLOAD_PROJECT`, `USAGE` |
+| 2 | needs input | `NO_PROJECTS`, `NO_PROJECT_MATCH`, `NAME_TAKEN`, `INVALID_NAME`, `INVALID_PATH`, `NO_INDEX_HTML`, `PROJECT_SOURCE`, `TOO_LARGE`, `TOO_MANY_FILES`, `QUOTA_EXCEEDED`, `PROJECT_NOT_FOUND`, `NOT_UPLOAD_PROJECT`, `UPLOAD_PROJECT`, `TEMPLATE_PROJECT`, `USAGE` |
 | 3 | not logged in | `NOT_LOGGED_IN`, `AUTH_EXPIRED` |
 
 Agents should branch on `error.code`, never on the wording. Network failures read `Could not reach <url>: <reason>`, and the token is removed from that text. Server validation errors include the first detail (`Validation failed: <reason>`).
@@ -180,3 +180,4 @@ Order matters. The skill and `/deploy.md` require a minimum CLI version, so npm 
 | Desktop has no Entrify tool | No `mcpServers.entrify` in `claude_desktop_config.json`, or a bad `node`/`entrify` path | See section 6. Check Desktop's `mcp.log` in `~/Library/Logs/Claude/` |
 | Desktop server fails to start without a reason | Something wrote to stdout in mcp mode | Only `cli.ts` may print; `mcp.test.ts` catches this |
 | `UPLOAD_PROJECT` from `entrify deploy` | The project was made by uploading files | `entrify upload <path> --project-id <slug>` |
+| `TEMPLATE_PROJECT` from `entrify deploy` | The project is a one-click WordPress site, with no repository | Manage it from the Entrify dashboard (the message has the link) |

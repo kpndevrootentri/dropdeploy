@@ -6,6 +6,7 @@ import { packageRuleRepository, type IPackageRuleRepository } from '@/repositori
 import { deploymentQueueAdapter, type IDeploymentQueue } from '@/lib/queue';
 import { dockerService, type DockerService } from '@/services/docker';
 import { candidateContainerName } from '@/services/docker/docker.service';
+import { isSharedImage } from '@/services/docker/one-click-wordpress';
 import { PLATFORM_RESOURCE_SLUGS } from '@/lib/reserved-slugs';
 import { findLeftoverCandidates } from '@/lib/orphan-containers';
 import { gitService, type IGitService, type GitCredentials } from '@/services/git';
@@ -401,7 +402,8 @@ export class DeploymentService {
       return null;
     }
     const { project } = deployment;
-    if (!project.githubUrl) {
+    const isOneClick = project.source === 'TEMPLATE';
+    if (!project.githubUrl && !isOneClick) {
       await this.deploymentRepo.update(deploymentId, { status: 'FAILED', failureReason: 'The project has no repository to build from.' });
       publishBuildLog(deploymentId, { at: 0, done: true });
       void this.notifications.deploymentFinished(deploymentId);
@@ -473,7 +475,7 @@ export class DeploymentService {
     try {
       // Fails a deploy queued before a stop or suspension without cloning or building anything.
       await assertNotStoppedDuringDeploy(this.projectRepo, project.id, deployment.createdAt);
-      await this.deploymentRepo.update(deploymentId, { buildStep: deployment.rollbackOfId ? 'STARTING' : 'CLONING' });
+      await this.deploymentRepo.update(deploymentId, { buildStep: deployment.rollbackOfId || isOneClick ? 'STARTING' : 'CLONING' });
 
       let imageName: string;
       let commitHash: string;
@@ -493,6 +495,16 @@ export class DeploymentService {
         envValues = Object.values(runtimeEnv);
         // Same image, so this deployment is itself a valid rollback target.
         await this.deploymentRepo.update(deploymentId, { commitHash: source.commitHash, imageTag: source.imageTag });
+      } else if (isOneClick) {
+        // A one-click site runs the shared image: nothing to clone, scan or build.
+        if (project.type !== 'WORDPRESS') throw new ValidationError('A one-click site can only run WordPress.');
+        addMarker('Preparing WordPress...');
+        imageName = await this.docker.ensureSharedWordPressImage(onLog, signal);
+        commitHash = '';
+        ({ runtimeEnv } = await this.resolveEnv(project.id, project.type));
+        envValues = Object.values(runtimeEnv);
+        // Never createdTag: a failed deploy must not remove an image other sites run.
+        await this.deploymentRepo.update(deploymentId, { imageTag: imageName });
       } else {
         addMarker('Cloning...');
         const cleanUrl = project.githubUrl!;
@@ -824,14 +836,17 @@ export class DeploymentService {
    */
   private async pruneRetainedImages(projectId: string): Promise<void> {
     const deployments = await this.deploymentRepo.findWithRetainedImages(projectId);
+    // A shared image is one tag on every deployment, so each of those counts on its own.
+    const keyOf = (d: (typeof deployments)[number]): string => (isSharedImage(d.imageTag!) ? d.id : d.imageTag!);
     const keep = new Set<string>();
     for (const d of deployments) {
       if (keep.size >= RETAINED_IMAGES) break;
-      keep.add(d.imageTag!);
+      keep.add(keyOf(d));
     }
     for (const d of deployments) {
-      if (keep.has(d.imageTag!)) continue;
-      await this.docker.removeImage(d.imageTag!);
+      if (keep.has(keyOf(d))) continue;
+      // Other sites run a shared image: only this deployment's claim on it goes.
+      if (!isSharedImage(d.imageTag!)) await this.docker.removeImage(d.imageTag!);
       await this.deploymentRepo.update(d.id, { imageTag: null });
     }
   }

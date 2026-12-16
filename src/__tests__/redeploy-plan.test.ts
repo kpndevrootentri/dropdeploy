@@ -1,4 +1,4 @@
-import { planRedeployAll, type RedeployCandidate } from '@/services/admin/redeploy-plan';
+import { planRedeployAll, unbuildableReason, type RedeployCandidate } from '@/services/admin/redeploy-plan';
 
 function project(overrides: Partial<RedeployCandidate>): RedeployCandidate {
   return {
@@ -64,5 +64,16 @@ describe('planRedeployAll', () => {
     const { eligible, skipped } = planRedeployAll(projects, new Set(), { source: 'GITLAB', type: 'DJANGO' });
     expect(eligible.map((p) => p.id)).toEqual(['gitlab-django']);
     expect(skipped).toEqual([]);
+  });
+});
+
+describe('unbuildableReason', () => {
+  it('redeploys a one-click site, which has no repository, from the shared image', () => {
+    expect(unbuildableReason({ source: 'TEMPLATE', githubUrl: null })).toBeNull();
+  });
+
+  it('still skips uploads and git projects without a repository', () => {
+    expect(unbuildableReason({ source: 'UPLOAD', githubUrl: null })).toMatch(/Upload/);
+    expect(unbuildableReason({ source: 'GITHUB', githubUrl: null })).toBe('No repository URL');
   });
 });
