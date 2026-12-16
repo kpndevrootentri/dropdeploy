@@ -397,9 +397,11 @@ CMD ["java", "-jar", "app.jar"]
   // uploads live on the /data volume, so they survive redeploys and rollbacks.
   // The site lives outside /var/www/html: the base image declares that path a
   // VOLUME, and the classic builder dockerode uses drops RUN changes inside it.
+  // Root ownership comes from the copy itself: a later `chown -R` would store
+  // every WordPress file a second time in its own image layer.
   WORDPRESS: `
 FROM wordpress:7.1-php8.3-apache
-RUN cp -a /usr/src/wordpress/. /var/www/wordpress/
+RUN cp -a --no-preserve=ownership /usr/src/wordpress/. /var/www/wordpress/
 WORKDIR /var/www/wordpress
 COPY wp-content/ /var/www/wordpress/wp-content/
 RUN curl -fsSL -o /tmp/sqlite.zip https://downloads.wordpress.org/plugin/sqlite-database-integration.3.1.0.zip \\
@@ -409,7 +411,6 @@ RUN curl -fsSL -o /tmp/sqlite.zip https://downloads.wordpress.org/plugin/sqlite-
 COPY ${WORDPRESS_CONFIG_FILE} /var/www/wordpress/wp-config.php
 RUN rm -rf /var/www/wordpress/wp-content/uploads \\
  && ln -s /data/uploads /var/www/wordpress/wp-content/uploads \\
- && chown -R root:root /var/www/wordpress \\
  && sed -i 's/^Listen 80$/Listen 8080/' /etc/apache2/ports.conf \\
  && sed -i -e 's/<VirtualHost \\*:80>/<VirtualHost *:8080>/' -e 's#/var/www/html#/var/www/wordpress#' /etc/apache2/sites-available/000-default.conf \\
  && printf '%s\\n' \\
