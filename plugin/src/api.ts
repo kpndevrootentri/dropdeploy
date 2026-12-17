@@ -6,7 +6,7 @@ export interface Project {
   name: string;
   slug: string;
   type: string;
-  /** GITHUB, GITLAB or UPLOAD. */
+  /** GITHUB, GITLAB, UPLOAD or TEMPLATE (a one-click WordPress site). */
   source?: string;
   githubUrl: string | null;
   /** The branch the server builds, whatever is checked out locally. */

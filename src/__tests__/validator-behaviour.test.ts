@@ -8,7 +8,7 @@ import { POST as detectType } from '@/app/api/detect-type/route';
 import { loginSchema, registerSchema, splitEmails } from '@/validators/auth.validator';
 import { addMentorSchema, addStudentsSchema, createCohortSchema, joinCodeSchema, updateCohortSchema } from '@/validators/cohort.validator';
 import { grantAccessSchema } from '@/validators/project-access.validator';
-import { createProjectSchema, updateProjectSchema, uploadProjectSchema } from '@/validators/project.validator';
+import { createProjectSchema, oneClickProjectSchema, updateProjectSchema, uploadProjectSchema } from '@/validators/project.validator';
 import { createApiTokenSchema } from '@/validators/api-token.validator';
 import { updatePlatformSettingsSchema } from '@/validators/platform-settings.validator';
 import { addDomainSchema, updateDomainSchema } from '@/validators/domain.validator';
@@ -218,5 +218,24 @@ describe('defaults, transforms and refinements', () => {
     const ended = { outcome: 'completed', source: 'auto', last_step: null };
     expect(tourEndedSchema.parse(ended)).toEqual(ended);
     expect(tourEndedSchema.safeParse({ ...ended, extra: 1 }).success).toBe(false);
+  });
+});
+
+describe('one-click WordPress create', () => {
+  it('needs only a name, and drops any repository fields', () => {
+    expect(oneClickProjectSchema.parse({ name: 'my-blog', source: 'TEMPLATE', type: 'WORDPRESS', githubUrl: 'https://github.com/a/b', branch: 'x' }))
+      .toEqual({ name: 'my-blog', source: 'TEMPLATE', type: 'WORDPRESS' });
+  });
+
+  it.each([
+    [{ name: 'my-blog', source: 'TEMPLATE', type: 'NEXTJS' }],
+    [{ name: 'my-blog', source: 'GITHUB', type: 'WORDPRESS' }],
+    [{ name: 'ab', source: 'TEMPLATE', type: 'WORDPRESS' }],
+  ])('refuses %j', (body) => {
+    expect(oneClickProjectSchema.safeParse(body).success).toBe(false);
+  });
+
+  it('is not a way around the repository check of a git project', () => {
+    expect(createProjectSchema.safeParse({ name: 'my-blog', source: 'TEMPLATE', type: 'WORDPRESS' }).success).toBe(false);
   });
 });

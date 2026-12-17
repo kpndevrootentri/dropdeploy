@@ -15,6 +15,7 @@ import { AccessListPanel } from '@/components/features/access-list-panel';
 import { AddToBatchCard } from '@/components/features/add-to-batch-card';
 import { cn, matchesConfirmWord } from '@/lib/utils';
 import { apiRequest, failureMessage } from '@/lib/api-request';
+import { isGitSource } from '@/lib/git-url';
 import type { GitLabWebhookSetup } from '@/services/webhook';
 import { PROJECT_TYPES } from '@/types/project.types';
 import { Check, GitBranch, Loader2, Lock, Trash2, Zap } from 'lucide-react';
@@ -32,6 +33,8 @@ export function SettingsPanel({
 }): React.ReactElement {
   const router = useRouter();
   const framework = frameworkOf(project.type);
+  // No repo to pick a branch from, and it can only run WordPress.
+  const isOneClick = project.source === 'TEMPLATE';
 
   const [name, setName] = useState(project.name);
   const [description, setDescription] = useState(project.description ?? '');
@@ -203,56 +206,60 @@ export function SettingsPanel({
               <p className="text-xs text-muted-foreground">{description.length}/500</p>
             </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="settings-branch">Branch</Label>
-              <div className="flex items-center gap-2">
-                <GitBranch className="h-4 w-4 text-muted-foreground shrink-0" />
-                <Input
-                  id="settings-branch"
-                  {...CODE_FIELD_PROPS}
-                  value={branch}
-                  onChange={(e) => setBranch(e.target.value)}
-                  placeholder="main"
-                  maxLength={100}
-                />
-              </div>
-              <p className="text-xs text-muted-foreground">The git branch to deploy. Changing this and redeploying will switch to the new branch.</p>
-            </div>
+            {!isOneClick && (
+              <>
+                <div className="space-y-2">
+                  <Label htmlFor="settings-branch">Branch</Label>
+                  <div className="flex items-center gap-2">
+                    <GitBranch className="h-4 w-4 text-muted-foreground shrink-0" />
+                    <Input
+                      id="settings-branch"
+                      {...CODE_FIELD_PROPS}
+                      value={branch}
+                      onChange={(e) => setBranch(e.target.value)}
+                      placeholder="main"
+                      maxLength={100}
+                    />
+                  </div>
+                  <p className="text-xs text-muted-foreground">The git branch to deploy. Changing this and redeploying will switch to the new branch.</p>
+                </div>
 
-            <div className="space-y-2">
-              <Label>Framework</Label>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3" role="group" aria-label="Framework">
-                {PROJECT_TYPES.map((key) => {
-                  const config = FRAMEWORK_CONFIG[key];
-                  const { Logo, label, description: desc } = config;
-                  const isSelected = type === key;
-                  return (
-                    <button
-                      key={key}
-                      type="button"
-                      onClick={() => {
-                        setType(key);
-                        if ((LOCKED_STATIC_TYPES as readonly string[]).includes(key)) {
-                          setUseStaticHosting(true);
-                        }
-                      }}
-                      className={cn(
-                        'flex flex-col items-center gap-1.5 rounded-lg border-2 px-3 py-3 text-center transition-colors',
-                        'hover:bg-muted/50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
-                        isSelected
-                          ? 'border-primary bg-primary/10'
-                          : 'border-input bg-card'
-                      )}
-                      aria-pressed={isSelected}
-                      aria-label={`${label} – ${desc}`}
-                    >
-                      <Logo size={32} className="shrink-0" />
-                      <span className="text-xs font-medium">{label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+                <div className="space-y-2">
+                  <Label>Framework</Label>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3" role="group" aria-label="Framework">
+                    {PROJECT_TYPES.map((key) => {
+                      const config = FRAMEWORK_CONFIG[key];
+                      const { Logo, label, description: desc } = config;
+                      const isSelected = type === key;
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => {
+                            setType(key);
+                            if ((LOCKED_STATIC_TYPES as readonly string[]).includes(key)) {
+                              setUseStaticHosting(true);
+                            }
+                          }}
+                          className={cn(
+                            'flex flex-col items-center gap-1.5 rounded-lg border-2 px-3 py-3 text-center transition-colors',
+                            'hover:bg-muted/50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
+                            isSelected
+                              ? 'border-primary bg-primary/10'
+                              : 'border-input bg-card'
+                          )}
+                          aria-pressed={isSelected}
+                          aria-label={`${label} – ${desc}`}
+                        >
+                          <Logo size={32} className="shrink-0" />
+                          <span className="text-xs font-medium">{label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </>
+            )}
 
             {isStaticEligible && (
               type === 'NEXTJS' ? (
@@ -317,7 +324,7 @@ export function SettingsPanel({
       </Card>
 
       {/* Auto-deploy on git push — GitHub and GitLab projects */}
-      {(project.source === 'GITHUB' || project.source === 'GITLAB') && (
+      {isGitSource(project.source) && (
         <Card>
           <CardHeader>
             <CardTitle as="h2" className="text-base">Auto-Deploy</CardTitle>

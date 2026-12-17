@@ -146,7 +146,7 @@ export default function DashboardPage(): React.ReactElement {
               <DialogHeader>
                 <DialogTitle>Create project</DialogTitle>
                 <DialogDescription>
-                  Add a new project. Choose a name, framework, and paste your GitHub repository URL.
+                  Deploy a repository, or start a WordPress site with just a name.
                 </DialogDescription>
               </DialogHeader>
               <CreateProjectForm embedded onSuccess={handleCreateSuccess} guide={formGuide} />

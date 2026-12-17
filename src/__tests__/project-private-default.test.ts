@@ -61,3 +61,19 @@ describe('WordPress projects start private', () => {
     expect(projectRepo.update).toHaveBeenCalledWith('p1', { type: 'WORDPRESS', isPrivate: false });
   });
 });
+
+describe('one-click WordPress sites', () => {
+  it('start private like any WordPress site', async () => {
+    const { service, projectRepo } = setup();
+    await service.create('u1', { name: 'my-blog', source: 'TEMPLATE', type: 'WORDPRESS' });
+    expect(projectRepo.create).toHaveBeenCalledWith('u1', expect.objectContaining({ source: 'TEMPLATE', isPrivate: true }), 5);
+  });
+
+  it('refuse another framework, since they run the shared WordPress image', async () => {
+    const { service, projectRepo } = setup('WORDPRESS');
+    projectRepo.findById.mockResolvedValue({ id: 'p1', userId: 'u1', type: 'WORDPRESS', source: 'TEMPLATE' });
+    await expect(service.update('p1', 'u1', { type: 'NEXTJS' })).rejects.toThrow(/stays WordPress/);
+    await expect(service.update('p1', 'u1', { type: 'WORDPRESS', name: 'renamed' })).resolves.toBeDefined();
+    expect(projectRepo.update).toHaveBeenCalledTimes(1);
+  });
+});

@@ -264,6 +264,16 @@ test('upload publishes an HTML file as a new site and returns its URL', async ()
   assert.deepEqual(out.files, ['landing.html']);
 });
 
+test('deploy refuses a one-click WordPress site instead of restarting it', async () => {
+  state.projects.push({ id: 'wp1', name: 'Blog', slug: 'blog', type: 'WORDPRESS', source: 'TEMPLATE', githubUrl: null });
+  const { code, out } = await cli('deploy', '--project-id', 'blog');
+  state.projects.pop();
+  assert.equal(code, 2);
+  assert.equal((out.error as { code: string }).code, 'TEMPLATE_PROJECT');
+  assert.match((out.error as { message: string }).message, /one-click WordPress site.*dashboard: .*\/projects\/wp1/);
+  assert.equal(state.deployments.has('wp1'), false);
+});
+
 test('an unreachable server is a NETWORK error, not a stack trace', async () => {
   const closed = createServer();
   await new Promise<void>((r) => closed.listen(0, '127.0.0.1', r));

@@ -888,11 +888,11 @@ java -jar target/*.jar`,
     port: 8080,
     requires: [
       { label: 'wp-content/ in the repo root', detail: 'Your themes, plugins and mu-plugins. WordPress core comes from the platform image; any core files or wp-config.php in the repo are ignored.' },
-      { label: 'Plugins and themes through git', detail: 'Installing or updating plugins from wp-admin is disabled. Commit them to wp-content/ and redeploy.' },
+      { label: 'Plugins and themes through git', detail: 'On a site deployed from a repo, installing or updating plugins from wp-admin is disabled. Commit them to wp-content/ and redeploy. A one-click site installs them from wp-admin instead.' },
       { label: 'Plugins that work with SQLite', detail: 'The database is SQLite, via the official SQLite Database Integration plugin. Most plugins work; ones that run raw MySQL-only queries may not.' },
     ],
     demoApp: {
-      quickstart: 'Create a repo with a wp-content/ folder, push it, and deploy. A theme is optional: WordPress ships with its default themes.',
+      quickstart: 'No repo needed for a plain site: choose "New WordPress site" when you create a project, give it a name, and it deploys. From a repo: create one with a wp-content/ folder, push it, and deploy. A theme is optional: WordPress ships with its default themes.',
       files: [
         {
           path: 'wp-content/mu-plugins/hello.php',
@@ -912,7 +912,7 @@ add_action('wp_footer', function () {
 apache2-foreground`,
     gotchas: [
       { title: 'The site is private after the first deploy', fix: 'That is on purpose: the first visitor to the install wizard becomes admin. Finish the install, then turn off "Private" in project Settings.' },
-      { title: 'Plugin installs fail in wp-admin', fix: 'Code changes go through git so every deploy and rollback is reproducible. Add the plugin to wp-content/plugins/ and redeploy.' },
+      { title: 'Plugin installs fail in wp-admin', fix: 'On a site deployed from a repo, code changes go through git so every deploy and rollback is reproducible. Add the plugin to wp-content/plugins/ and redeploy, or start a one-click site, which installs plugins from wp-admin.' },
       { title: 'Rollback does not undo content or database changes', fix: 'Rollback swaps code only; posts, users and uploads stay as they are. After a WordPress core upgrade, rolling back to an older build is unsafe.' },
       { title: 'Moving an existing site', fix: 'Commit a migration plugin (for example All-in-One WP Migration) to wp-content/plugins/, deploy, finish the install, then import your export.' },
       { title: 'Uploads over 64 MB', fix: 'Uploads are capped at 64 MB per request. Larger files belong on external storage.' },

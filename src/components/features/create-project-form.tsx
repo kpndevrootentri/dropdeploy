@@ -1,8 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
-import { toast } from 'sonner';
+import { flushSync } from 'react-dom';
 import { Button } from '@/components/ui/button';
 import { Input, CODE_FIELD_PROPS } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -12,9 +11,11 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { FRAMEWORK_CONFIG } from '@/components/ui/framework-logo';
 import { ReconnectButton, RepoPicker } from '@/components/features/repo-picker';
 import { GUIDE_RING } from '@/components/features/first-deploy-guide';
+import { CreateAndDeployFooter, OneClickWordPressForm, WordPressLogo } from '@/components/features/one-click-wordpress-form';
+import { useCreateAndDeploy } from '@/hooks/use-create-and-deploy';
 import { useGitConnect } from '@/hooks/use-git-connect';
 import { GitReconnectRequiredError } from '@/lib/errors';
-import { apiRequest, failureMessage } from '@/lib/api-request';
+import { apiRequest } from '@/lib/api-request';
 import { fetchOrLogin } from '@/lib/fetch-or-login';
 import { cn } from '@/lib/utils';
 import { sourceOfRepoUrl, type GitSource } from '@/lib/git-url';
@@ -47,7 +48,8 @@ export interface CreateProjectFormProps {
 }
 
 export function CreateProjectForm({ onSuccess, className, embedded = false, guide }: CreateProjectFormProps): React.ReactElement {
-  const [view, setView] = useState<'form' | 'picker'>('form');
+  // 'wordpress': a one-click WordPress site, which needs only a name.
+  const [view, setView] = useState<'form' | 'picker' | 'wordpress'>('form');
   const [pickerProvider, setPickerProvider] = useState<GitSource | null>(null);
 
   const [name, setName] = useState('');
@@ -58,9 +60,7 @@ export function CreateProjectForm({ onSuccess, className, embedded = false, guid
   const [repoUrl, setRepoUrl] = useState('');
   const [selectedRepoName, setSelectedRepoName] = useState('');
   const [branch, setBranch] = useState('main');
-  const [error, setError] = useState<string | null>(null);
-  // Which step of create-then-deploy the submit button is waiting on.
-  const [pending, setPending] = useState<'create' | 'deploy' | null>(null);
+  const { pending, error, setError, createAndDeploy } = useCreateAndDeploy(onSuccess);
 
   const [detecting, setDetecting] = useState(false);
   const [detectedType, setDetectedType] = useState<FrameworkType | null>(null);
@@ -72,8 +72,7 @@ export function CreateProjectForm({ onSuccess, className, embedded = false, guid
 
   const githubRef = useRef<HTMLDivElement>(null);
   const urlInputRef = useRef<HTMLInputElement>(null);
-  const mountedRef = useRef(true);
-  const router = useRouter();
+  const wordpressButtonRef = useRef<HTMLButtonElement>(null);
 
   const fetchProviders = useCallback(async (): Promise<void> => {
     try {
@@ -93,11 +92,6 @@ export function CreateProjectForm({ onSuccess, className, embedded = false, guid
   useEffect(() => {
     void fetchProviders();
   }, [fetchProviders]);
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => { mountedRef.current = false; };
-  }, []);
 
   // Once, on opening: re-running when the providers load would pull focus back
   // from a field the user has moved on to. The dialog's form loads on first use, after
@@ -180,49 +174,20 @@ export function CreateProjectForm({ onSuccess, className, embedded = false, guid
     void triggerDetection(repoUrl, branch);
   }, [triggerDetection, repoUrl, branch]);
 
-  const handleSubmit = async (e: React.FormEvent): Promise<void> => {
+  const handleSubmit = (e: React.FormEvent): void => {
     e.preventDefault();
     setError(null);
     if (name.trim().length < 3) { setError('Project name must be at least 3 characters'); return; }
     if (!repoUrl.trim()) { setError('Repository URL is required'); return; }
-    setPending('create');
-    let projectId: string;
-    try {
-      const source = sourceOfRepoUrl(repoUrl.trim());
-      const created = await apiRequest<{ id: string }>('/api/projects', {
-        method: 'POST',
-        body: {
-          name: name.trim(),
-          description: description.trim() || undefined,
-          source,
-          type,
-          githubUrl: repoUrl.trim(),
-          branch: branch.trim() || 'main',
-          useStaticHosting: (STATIC_CAPABLE_TYPES as readonly string[]).includes(type) ? useStaticHosting : undefined,
-        },
-        fallback: 'Failed to create project',
-      });
-      projectId = created.id;
-    } catch (err) {
-      setError(failureMessage(err));
-      setPending(null);
-      return;
-    }
-
-    // The project exists now, so a refused deploy (rate limit, quota, stopped account) is
-    // reported on the way to the project page rather than keeping the user in the dialog.
-    setPending('deploy');
-    const retryHint = 'Press Deploy on the project page to try again.';
-    let deployError: string | null = null;
-    try {
-      await apiRequest(`/api/projects/${projectId}/deploy`, { method: 'POST', fallback: retryHint });
-    } catch (err) {
-      deployError = failureMessage(err);
-    }
-    if (deployError) toast.error('Project created, but the deploy did not start', { description: deployError });
-    // Closed or left mid-request: don't pull the user back to this project.
-    if (mountedRef.current) router.push(`/projects/${projectId}?tab=deployments`);
-    onSuccess?.();
+    void createAndDeploy(() => ({
+      name: name.trim(),
+      description: description.trim() || undefined,
+      source: sourceOfRepoUrl(repoUrl.trim()),
+      type,
+      githubUrl: repoUrl.trim(),
+      branch: branch.trim() || 'main',
+      useStaticHosting: (STATIC_CAPABLE_TYPES as readonly string[]).includes(type) ? useStaticHosting : undefined,
+    }));
   };
 
   const connectedMap = Object.fromEntries(providers.map((p) => [p.provider, p])) as Record<GitSource, ProviderInfo | undefined>;
@@ -239,7 +204,7 @@ export function CreateProjectForm({ onSuccess, className, embedded = false, guid
   }
 
   // ── Form view ──
-  const formContent = (
+  const repoContent = (
     <form onSubmit={handleSubmit} className="flex flex-col gap-7">
 
       {/* ── Step 1: Repository ── */}
@@ -332,6 +297,25 @@ export function CreateProjectForm({ onSuccess, className, embedded = false, guid
             {reconnectFlow.error && <p className="w-full">{reconnectFlow.error}</p>}
           </div>
         )}
+
+        <button
+          type="button"
+          ref={wordpressButtonRef}
+          onClick={() => { setView('wordpress'); setError(null); }}
+          // The two views keep separate request state, so a second create could start while this one runs.
+          disabled={pending !== null}
+          className={cn(
+            'flex w-full items-center gap-3 rounded-lg border border-dashed px-3 py-2.5 text-left transition-colors',
+            'hover:border-primary/50 hover:bg-muted/50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring',
+            'disabled:pointer-events-none disabled:opacity-50',
+          )}
+        >
+          <WordPressLogo size={20} />
+          <span className="min-w-0">
+            <span className="block text-sm font-medium">New WordPress site</span>
+            <span className="block text-xs text-muted-foreground">No repository needed, just a name</span>
+          </span>
+        </button>
       </section>
 
       {/* ── Step 2: Details ── */}
@@ -486,30 +470,29 @@ export function CreateProjectForm({ onSuccess, className, embedded = false, guid
         </section>
       )}
 
-      {error && (
-        <div className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          <AlertCircle className="h-4 w-4 shrink-0" />
-          {error}
-        </div>
-      )}
-
-      <Button type="submit" disabled={pending !== null} className="w-full" size="lg">
-        {pending ? (
-          <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{pending === 'create' ? 'Creating…' : 'Starting deploy…'}</>
-        ) : (
-          'Create project'
-        )}
-      </Button>
+      <CreateAndDeployFooter pending={pending} error={error} label="Create project" />
     </form>
   );
 
+  const formContent = view === 'wordpress' ? (
+    <OneClickWordPressForm
+      name={name}
+      onNameChange={setName}
+      onSuccess={onSuccess}
+      onBack={() => {
+        // Its button unmounted with the repository form: render that form now so focus can return to it.
+        flushSync(() => setView('form'));
+        wordpressButtonRef.current?.focus();
+      }}
+    />
+  ) : repoContent;
   if (embedded) return <div className={cn(className)}>{formContent}</div>;
 
   return (
     <Card className={cn(className)}>
       <CardHeader className="pb-4">
         <CardTitle>Create project</CardTitle>
-        <CardDescription>Connect a repository and deploy in seconds.</CardDescription>
+        <CardDescription>Deploy a repository, or start a WordPress site with just a name.</CardDescription>
       </CardHeader>
       <CardContent>{formContent}</CardContent>
     </Card>

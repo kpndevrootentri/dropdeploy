@@ -91,7 +91,7 @@ export async function GET(req: NextRequest): Promise<NextResponse<unknown>> {
           COUNT(*)::int AS count
         FROM deployments d JOIN projects p ON p.id = d.project_id
         WHERE d.status = 'DEPLOYED' AND d.started_at IS NOT NULL AND d.completed_at IS NOT NULL
-          AND d.rollback_of_id IS NULL AND p.source <> 'UPLOAD' AND d.created_at >= ${since}`,
+          AND d.rollback_of_id IS NULL AND p.source::text NOT IN ('UPLOAD', 'TEMPLATE') AND d.created_at >= ${since}`,
       // Grouped by the step a build stopped at; failureReason is free text, too varied to group by.
       prisma.deployment.groupBy({
         by: ['buildStep'],

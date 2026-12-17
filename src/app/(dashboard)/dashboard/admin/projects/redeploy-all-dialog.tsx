@@ -10,7 +10,7 @@ import { apiRequest, failureMessage } from '@/lib/api-request';
 import { matchesConfirmWord } from '@/lib/utils';
 
 const CONFIRMATION = 'redeploy all';
-const SOURCES = ['GITHUB', 'GITLAB', 'UPLOAD'];
+const SOURCES = ['GITHUB', 'GITLAB', 'UPLOAD', 'TEMPLATE'];
 
 interface Plan {
   concurrency: number;

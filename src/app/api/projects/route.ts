@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/get-session';
 import { projectService } from '@/services/project';
 import { userRepository } from '@/repositories/user.repository';
-import { createProjectSchema } from '@/validators/project.validator';
+import { createProjectSchema, oneClickProjectSchema } from '@/validators/project.validator';
 import { handleApiError } from '@/lib/api-error';
 import { toPublicProject, withPublicDeployments } from '@/lib/public-project';
 
@@ -34,7 +34,7 @@ export async function POST(req: NextRequest): Promise<NextResponse<unknown>> {
   try {
     const session = await getSession(req);
     const body = await req.json();
-    const dto = createProjectSchema.parse(body);
+    const dto = body?.source === 'TEMPLATE' ? oneClickProjectSchema.parse(body) : createProjectSchema.parse(body);
     const project = await projectService.create(session.userId, dto);
     return NextResponse.json({ success: true, data: toPublicProject(project) });
   } catch (error) {
