@@ -40,6 +40,11 @@ describe.each(dockerfiles)('%s', (_name, dockerfile, type) => {
   });
 });
 
+it('copies WordPress as root once, without a chown that would store it twice', () => {
+  expect(DOCKERFILE_TEMPLATES.WORDPRESS).toContain('cp -a --no-preserve=ownership /usr/src/wordpress/.');
+  expect(DOCKERFILE_TEMPLATES.WORDPRESS).not.toMatch(/chown -R/);
+});
+
 it('declares build args in the build stage, before the build runs', () => {
   const dockerfile = injectBuildArgs(DOCKERFILE_TEMPLATES.NEXTJS, ['NEXT_PUBLIC_A', 'NEXT_PUBLIC_B']);
   const args = 'ARG NEXT_PUBLIC_A\nENV NEXT_PUBLIC_A=$NEXT_PUBLIC_A\nARG NEXT_PUBLIC_B\nENV NEXT_PUBLIC_B=$NEXT_PUBLIC_B\n';
