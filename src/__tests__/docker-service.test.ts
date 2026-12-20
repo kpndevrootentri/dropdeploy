@@ -5,6 +5,7 @@ import * as os from 'os';
 import * as path from 'path';
 import * as tarStream from 'tar-stream';
 import { DockerService } from '@/services/docker/docker.service';
+import { ONE_CLICK_WORDPRESS_IMAGE } from '@/services/docker/one-click-wordpress';
 import { DOCKERFILE_TEMPLATES, WORDPRESS_CONFIG, WORDPRESS_CONFIG_FILE, withCacheMounts } from '@/services/docker/dockerfile.templates';
 
 const MiB = 1024 * 1024;
@@ -59,6 +60,8 @@ describe('startContainer', () => {
     expect(docker.createContainer).toHaveBeenCalledWith({
       Image: 'dropdeploy/shop:latest',
       name: 'dropdeploy-shop',
+      // Its own label, so cleanup finds it even when the image is shared and carries none.
+      Labels: { 'dropdeploy.slug': 'shop' },
       Env: ['API_KEY=k', 'DROPDEPLOY_DATA_DIR=/data'],
       ExposedPorts: { '3000/tcp': {} },
       HostConfig: {
@@ -437,5 +440,51 @@ describe('findAvailablePort', () => {
     jest.spyOn(svc as unknown as { isPortAvailable: (p: number) => Promise<boolean> }, 'isPortAvailable')
       .mockImplementation(async (port) => port !== 4002);
     await expect(svc.findAvailablePort([4000, 4001])).resolves.toBe(4003);
+  });
+});
+
+describe('ensureSharedWordPressImage', () => {
+  it('reuses the image once it exists, building nothing', async () => {
+    const { svc, docker } = service();
+    await expect(svc.ensureSharedWordPressImage()).resolves.toBe(ONE_CLICK_WORDPRESS_IMAGE.name);
+    expect(docker.buildImage).not.toHaveBeenCalled();
+  });
+
+  it('builds it on first use from its own files, with no project label, and cleans up the context', async () => {
+    const { svc, docker } = service();
+    docker.image.inspect.mockRejectedValueOnce({ statusCode: 404 });
+    docker.modem.followProgress.mockImplementation((_stream, done, progress) => {
+      progress({ stream: 'Step 1/9 : FROM wordpress\n' });
+      done(null, []);
+    });
+    const lines: string[] = [];
+    const mkdtemp = jest.spyOn(fs.promises, 'mkdtemp');
+    await expect(svc.ensureSharedWordPressImage((line) => lines.push(line))).resolves.toBe(ONE_CLICK_WORDPRESS_IMAGE.name);
+    const options = docker.buildImage.mock.calls[0][1] as unknown as Record<string, unknown>;
+    expect(options).toMatchObject({ t: ONE_CLICK_WORDPRESS_IMAGE.name, memory: 3072 * MiB });
+    expect(options).not.toHaveProperty('labels');
+    expect(lines.join('')).toContain('Step 1/9');
+    const dir = await mkdtemp.mock.results[0].value;
+    await expect(fs.promises.access(dir)).rejects.toThrow();
+  });
+
+  it('builds it once for two deploys that ask at the same time', async () => {
+    const { svc, docker } = service();
+    // The image exists only once a build has run.
+    docker.image.inspect.mockImplementation(async () => {
+      if (docker.buildImage.mock.calls.length === 0) throw { statusCode: 404 };
+      return {};
+    });
+    docker.modem.followProgress.mockImplementation((_stream, done) => done(null, []));
+    const both = await Promise.all([svc.ensureSharedWordPressImage(), svc.ensureSharedWordPressImage()]);
+    expect(both).toEqual([ONE_CLICK_WORDPRESS_IMAGE.name, ONE_CLICK_WORDPRESS_IMAGE.name]);
+    expect(docker.buildImage).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails with the build error', async () => {
+    const { svc, docker } = service();
+    docker.image.inspect.mockRejectedValueOnce({ statusCode: 404 });
+    docker.modem.followProgress.mockImplementation((_stream, done) => done(null, [{ error: 'pull access denied' }]));
+    await expect(svc.ensureSharedWordPressImage()).rejects.toThrow('pull access denied');
   });
 });

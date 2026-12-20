@@ -50,6 +50,14 @@ export const createProjectSchema = z
     }
   });
 
+/** A one-click WordPress site: a name, no repository. It runs the shared WordPress image. */
+export const oneClickProjectSchema = z.object({
+  name: projectNameSchema,
+  description: z.string().max(500, 'Description must be at most 500 characters').optional(),
+  source: z.literal('TEMPLATE'),
+  type: z.literal('WORDPRESS'),
+});
+
 export const updateProjectSchema = z.object({
   name: projectNameSchema.optional(),
   description: z.string().max(500, 'Description must be at most 500 characters').optional().nullable(),

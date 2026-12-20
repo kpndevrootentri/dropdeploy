@@ -543,6 +543,13 @@ async function cmdDeploy(flags: Record<string, string>): Promise<void> {
       EXIT.NEEDS_INPUT,
     );
   }
+  if (project.source === 'TEMPLATE') {
+    throw new CliError(
+      `"${project.slug}" is a one-click WordPress site, so there is no repository to build. Manage it from the Entrify dashboard: ${creds.apiUrl}/projects/${project.id}`,
+      'TEMPLATE_PROJECT',
+      EXIT.NEEDS_INPUT,
+    );
+  }
   // The server builds the project's branch, not whatever is checked out here.
   if (project.branch && gitInfo.branch !== 'HEAD' && gitInfo.branch !== project.branch) {
     warn(`This project deploys branch ${project.branch}; you are on ${gitInfo.branch}.`);

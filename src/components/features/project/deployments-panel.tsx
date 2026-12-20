@@ -5,7 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { formatDateTime, formatDuration, formatRelative } from '@/lib/utils';
 import { apiRequest, failureMessage } from '@/lib/api-request';
-import { compareUrl } from '@/lib/git-url';
+import { compareUrl, isGitSource } from '@/lib/git-url';
 import { DeploymentFailure } from '@/components/features/deployment-failure';
 import { InlineConfirm } from '@/components/ui/inline-confirm';
 import { ExternalLink, GitBranch, Loader2, Rocket } from 'lucide-react';
@@ -34,6 +34,7 @@ function DeploymentRow({
   changesUrl?: string | null;
 }): React.ReactElement {
   const isUpload = source === 'UPLOAD';
+  const isFromGit = isGitSource(source);
   const isInProgress = deployment.status === 'QUEUED' || deployment.status === 'BUILDING';
   const isFinished = deployment.status === 'DEPLOYED' || deployment.status === 'FAILED';
   const isFailed = deployment.status === 'FAILED';
@@ -110,7 +111,7 @@ function DeploymentRow({
                 &middot; {formatDuration(buildDuration)}
               </span>
             )}
-            {!isUpload && (
+            {isFromGit && (
               <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
                 &middot; <GitBranch className="h-3 w-3" />{branch}
               </span>

@@ -4,7 +4,7 @@ import { createInterface } from 'node:readline';
 import { readFile } from 'node:fs/promises';
 import { readCredentials, PRODUCTION_URL } from './auth.js';
 import { EntrifyApi } from './api.js';
-import { bundleHtml, deploySite } from './upload.js';
+import { bundleHtml, deploySite, notUploaded } from './upload.js';
 import { CliError, EXIT, buildDeployUrl, cliName } from './util.js';
 
 const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
@@ -72,11 +72,11 @@ function toolMessage(err: CliError, args: Record<string, unknown>, apiUrl: strin
     case 'NAME_TAKEN':
       return err.details.source === 'UPLOAD'
         ? `A site named "${String(name)}" already exists (${slug}). Ask the user whether to update it (call deploy_to_entrify again with project_id "${slug}") or choose another name.`
-        : `A site named "${String(name)}" already exists (${slug}) and is deployed from git, so it cannot be updated here. Choose another name.`;
+        : `A site named "${String(name)}" already exists (${slug}) and ${notUploaded(err.details.source)}, so it cannot be updated here. Choose another name.`;
     case 'PROJECT_NOT_FOUND':
       return `No site with id or slug "${String(project_id)}". Call list_my_sites for the right slug, or leave out project_id to create a new site.`;
     case 'NOT_UPLOAD_PROJECT':
-      return `"${String(project_id)}" is deployed from git, so deploy_to_entrify cannot update it. Leave out project_id and choose another name to create a new site.`;
+      return `"${String(project_id)}" ${notUploaded(err.details.source)}, so deploy_to_entrify cannot update it. Leave out project_id and choose another name to create a new site.`;
     case 'QUOTA_EXCEEDED':
       return 'No new site can be created: all of the user\'s Entrify projects are in use. Ask the user to delete one in the Entrify dashboard, or to update one of their uploaded sites (list_my_sites, then project_id).';
     case 'INVALID_NAME':

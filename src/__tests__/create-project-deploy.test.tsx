@@ -132,3 +132,44 @@ it('does not navigate if the form was closed while the deploy was starting', asy
   await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
   expect(mockPush).not.toHaveBeenCalled();
 });
+
+describe('a one-click WordPress site', () => {
+  async function openWordPress(): Promise<void> {
+    render(<CreateProjectForm embedded />);
+    await screen.findAllByText('Connect account');
+    fireEvent.click(screen.getByRole('button', { name: /New WordPress site/ }));
+  }
+
+  it('asks only for a name, then creates and deploys it with no repository', async () => {
+    await openWordPress();
+    expect(screen.queryByPlaceholderText('https://github.com/username/repo')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'my-blog' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create WordPress site' }));
+
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/projects/p1?tab=deployments'));
+    const createCall = fetchMock.mock.calls.find(([url]) => url === '/api/projects');
+    expect(JSON.parse(createCall![1].body)).toEqual({ name: 'my-blog', source: 'TEMPLATE', type: 'WORDPRESS' });
+    expect(calledUrls()).toContain('/api/projects/p1/deploy');
+  });
+
+  it('goes back to the repository form', async () => {
+    await openWordPress();
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(screen.getByPlaceholderText('https://github.com/username/repo')).toBeTruthy();
+  });
+
+  it('cannot be started while a repository project is being created', async () => {
+    const finishDeploy = holdDeploy();
+    await submit();
+    await screen.findByRole('button', { name: 'Starting deploy…' });
+    expect((screen.getByRole('button', { name: /New WordPress site/ }) as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => finishDeploy());
+  });
+
+  it('focuses the name field on opening, and the WordPress button again on Back', async () => {
+    await openWordPress();
+    expect(document.activeElement).toBe(screen.getByLabelText('Name'));
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: /New WordPress site/ }));
+  });
+});

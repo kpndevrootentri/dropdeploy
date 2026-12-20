@@ -1,7 +1,7 @@
 import { projectRepository, type IProjectRepository, type ProjectWithLiveDeployment } from '@/repositories/project.repository';
 import { userRepository, type IUserRepository } from '@/repositories/user.repository';
 import { dockerOps, type IDockerOps } from '@/lib/docker-ops';
-import { NotFoundError, QuotaExceededError } from '@/lib/errors';
+import { NotFoundError, QuotaExceededError, ValidationError } from '@/lib/errors';
 import { clearProxyCache } from '@/lib/proxy-cache';
 import { startsPrivate, type CreateProjectDto, type UpdateProjectDto } from '@/types/project.types';
 import type { Project } from '@prisma/client';
@@ -65,6 +65,10 @@ export class ProjectService {
 
   async update(id: string, userId: string, dto: UpdateProjectDto): Promise<Project> {
     const project = await this.getById(id, userId);
+    // It runs the shared WordPress image, which serves nothing else.
+    if (project.source === 'TEMPLATE' && dto.type !== undefined && dto.type !== project.type) {
+      throw new ValidationError('A one-click WordPress site stays WordPress. Create a new project for another framework.');
+    }
     const becomesWordPress = dto.type !== undefined && dto.type !== project.type && startsPrivate(dto.type);
     const updated = await this.projectRepo.update(id, becomesWordPress ? { ...dto, isPrivate: true } : dto);
     clearProxyCache(); // the private flag may have changed

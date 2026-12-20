@@ -41,6 +41,7 @@ Run `entrify deploy --json`. A build can take several minutes, so use a 10-minut
 - **`ok: true`**: tell the user the site is live at `url`. Check it answers with `curl -s -o /dev/null -w "%{http_code}" <url>`, and say so if it isn't 200. Relay any `warnings`.
 - **`NO_PROJECTS` or `NO_PROJECT_MATCH`**: there's no Entrify project for this repository. Ask whether to create one; on yes run `entrify deploy --create --json`. If they'd rather use an existing project, list them with `entrify projects --json` and pass `--project-id`.
 - **`UPLOAD_PROJECT`**: the project was made by uploading files, so there's no repository to build. Upload a new version with **Deploy a file or folder**, passing `--project-id`.
+- **`TEMPLATE_PROJECT`**: the project is a one-click WordPress site, so there's no repository to build. Tell the user to manage it from the Entrify dashboard; the message has the link.
 - **`INVALID_PROJECT`**: relay `errors` (for example, no git remote) and help fix them.
 - **`DEPLOY_FAILED`**: go to step 5.
 
@@ -64,7 +65,7 @@ Nothing needs to be committed or pushed: the files are uploaded as a static site
 4. Run `entrify upload <path> --name "<name>" --json`, with a 10-minute timeout.
 
 - **`ok: true`**: tell the user the site is live at `url`, whether it is a new site (`created: true`) or a new version of `project.slug`, and the `files` uploaded. If `skipped` is not empty, say those files were not published and links to them will not work. To redeploy later in this chat, run the same command with `--project-id <project.slug>`.
-- **`NAME_TAKEN`**: the user already has a site with that name, `project.slug`. Ask whether to update that site (rerun with `--project-id <slug>`) or pick another name. Never update it without their OK. If the message says it is deployed from git, only a new name works.
+- **`NAME_TAKEN`**: the user already has a site with that name, `project.slug`. Ask whether to update that site (rerun with `--project-id <slug>`) or pick another name. Never update it without their OK. If `source` is not `UPLOAD` (a git project or a one-click WordPress site), only a new name works.
 - **`NO_INDEX_HTML`, `INVALID_PATH`, `INVALID_NAME`, `TOO_LARGE`** (over 50 MB) **or `TOO_MANY_FILES`** (over 500): relay the message and fix the folder or the name.
 - **`PROJECT_SOURCE`**: the folder is a project's source (it has `package.json`). Build it and upload the build folder (such as `dist/`), or deploy the repository with steps 3 to 5.
 - **`QUOTA_EXCEEDED`**: the user has no projects left for a new site. Relay the message: they can delete a site or ask an admin for a higher limit.

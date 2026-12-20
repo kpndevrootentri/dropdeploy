@@ -5,9 +5,13 @@ import {
   djangoDockerfile,
   injectBuildArgs,
   isPublicBuildEnv,
+  ONE_CLICK_WORDPRESS_CONFIG,
+  WORDPRESS_CONFIG,
+  WORDPRESS_CONFIG_FILE,
   type DockerfileProjectType,
   withCacheMounts,
 } from '@/services/docker/dockerfile.templates';
+import { ONE_CLICK_WORDPRESS_IMAGE, isSharedImage } from '@/services/docker/one-click-wordpress';
 import { DockerService } from '@/services/docker/docker.service';
 
 const dockerfiles: [string, string, DockerfileProjectType][] = [
@@ -78,5 +82,39 @@ describe('getDockerfileForProject', () => {
 
   it('falls back to the static template for an unknown type', () => {
     expect(docker.getDockerfileForProject({ type: 'COBOL' } as never)).toBe(DOCKERFILE_TEMPLATES.STATIC);
+  });
+});
+
+describe('one-click WordPress image', () => {
+  const { name, files } = ONE_CLICK_WORDPRESS_IMAGE;
+
+  it('lives outside dropdeploy/<slug>, so no project cleanup can match it', () => {
+    expect(name).toMatch(/^dropdeploy-shared\/wordpress:[0-9a-f]{12}$/);
+    expect(isSharedImage(name)).toBe(true);
+    expect(isSharedImage('dropdeploy/wordpress:latest')).toBe(false);
+  });
+
+  it('runs unprivileged on the WordPress port, with plugins and themes on the /data volume', () => {
+    expect(files.Dockerfile).toMatch(/^USER www-data$/m);
+    expect(files.Dockerfile).toContain(`EXPOSE ${CONTAINER_PORTS.WORDPRESS}`);
+    expect(files.Dockerfile).toContain('Alias /wp-content /data/wp-content');
+    expect(files[WORDPRESS_CONFIG_FILE]).toBe(ONE_CLICK_WORDPRESS_CONFIG);
+    expect(ONE_CLICK_WORDPRESS_CONFIG).toContain("define('WP_CONTENT_DIR', '/data/wp-content');");
+    expect(ONE_CLICK_WORDPRESS_CONFIG).not.toContain('DISALLOW_FILE_MODS');
+  });
+
+  it('leaves repo WordPress sites locked to their repository', () => {
+    expect(WORDPRESS_CONFIG).toContain("define('DISALLOW_FILE_MODS', true);");
+    expect(WORDPRESS_CONFIG).not.toContain('WP_CONTENT_DIR');
+  });
+
+  it('fits heavy plugins in the container: 3 Apache workers and 128M for wp-admin', () => {
+    expect(files.Dockerfile).toContain("'  MaxRequestWorkers 3' \\");
+    expect(ONE_CLICK_WORDPRESS_CONFIG).toContain("define('WP_MAX_MEMORY_LIMIT', '128M');");
+  });
+
+  it('leaves the repo WordPress image at 6 workers and the default wp-admin limit', () => {
+    expect(DOCKERFILE_TEMPLATES.WORDPRESS).toContain("'  MaxRequestWorkers 6' \\");
+    expect(WORDPRESS_CONFIG).not.toContain('WP_MAX_MEMORY_LIMIT');
   });
 });

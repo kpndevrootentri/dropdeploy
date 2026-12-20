@@ -7,9 +7,12 @@ import { useCopyFeedback } from '@/components/ui/copy-value';
 import { ReuploadCard } from '@/components/features/reupload-card';
 import { previousVersionNotice } from '@/components/features/deployment-failure';
 import { cn, formatDate, formatRelative } from '@/lib/utils';
+import { GIT_SOURCE_LABELS, isGitSource } from '@/lib/git-url';
 import { Check, Copy, ExternalLink, GitBranch, Github, Globe, Lock } from 'lucide-react';
 import { StatusBadge } from './deployment-ui';
 import type { ProjectDetail } from './types';
+
+const SOURCE_LABELS: Record<string, string> = { ...GIT_SOURCE_LABELS, UPLOAD: 'File upload', TEMPLATE: 'One-click WordPress' };
 
 function PrivateBadge(): React.ReactElement {
   return (
@@ -112,9 +115,9 @@ export function OverviewPanel({
             </div>
             <div>
               <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-1">Source</p>
-              <span className="text-sm">{project.source === 'UPLOAD' ? 'File upload' : project.source}</span>
+              <span className="text-sm">{SOURCE_LABELS[project.source] ?? project.source}</span>
             </div>
-            {project.source !== 'UPLOAD' && (
+            {isGitSource(project.source) && (
               <div>
                 <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-1">Branch</p>
                 <span className="inline-flex items-center gap-1.5 text-sm font-mono">

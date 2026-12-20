@@ -2,7 +2,7 @@
  * Project domain types (PRD-aligned).
  */
 
-export type SourceType = 'GITHUB' | 'GITLAB' | 'UPLOAD';
+export type SourceType = 'GITHUB' | 'GITLAB' | 'UPLOAD' | 'TEMPLATE';
 
 /** A site's open Down incident, as the health check records it on the project. */
 export interface DownIncident {

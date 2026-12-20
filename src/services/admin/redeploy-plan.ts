@@ -33,6 +33,8 @@ export interface RedeploySkip {
 export function unbuildableReason(project: Pick<RedeployCandidate, 'source' | 'githubUrl'>): string | null {
   // The worker marks a deploy with no repository FAILED; an upload is redeployed by uploading again.
   if (project.source === 'UPLOAD') return 'Upload — nothing to pull; the owner uploads a new version';
+  // Restarts from the newest shared image: how one-click sites pick up a new template.
+  if (project.source === 'TEMPLATE') return null;
   if (!project.githubUrl) return 'No repository URL';
   return null;
 }

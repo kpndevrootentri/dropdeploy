@@ -135,7 +135,11 @@ test('deploySite never overwrites a site unless asked to', async () => {
     return true;
   });
   await assert.rejects(deploySite(api, bundle, { name: 'MY-APP' }), { code: 'NAME_TAKEN', message: /deployed from git/ });
-  await assert.rejects(deploySite(api, bundle, { name: 'x', projectId: 'my-app' }), { code: 'NOT_UPLOAD_PROJECT', exitCode: 2 });
+  await assert.rejects(deploySite(api, bundle, { name: 'x', projectId: 'my-app' }), { code: 'NOT_UPLOAD_PROJECT', exitCode: 2, message: /deployed from git/ });
+  projects.push({ id: 'wp1', name: 'Blog', slug: 'blog', type: 'WORDPRESS', source: 'TEMPLATE', githubUrl: null });
+  await assert.rejects(deploySite(api, bundle, { name: 'blog' }), { code: 'NAME_TAKEN', message: /and is a one-click WordPress site\. Choose/ });
+  await assert.rejects(deploySite(api, bundle, { name: 'x', projectId: 'blog' }), { code: 'NOT_UPLOAD_PROJECT', message: /"blog" is a one-click WordPress site, so files/ });
+  projects.pop();
   await assert.rejects(deploySite(api, bundle, { name: 'x', projectId: 'nope' }), { code: 'PROJECT_NOT_FOUND' });
   await assert.rejects(deploySite(api, bundle, { name: 'my.site', dryRun: true }), { code: 'INVALID_NAME', exitCode: 2 });
   await assert.rejects(deploySite(api, bundle, { name: 'my.site' }), { code: 'INVALID_NAME' });

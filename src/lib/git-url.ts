@@ -15,6 +15,10 @@ export type GitSource = 'GITHUB' | 'GITLAB';
 
 export const GIT_SOURCE_LABELS: Record<GitSource, string> = { GITHUB: 'GitHub', GITLAB: 'GitLab' };
 
+export function isGitSource(source: string | null | undefined): source is GitSource {
+  return source === 'GITHUB' || source === 'GITLAB';
+}
+
 export interface ParsedRepoUrl {
   /** The parsed (validated) URL. Safe to mutate and stringify for cloning. */
   url: URL;
@@ -129,7 +133,7 @@ export function compareUrl({ source, repoUrl, fromSha, toSha }: {
   fromSha: string | null | undefined;
   toSha: string | null;
 }): string | null {
-  if ((source !== 'GITHUB' && source !== 'GITLAB') || !repoUrl || !fromSha || !toSha) return null;
+  if (!isGitSource(source) || !repoUrl || !fromSha || !toSha) return null;
   if (!SHA.test(fromSha) || !SHA.test(toSha) || fromSha === toSha) return null;
   let parsed: ParsedRepoUrl;
   try {
