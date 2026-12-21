@@ -16,6 +16,8 @@ export const updatePlatformSettingsSchema = z
     emailDailyLimit: z.number().int().min(0).max(1_000_000),
     emailMonthlyLimit: z.number().int().min(0).max(10_000_000),
     resetEmailsPerDay: z.number().int().min(0).max(1_000_000),
+    // Off: new deploys skip the page script tag and its events are dropped.
+    analyticsScript: z.boolean(),
   })
   .partial();
 

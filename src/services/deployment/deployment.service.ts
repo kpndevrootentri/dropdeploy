@@ -21,6 +21,7 @@ import { createLogger } from '@/lib/logger';
 import { scanPackages } from './package-scanner';
 import { failureReason, redact } from './failure-reason';
 import { buildLogChannel, type BuildLogMessage } from './build-log';
+import { addAnalyticsTag } from './analytics-tag';
 import { capBuildLog, loggedChars, MAX_BUILD_LOG_CHARS } from '@/lib/build-log';
 import { assertNotStoppedDuringDeploy, assertOwnerMayDeploy } from './deploy-guard';
 import { detectFromFiles } from '@/lib/type-detector';
@@ -659,7 +660,7 @@ export class DeploymentService {
         await assertNotStoppedDuringDeploy(this.projectRepo, project.id, deployment.createdAt);
         await this.deploymentRepo.update(deploymentId, { buildStep: 'EXTRACTING' });
         addMarker('Extracting static files...');
-        await this.publishStaticFiles(imageName, project.slug, deploymentId, signal);
+        await this.publishStaticFiles(imageName, project, deploymentId, onLog, signal);
 
         await stopFlushing();
         await this.goLive(project, {
@@ -800,8 +801,10 @@ export class DeploymentService {
    * renames. Slugs contain no dots, so the staging names cannot collide with
    * another project's directory.
    */
-  private async publishStaticFiles(imageName: string, slug: string, deploymentId: string, signal?: AbortSignal): Promise<void> {
-    const live = path.join(getConfig().STATIC_SERVE_DIR, slug);
+  private async publishStaticFiles(
+    imageName: string, project: Project, deploymentId: string, onLog: (line: string) => void, signal?: AbortSignal,
+  ): Promise<void> {
+    const live = path.join(getConfig().STATIC_SERVE_DIR, project.slug);
     const staged = `${live}.next-${deploymentId}`;
     const retired = `${live}.old-${deploymentId}`;
     await fs.promises.rm(staged, { recursive: true, force: true });
@@ -811,6 +814,8 @@ export class DeploymentService {
       await fs.promises.rm(staged, { recursive: true, force: true }).catch(() => {});
       throw err;
     }
+    const tagged = await addAnalyticsTag(staged, project);
+    if (tagged) onLog(tagged);
     const hadLive = await fs.promises.stat(live).then(() => true, () => false);
     if (hadLive) await fs.promises.rename(live, retired);
     await fs.promises.rename(staged, live);

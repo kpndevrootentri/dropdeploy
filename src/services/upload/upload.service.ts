@@ -83,7 +83,10 @@ function detectSingleTopLevelFolder(entries: AdmZip.IZipEntry[]): string | null 
   return null;
 }
 
-export async function extractZipToDir(buffer: Buffer, destDir: string): Promise<void> {
+/** Runs on the staged files just before they replace the live ones, e.g. to tag pages. */
+export type BeforeSwap = (stagingDir: string) => Promise<unknown>;
+
+export async function extractZipToDir(buffer: Buffer, destDir: string, beforeSwap?: BeforeSwap): Promise<void> {
   // Extract to a staging directory first so the live destDir is untouched until
   // extraction is fully confirmed (atomic swap on success, cleanup on failure).
   const stagingDir = `${destDir}.staging-${Date.now()}`;
@@ -173,6 +176,7 @@ export async function extractZipToDir(buffer: Buffer, destDir: string): Promise<
       );
     }
 
+    await beforeSwap?.(stagingDir);
     // Atomic swap: remove live dir and replace with fully-written staging dir
     await fs.promises.rm(destDir, { recursive: true, force: true });
     await fs.promises.rename(stagingDir, destDir);
@@ -182,12 +186,13 @@ export async function extractZipToDir(buffer: Buffer, destDir: string): Promise<
   }
 }
 
-export async function writeSingleHtmlToDir(buffer: Buffer, destDir: string): Promise<void> {
+export async function writeSingleHtmlToDir(buffer: Buffer, destDir: string, beforeSwap?: BeforeSwap): Promise<void> {
   const stagingDir = `${destDir}.staging-${Date.now()}`;
   await fs.promises.rm(stagingDir, { recursive: true, force: true });
   await fs.promises.mkdir(stagingDir, { recursive: true });
   try {
     await fs.promises.writeFile(path.join(stagingDir, 'index.html'), buffer);
+    await beforeSwap?.(stagingDir);
     await fs.promises.rm(destDir, { recursive: true, force: true });
     await fs.promises.rename(stagingDir, destDir);
   } catch (err) {

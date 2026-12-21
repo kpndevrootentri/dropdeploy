@@ -3,6 +3,8 @@
  * from and campaign tags. Pure and synchronous, so the proxy can run it on every navigation.
  */
 
+import { isbot } from 'isbot';
+
 /** First match wins: Edge, Samsung and Opera also say Chrome and Safari, and Chrome also says Safari. */
 const BROWSERS: [string, RegExp][] = [
   ['Edge', /\bEdg(?:e|A|iOS)?\//],
@@ -27,6 +29,12 @@ const SOCIAL = ['facebook', 'instagram', 'linkedin', 'x.com', 't.co', 'twitter',
 
 export type Channel = 'direct' | 'search' | 'social' | 'referral' | 'campaign';
 export interface Utm { utmSource: string | null; utmMedium: string | null; utmCampaign: string | null }
+
+export function deviceOf(ua: string): 'mobile' | 'desktop' | 'bot' | 'unknown' {
+  if (!ua) return 'unknown';
+  if (isbot(ua)) return 'bot';
+  return /mobile|android|iphone|ipad/i.test(ua) ? 'mobile' : 'desktop';
+}
 
 export function browserOf(ua: string): string {
   return BROWSERS.find(([, re]) => re.test(ua))?.[0] ?? 'other';

@@ -26,16 +26,22 @@ export interface ProxyHitInput {
   path: string;
   referer: string | null;
   device: string;
-  /** What the visitor got: 502/504 when the app could not be reached, 499 when they left first. */
-  status: number;
+  /** What the visitor got: 502/504 when the app could not be reached, 499 when they left first. Null for page-script rows. */
+  status: number | null;
   /** Milliseconds until the response headers were ready. */
-  durationMs: number;
+  durationMs: number | null;
   browser?: string;
   os?: string;
   channel?: string;
   utmSource?: string | null;
   utmMedium?: string | null;
   utmCampaign?: string | null;
+  /** Rows from the page script (src/lib/site-events.ts); the proxy's own are views. */
+  type?: 'view' | 'engagement' | 'event';
+  eventName?: string;
+  props?: Record<string, string>;
+  engagedMs?: number;
+  scrollPct?: number;
   /** Held in memory only, to hash into visitorHash when the batch is written; never saved. Left out for bots. */
   visitor?: { ip: string; ua: string };
 }

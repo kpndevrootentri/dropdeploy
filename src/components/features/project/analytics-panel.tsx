@@ -10,6 +10,7 @@ import { Activity, Loader2, Rocket, TrendingUp, Zap } from 'lucide-react';
 import type { AnalyticsData } from './types';
 import { VisitorsSection } from './visitors-section';
 import { ExportCsvButton } from './export-csv-button';
+import { EngagementSection } from './engagement-section';
 
 function buildTimeBars(builds: AnalyticsData['recentBuildTimes']): ChartBar[] {
   return builds.map((build, i) => {
@@ -89,6 +90,8 @@ export function AnalyticsPanel({ projectId }: { projectId: string }): React.Reac
         <VisitorsSection data={data.visitors} days={days} loading={loading}
           onDaysChange={(next) => { if (next === days) return; setLoading(true); setDays(next); }} />
       </section>
+
+      <EngagementSection projectId={projectId} days={days} />
 
       <section aria-labelledby="deploys-heading" className="space-y-6">
         <h2 id="deploys-heading" className="text-lg font-semibold">Deploys</h2>

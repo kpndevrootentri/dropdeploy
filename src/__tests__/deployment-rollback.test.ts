@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import type { Project } from '@prisma/client';
 
 const STATIC_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'static-sites-'));
 Object.assign(process.env, {
@@ -93,7 +94,7 @@ describe('publishStaticFiles', () => {
     await fs.promises.writeFile(path.join(live, 'old-only.js'), 'stale');
 
     const { service } = makeService([]);
-    await service['publishStaticFiles']('img', 'shop', 'dep-9');
+    await service['publishStaticFiles']('img', { id: 'p1', slug: 'shop', analytics: 'server' } as Project, 'dep-9', jest.fn());
 
     expect(await fs.promises.readFile(path.join(live, 'index.html'), 'utf8')).toBe('v2');
     expect(fs.existsSync(path.join(live, 'old-only.js'))).toBe(false);
@@ -107,7 +108,7 @@ describe('publishStaticFiles', () => {
 
     const { service, docker } = makeService([]);
     docker.extractStaticFiles.mockRejectedValueOnce(new Error('image has no /usr/share/nginx/html'));
-    await expect(service['publishStaticFiles']('img', 'blog', 'dep-10')).rejects.toThrow();
+    await expect(service['publishStaticFiles']('img', { id: 'p1', slug: 'blog', analytics: 'server' } as Project, 'dep-10', jest.fn())).rejects.toThrow();
 
     expect(await fs.promises.readFile(path.join(live, 'index.html'), 'utf8')).toBe('v1');
     expect((await fs.promises.readdir(STATIC_DIR)).filter((n) => n.startsWith('blog'))).toEqual(['blog']);

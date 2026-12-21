@@ -48,7 +48,7 @@ describe('ProxyHitRepository.topReferrers', () => {
     expect(sql).toContain("r.host <> p.slug || '.' || $5");
     expect(sql).toContain('c.hostname = r.host');
     expect(sql).toContain('LIMIT 10');
-    expect(sql).toContain('created_at >= $1::timestamp AND (status IS NULL OR status NOT IN ($2,$3,$4))');
+    expect(sql).toContain("created_at >= $1::timestamp AND (type = 'view' AND (status IS NULL OR status NOT IN ($2,$3,$4)))");
     expect(values).toEqual(['2026-11-20', 499, 502, 504, 'app.test']);
   });
 });

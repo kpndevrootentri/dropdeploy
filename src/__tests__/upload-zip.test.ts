@@ -66,6 +66,23 @@ describe('extractZipToDir', () => {
     expect(await fs.promises.readFile(path.join(dest, 'assets/app.js'), 'utf8')).toBe('console.log(1)');
   });
 
+  it('runs beforeSwap on the staged files, before the live dir is replaced', async () => {
+    const dest = path.join(root, 'site');
+    await fs.promises.mkdir(dest);
+    await fs.promises.writeFile(path.join(dest, 'index.html'), 'old');
+    const zip = new AdmZip();
+    zip.addFile('index.html', Buffer.from('<h1>hi</h1>'));
+    let seen = '';
+    await extractZipToDir(zip.toBuffer(), dest, async (staged) => {
+      expect(staged).not.toBe(dest);
+      expect(await fs.promises.readFile(path.join(dest, 'index.html'), 'utf8')).toBe('old');
+      seen = staged;
+      await fs.promises.appendFile(path.join(staged, 'index.html'), '<!-- tagged -->');
+    });
+    expect(seen).toContain('.staging-');
+    expect(await fs.promises.readFile(path.join(dest, 'index.html'), 'utf8')).toBe('<h1>hi</h1><!-- tagged -->');
+  });
+
   it('stops inflating at the real byte budget when headers declare size 0', async () => {
     // 101 MB of zeros deflates to ~100 KB; the headers claim it is empty.
     const bomb = zipWithDeclaredSize('index.html', Buffer.alloc(101 * 1024 * 1024), 0);

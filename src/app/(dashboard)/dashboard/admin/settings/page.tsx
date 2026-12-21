@@ -18,6 +18,7 @@ interface Settings {
   bannerMessage: string | null;
   proxyHitRetentionDays: number;
   cohortsEnabled: boolean;
+  analyticsScript: boolean;
   publicRegistrationAllowed: boolean;
 }
 
@@ -26,7 +27,7 @@ export default function AdminSettingsPage(): React.ReactElement {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   // Number inputs are edited as text so a half-typed value is not coerced to 0.
-  const [form, setForm] = useState({ projectQuota: '', domainQuota: '', retentionDays: '', banner: '', signupOpen: true, cohortsEnabled: false });
+  const [form, setForm] = useState({ projectQuota: '', domainQuota: '', retentionDays: '', banner: '', signupOpen: true, cohortsEnabled: false, analyticsScript: true });
   // A save that lowers the retention, held until the admin confirms it.
   const [lowering, setLowering] = useState<{ days: number; body: Record<string, unknown> } | null>(null);
 
@@ -39,6 +40,7 @@ export default function AdminSettingsPage(): React.ReactElement {
       banner: s.bannerMessage ?? '',
       signupOpen: s.signupOpen,
       cohortsEnabled: s.cohortsEnabled,
+      analyticsScript: s.analyticsScript,
     });
   };
 
@@ -68,6 +70,7 @@ export default function AdminSettingsPage(): React.ReactElement {
       bannerMessage: form.banner.trim() || null,
       signupOpen: form.signupOpen,
       cohortsEnabled: form.cohortsEnabled,
+      analyticsScript: form.analyticsScript,
     };
     // Only the fields changed here, so another admin's concurrent change to a different field survives.
     const body = Object.fromEntries(Object.entries(edited).filter(([key, value]) => value !== settings[key as keyof typeof edited]));
@@ -139,6 +142,26 @@ export default function AdminSettingsPage(): React.ReactElement {
             </label>
             <p className="text-xs text-muted-foreground">
               When off, join links stop working, new projects are not tagged with a batch and mentors lose access. The Batches tab and its data stay.
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Visitor analytics script</CardTitle>
+            <CardDescription>The page script sites with full analytics get for active time, scroll depth and events.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-1">
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={form.analyticsScript}
+                onChange={(e) => setForm({ ...form, analyticsScript: e.target.checked })}
+              />
+              Enable the analytics page script
+            </label>
+            <p className="text-xs text-muted-foreground">
+              When off, its events are dropped at once and new deploys stop adding the tag. Pages deployed with it keep loading it until they are redeployed. Server-side page views are not affected.
             </p>
           </CardContent>
         </Card>

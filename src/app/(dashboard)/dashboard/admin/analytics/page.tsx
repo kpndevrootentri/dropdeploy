@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { ProjectDetailsDrawer } from '@/components/admin/project-details-drawer';
 import { VisitorAnalyticsCards, type PlatformVisitors } from '@/components/admin/visitor-analytics-cards';
+import { AnalyticsScriptCard } from '@/components/admin/analytics-script-card';
 import { apiRequest, failureMessage } from '@/lib/api-request';
 import { formatBytes, formatDateTime, formatDuration } from '@/lib/utils';
 import { BarChart, Change, StatCard, countDayBars, deployDayBars } from '@/components/features/analytics-charts';
@@ -760,6 +761,8 @@ export default function AdminAnalyticsPage(): React.ReactElement {
           </CardContent>
         </Card>
       </div>
+
+      <AnalyticsScriptCard />
 
       <ProjectDetailsDrawer key={detailsFor?.id} project={detailsFor} onClose={() => setDetailsFor(null)} />
     </div>
