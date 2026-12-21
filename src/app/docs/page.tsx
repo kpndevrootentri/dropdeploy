@@ -50,6 +50,7 @@ const AI_OPTIONS = [
 
 const WHICH_TO_USE: [string, React.ReactNode][] = [
   ['A repository on GitHub or GitLab', <>The dashboard, or <Code>entrify deploy</Code></>],
+  ['No code, just want a WordPress website', <><TextLink href="/docs/wordpress">New WordPress site</TextLink></>],
   ['An HTML file, a folder or a .zip', <>The dashboard, or <Code>entrify upload</Code></>],
   ['A page Claude just made', <>The Claude Desktop extension or the MCP server</>],
   ['Deploys from CI or a script', <><Code>entrify deploy --json</Code> with an <TextLink href="/docs/api-tokens">API token</TextLink></>],
@@ -146,7 +147,8 @@ export default function DocsOverviewPage(): React.ReactElement {
           </table>
         </div>
         <p>
-          New to Entrify? Start with <TextLink href="/docs/getting-started">Project Creation</TextLink>, or read the{' '}
+          New to Entrify? Start with <TextLink href="/docs/getting-started">Project Creation</TextLink>,{' '}
+          <TextLink href="/docs/wordpress">Create a WordPress site</TextLink>, or read the{' '}
           <TextLink href="/docs/faq">FAQ</TextLink>.
         </p>
       </QA>
