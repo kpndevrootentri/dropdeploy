@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { ProjectDetailsDrawer } from '@/components/admin/project-details-drawer';
+import { VisitorAnalyticsCards, type PlatformVisitors } from '@/components/admin/visitor-analytics-cards';
 import { apiRequest, failureMessage } from '@/lib/api-request';
 import { formatBytes, formatDateTime, formatDuration } from '@/lib/utils';
 import { BarChart, Change, StatCard, countDayBars, deployDayBars } from '@/components/features/analytics-charts';
@@ -49,6 +50,7 @@ interface AdminAnalytics {
     /** Null while the daily bandwidth cap is off; sites is null when Redis did not answer. */
     bandwidthToday: { capBytes: number; sites: { name: string; slug: string; bytes: number }[] | null } | null;
   };
+  visitors: PlatformVisitors;
   health: {
     overall: SiteHealth;
     sites: (SiteHealth & AdminProject)[];
@@ -658,6 +660,8 @@ export default function AdminAnalyticsPage(): React.ReactElement {
           </CardContent>
         </Card>
       </div>
+
+      <VisitorAnalyticsCards data={data.visitors} range={data.range} />
 
       {/* ── Framework distribution + Device breakdown ── */}
       <div className="grid sm:grid-cols-2 gap-4">

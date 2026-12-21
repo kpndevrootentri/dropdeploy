@@ -38,6 +38,12 @@ const mockPrisma = {
   projectShowcase: { aggregate: query({ _count: { _all: 0 }, _sum: { viewCount: null } }), count: query(0), findMany: query([]) },
   $queryRaw: tracked<[TemplateStringsArray, ...unknown[]], unknown[]>((strings) => {
     const sql = strings.join('');
+    if (sql.includes('visitor_hash')) {
+      return [{ date: '2026-12-02', visitors: 1, sessions: 1, views: 20, bots: 4 }, { date: '2026-12-03', visitors: 6, sessions: 8, views: 30, bots: 6 }];
+    }
+    if (sql.includes("h.device = 'bot'")) return [{ id: 'p1', name: 'Shop', slug: 'shop', count: 9 }];
+    if (sql.includes("'countries'")) return [{ kind: 'countries', key: 'IN', count: 4 }, { kind: 'channels', key: 'search', count: 3 }];
+    if (sql.includes('pg_total_relation_size')) return [{ bytes: 2048 }];
     if (sql.includes('"signedUp"')) return [{ signedUp: 4, createdProject: 3, wentLive: 2, gotTraffic: 1 }];
     if (sql.includes('COUNT(DISTINCT')) return [{ count: 2 }];
     if (sql.includes('AS host')) return [{ host: null, count: 6 }, { host: 'search.test', count: 2 }];
@@ -52,6 +58,7 @@ const mockPrisma = {
   }),
 };
 jest.mock('@/lib/prisma', () => ({ prisma: mockPrisma }));
+jest.mock('@/lib/proxy-hits', () => ({ droppedProxyHits: () => 7 }));
 // Platform settings live in the DB too; mocked so the route never reaches it if it reads them.
 jest.mock('@/services/platform-settings/platform-settings.service', () => ({
   platformSettingsService: { get: async () => ({ proxyHitRetentionDays: 30 }) },
@@ -244,4 +251,35 @@ it('answers 403 for anyone but an admin and 400 for an unknown range, querying n
   expect((await get()).status).toBe(403);
   expect(mockPrisma.user.count).not.toHaveBeenCalled();
   expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
+});
+
+it('reports visitors, bots, countries, channels and the hit pipeline across all sites', async () => {
+  const { data } = await (await get()).json();
+  expect(data.visitors.byDay).toHaveLength(7);
+  expect(data.visitors.byDay[0]).toEqual({ date: '2026-11-27', visitors: 0, sessions: 0 });
+  expect(data.visitors.byDay[6]).toEqual({ date: '2026-12-03', visitors: 6, sessions: 8 });
+  expect(data.visitors).toMatchObject({
+    views: 50,
+    bots: 10,
+    botSites: [{ id: 'p1', name: 'Shop', slug: 'shop', count: 9 }],
+    countries: [{ key: 'IN', count: 4 }],
+    channels: [{ key: 'search', count: 3 }],
+  });
+  // The pipeline always covers 14 days, whatever the range, and counts every row.
+  const { rowsByDay, tableBytes, droppedSinceStart } = data.visitors.pipeline;
+  expect(rowsByDay).toHaveLength(14);
+  expect(rowsByDay[0]).toEqual({ date: '2026-11-20', count: 0 });
+  expect(rowsByDay.find((d: { date: string }) => d.date === '2026-11-26').count).toBe(99);
+  expect({ tableBytes, droppedSinceStart }).toEqual({ tableBytes: 2048, droppedSinceStart: 7 });
+  // Bound only to the first day: no visits filter, so failed loads and bots count as rows too.
+  const rowsQuery = mockPrisma.$queryRaw.mock.calls.find((call) => call.length === 2 && /to_char[^]*FROM proxy_hits WHERE created_at >= $/.test(call[0][0]))!;
+  expect(rowsQuery.slice(1)).toEqual(['2026-11-20']);
+
+  // Only human page views count as a site getting visits.
+  const funnelSql = mockPrisma.$queryRaw.mock.calls.find(([strings]) => strings.join('').includes('"signedUp"'))![0].join('');
+  expect(funnelSql).toContain("h.type = 'view' AND h.device IS DISTINCT FROM 'bot'");
+  // Bots are left out of visitors, countries and channels; the range starts at the first bucket.
+  const visitorsQuery = mockPrisma.$queryRaw.mock.calls.find(([strings]) => strings.join('').includes('visitor_hash'))!;
+  expect(visitorsQuery[0].join('')).toContain("device IS DISTINCT FROM 'bot'");
+  expect(visitorsQuery[1]).toEqual(expect.objectContaining({ values: ['2026-11-27', 499, 502, 504] }));
 });

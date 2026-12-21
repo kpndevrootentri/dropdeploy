@@ -8,7 +8,7 @@ import type { VisitorsData } from './types';
 
 export const VISITOR_RANGES = [1, 7, 30, 90] as const;
 
-const CHANNELS: Record<string, string> = {
+export const CHANNELS: Record<string, string> = {
   direct: 'Direct', search: 'Search', social: 'Social', referral: 'Referral', campaign: 'Campaign',
 };
 const DEVICES: Record<string, string> = { desktop: 'Desktop', mobile: 'Mobile', unknown: 'Unknown', '': 'Unknown' };

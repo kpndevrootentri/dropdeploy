@@ -44,6 +44,15 @@ const pending: Array<ProxyHitInput & { createdAt: Date }> = [];
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 let flushing: Promise<void> | null = null;
 let dropped = 0;
+/**
+ * Every hit dropped since this process started, for the admin pipeline card. Kept on globalThis, like
+ * the Prisma client, so the proxy route that drops hits and the admin route that reads them share it.
+ */
+const dropTally = ((globalThis as unknown as { proxyHitsDropped?: { total: number } }).proxyHitsDropped ??= { total: 0 });
+
+export function droppedProxyHits(): number {
+  return dropTally.total;
+}
 
 function scheduleFlush(): void {
   if (flushTimer) return;
@@ -72,6 +81,7 @@ async function writeBatch(): Promise<void> {
       seen.forEach((i, n) => Object.assign(rows[i], ids[n]));
       await proxyHitRepository.createMany(rows);
     } catch (error) {
+      dropTally.total += batch.length;
       log.warn('Could not save analytics hits; dropped them', {
         count: batch.length,
         error: error instanceof Error ? error.message : String(error),
@@ -94,6 +104,7 @@ export function recordProxyHit(hit: ProxyHitInput): void {
   if (hit.path.startsWith('/_next') || ASSET_PATH.test(hit.path)) return;
   if (pending.length >= MAX_PENDING) {
     dropped++;
+    dropTally.total++;
     return;
   }
   // The user agent is cut: a header can be ~16 KB and up to MAX_PENDING hits wait in memory.
