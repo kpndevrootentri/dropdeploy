@@ -64,10 +64,14 @@ export interface VisitorsData {
   mode: ProjectDetail['analytics'];
   days: number;
   retentionDays: number;
+  /** Longer ranges (180, 365) the daily totals have data for. */
+  historyRanges: number[];
   summary: VisitorStats;
   /** The range before, as long as this one; null when retention does not reach back that far. */
   previous: VisitorStats | null;
   viewsByDay: { date: string; count: number }[];
+  /** When successful deploys in the range completed, oldest first. */
+  deploys: string[];
   /** Top 10 per list: pages, entryPages, exitPages, channels, referrers, campaigns, countries, devices, browsers, os, notFound. */
   breakdowns: Partial<Record<string, BreakdownItem[]>>;
   health: { views: number; errors: number; errorRate: number | null; p95Ms: number | null };

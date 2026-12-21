@@ -19,7 +19,7 @@ import { sleep } from '@/lib/utils';
 
 const log = createLogger('email');
 
-export type EmailKind = 'invite' | 'reset' | 'test' | 'health' | 'disk' | 'abuse';
+export type EmailKind = 'invite' | 'reset' | 'test' | 'health' | 'disk' | 'abuse' | 'traffic';
 
 export interface OutgoingEmail {
   to: string;

@@ -18,6 +18,7 @@ import { processDockerOp } from './docker-ops.processor';
 import { NOTIFICATION_QUEUE, type NotificationJob } from '@/lib/queue';
 import { notificationService } from '@/services/notification';
 import { adminToolsService } from '@/services/admin/admin-tools.service';
+import { siteStatsService } from '@/services/analytics/site-stats.service';
 
 const log = createLogger('worker');
 
@@ -124,7 +125,11 @@ function pruneProxyHits(): void {
 
 function runRetention(): void {
   clearOldBuildLogs();
-  pruneProxyHits();
+  // Totals first: the prune deletes the hits they are counted from.
+  siteStatsService.runDaily()
+    .then((result) => log.info('Rolled up daily site totals', result))
+    .catch((err) => log.error('Rolling up daily site totals failed', { error: String(err) }))
+    .finally(pruneProxyHits);
 }
 
 let requeueRunning = false;

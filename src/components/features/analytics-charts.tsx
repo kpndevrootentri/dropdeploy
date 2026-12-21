@@ -37,6 +37,8 @@ export interface ChartBar {
   tooltip: React.ReactNode;
   /** Text under the bar; only the first, middle and last are drawn. */
   axisLabel?: string;
+  /** Draws a dashed line through the bar's column, e.g. a deploy that day; say so in `label` too. */
+  marker?: boolean;
 }
 
 /** Label the first, middle and last bar, whatever the range. */
@@ -47,7 +49,8 @@ function showsAxisLabel(i: number, n: number): boolean {
 /** Vertical bars scaled to the largest value; `compact` is the shorter, tighter admin look. */
 export function BarChart({ bars, compact = false }: { bars: ChartBar[]; compact?: boolean }): React.ReactElement {
   const max = Math.max(...bars.map((bar) => bar.value), 1);
-  const gap = compact ? 'gap-px sm:gap-0.5' : 'gap-0.5 sm:gap-1';
+  // Past 90 bars (180d, 365d) fixed gaps would leave the bars no width.
+  const gap = bars.length > 90 ? '' : compact ? 'gap-px sm:gap-0.5' : 'gap-0.5 sm:gap-1';
   return (
     <div>
       <div className={cn('flex items-end', gap, compact ? 'h-16' : 'h-20')}>
@@ -61,6 +64,7 @@ export function BarChart({ bars, compact = false }: { bars: ChartBar[]; compact?
             ) : (
               <div className="w-full bg-border rounded-sm" style={{ height: '2px' }} />
             )}
+            {bar.marker && <div aria-hidden="true" className="absolute inset-y-0 left-1/2 border-l-2 border-dashed border-amber-500 pointer-events-none" />}
             {bar.value > 0 && (
               <div
                 className={cn(

@@ -1,9 +1,10 @@
 'use client';
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { BarChart, Change, StatCard, countDayBars } from '@/components/features/analytics-charts';
+import { Change, StatCard } from '@/components/features/analytics-charts';
 import { Activity, Eye, Layers, Loader2, LogOut, Users } from 'lucide-react';
 import { BreakdownCard } from './breakdown-card';
+import { ViewsChart } from './views-chart';
 import type { VisitorsData } from './types';
 
 export const VISITOR_RANGES = [1, 7, 30, 90] as const;
@@ -19,7 +20,7 @@ const perSession = (ratio: number | null) => (ratio === null ? '—' : ratio.toF
 export function VisitorsSection({ data, days, onDaysChange, loading }: {
   data: VisitorsData;
   days: number;
-  onDaysChange: (days: (typeof VISITOR_RANGES)[number]) => void;
+  onDaysChange: (days: number) => void;
   loading: boolean;
 }): React.ReactElement {
   const { summary, previous, breakdowns: b, health } = data;
@@ -36,7 +37,7 @@ export function VisitorsSection({ data, days, onDaysChange, loading }: {
         <div className="flex items-center gap-2">
           {loading && <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" aria-label="Loading" />}
           <div role="group" aria-label="Date range" className="inline-flex rounded-md border p-0.5">
-            {VISITOR_RANGES.map((r) => (
+            {[...VISITOR_RANGES, ...data.historyRanges].map((r) => (
               <button
                 key={r}
                 type="button"
@@ -62,6 +63,9 @@ export function VisitorsSection({ data, days, onDaysChange, loading }: {
       {!loading && data.days < days && data.days === data.retentionDays && (
         <p className="text-xs text-muted-foreground">Visits are kept for {data.retentionDays} days, so this shows {data.days}.</p>
       )}
+      {data.days > data.retentionDays && (
+        <p className="text-xs text-muted-foreground">Daily totals cover the whole range; the lists and site health cover the last {data.retentionDays} days.</p>
+      )}
 
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
         <StatCard label="Visitors" value={summary.visitors.toLocaleString()} icon={<Users className="h-3.5 w-3.5" />}
@@ -85,7 +89,7 @@ export function VisitorsSection({ data, days, onDaysChange, loading }: {
           {summary.views === 0 ? (
             <p className="text-sm text-muted-foreground py-4 text-center">No visits in this range yet.</p>
           ) : (
-            <BarChart bars={countDayBars(data.viewsByDay, 'bg-blue-500', 'view')} />
+            <ViewsChart viewsByDay={data.viewsByDay} deploys={data.deploys} />
           )}
         </CardContent>
       </Card>
