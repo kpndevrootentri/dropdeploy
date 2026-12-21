@@ -31,6 +31,8 @@ export interface ProjectDetail {
   isPrivate: boolean;
   useStaticHosting: boolean;
   autoDeploy: boolean;
+  /** Visitor analytics: off, server (proxy counts only) or full. */
+  analytics: 'off' | 'server' | 'full';
   stoppedAt?: string | null;
   /** Set by the health sweep while the live container is not answering. */
   unhealthySince?: string | null;
@@ -47,12 +49,28 @@ export interface ProjectDetail {
 export type { ProjectType as FrameworkType } from '@/types/project.types';
 export type Tab = 'overview' | 'deployments' | 'analytics' | 'env' | 'domains' | 'settings' | 'advanced' | 'publish';
 
-export interface TrafficData {
-  totalHits: number;
-  hitsThisWeek: number;
-  hitsByDay: { date: string; count: number }[];
-  deviceBreakdown: { mobile: number; desktop: number; bot: number; unknown: number };
+export interface VisitorStats {
+  visitors: number;
+  views: number;
+  sessions: number;
+  pagesPerSession: number | null;
+  /** Share of sessions with a single view. */
+  bounceRate: number | null;
+}
+
+export interface BreakdownItem { key: string | null; count: number }
+
+export interface VisitorsData {
+  mode: ProjectDetail['analytics'];
+  days: number;
   retentionDays: number;
+  summary: VisitorStats;
+  /** The range before, as long as this one; null when retention does not reach back that far. */
+  previous: VisitorStats | null;
+  viewsByDay: { date: string; count: number }[];
+  /** Top 10 per list: pages, entryPages, exitPages, channels, referrers, campaigns, countries, devices, browsers, os, notFound. */
+  breakdowns: Partial<Record<string, BreakdownItem[]>>;
+  health: { views: number; errors: number; errorRate: number | null; p95Ms: number | null };
 }
 
 export interface AnalyticsData {
@@ -63,5 +81,5 @@ export interface AnalyticsData {
   liveSinceMs: number | null;
   deploysByDay: { date: string; total: number; succeeded: number; failed: number }[];
   recentBuildTimes: { createdAt: string; durationMs: number; status: string }[];
-  traffic: TrafficData | null;
+  visitors: VisitorsData;
 }

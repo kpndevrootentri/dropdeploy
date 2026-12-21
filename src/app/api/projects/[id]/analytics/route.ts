@@ -1,15 +1,32 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
 import { getSession } from '@/lib/get-session';
 import { projectService } from '@/services/project';
 import { prisma } from '@/lib/prisma';
-import { proxyHitRepository, VISITS } from '@/repositories/proxy-hit.repository';
+import { proxyHitRepository, type TrafficSummary } from '@/repositories/proxy-hit.repository';
 import { handleApiError } from '@/lib/api-error';
 import { platformSettingsService } from '@/services/platform-settings/platform-settings.service';
 
+/** The only ranges offered; anything else is rejected rather than run as an unbounded scan. */
+const rangeSchema = z.enum(['1', '7', '30', '90']).default('7').transform(Number);
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** The stat cards' numbers; ratios are null when there were no sessions. */
+function stats(s: TrafficSummary) {
+  return {
+    visitors: s.visitors,
+    views: s.views,
+    sessions: s.sessions,
+    pagesPerSession: s.sessions ? s.sessionViews / s.sessions : null,
+    bounceRate: s.sessions ? s.bounces / s.sessions : null,
+  };
+}
+
 /**
- * GET /api/projects/:id/analytics
- * Returns aggregated deployment stats for the project.
- * No auth except ownership — no sensitive data exposed.
+ * GET /api/projects/:id/analytics?days=1|7|30|90
+ * Deployment stats for the project, and its visitors over the last `days` UTC days (default 7, at most
+ * the retention period) with the same numbers for the range before. Owner only.
  */
 export async function GET(
   req: NextRequest,
@@ -18,22 +35,14 @@ export async function GET(
   try {
     const session = await getSession(req);
     const { id } = await params;
-    await projectService.getById(id, session.userId);
+    const project = await projectService.getById(id, session.userId);
+    const requestedDays = rangeSchema.parse(req.nextUrl.searchParams.get('days') ?? undefined);
 
     const now = new Date();
-    const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-    const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+    const weekAgo = new Date(now.getTime() - 7 * DAY_MS);
+    const thirtyDaysAgo = new Date(now.getTime() - 30 * DAY_MS);
 
-    // Traffic: 14 daily slots, counted in SQL from the first slot's midnight so no hit falls outside them
-    const hitDayMap = new Map<string, number>();
-    for (let i = 13; i >= 0; i--) {
-      const d = new Date(now);
-      d.setDate(d.getDate() - i);
-      hitDayMap.set(d.toISOString().slice(0, 10), 0);
-    }
-    const [firstHitDay] = hitDayMap.keys();
-
-    const [total, deployedCount, failedCount, latestDeployed, recentDeployments, totalHits, hitsThisWeek, hitRows, deviceRows, settings] =
+    const [total, deployedCount, failedCount, latestDeployed, recentDeployments, settings] =
       await Promise.all([
         prisma.deployment.count({ where: { projectId: id } }),
         prisma.deployment.count({ where: { projectId: id, status: 'DEPLOYED' } }),
@@ -48,16 +57,27 @@ export async function GET(
           select: { status: true, createdAt: true, startedAt: true, completedAt: true },
           orderBy: { createdAt: 'asc' },
         }),
-        prisma.proxyHit.count({ where: { projectId: id, ...VISITS } }),
-        prisma.proxyHit.count({ where: { projectId: id, createdAt: { gte: weekAgo }, ...VISITS } }),
-        proxyHitRepository.countByDay(firstHitDay, id),
-        prisma.proxyHit.groupBy({
-          by: ['device'],
-          where: { projectId: id, ...VISITS },
-          _count: { _all: true },
-        }),
         platformSettingsService.get(),
       ]);
+
+    // Whole UTC days from the first day's midnight, today included so far.
+    const days = Math.max(1, Math.min(requestedDays, settings.proxyHitRetentionDays));
+    const dayList = Array.from({ length: days }, (_, i) => new Date(now.getTime() - (days - 1 - i) * DAY_MS).toISOString().slice(0, 10));
+    const since = dayList[0];
+    // The range before ends as far into its last day as now is into today, so a partial today compares fairly.
+    const prevFrom = new Date(Date.parse(since) - days * DAY_MS).toISOString();
+    const prevTo = new Date(now.getTime() - days * DAY_MS).toISOString();
+    const [summary, previous, breakdownRows, health] = await Promise.all([
+      proxyHitRepository.siteSummary(id, since),
+      // Hits past the retention window may be deleted already, which would read as fake growth.
+      2 * days <= settings.proxyHitRetentionDays ? proxyHitRepository.siteSummary(id, prevFrom, prevTo) : null,
+      proxyHitRepository.siteBreakdowns(id, since),
+      proxyHitRepository.siteHealthOf(id, since),
+    ]);
+    const breakdowns: Record<string, { key: string | null; count: number }[]> = {};
+    for (const { kind, key, count } of breakdownRows) (breakdowns[kind] ??= []).push({ key, count });
+    const viewsOn = new Map((breakdowns.day ?? []).map((row) => [row.key, row.count]));
+    delete breakdowns.day;
 
     const terminalCount = deployedCount + failedCount;
     const successRate = terminalCount > 0 ? deployedCount / terminalCount : null;
@@ -115,18 +135,6 @@ export async function GET(
         status: d.status,
       }));
 
-    for (const { date, count } of hitRows) {
-      if (hitDayMap.has(date)) hitDayMap.set(date, count);
-    }
-    const hitsByDay = Array.from(hitDayMap.entries()).map(([date, count]) => ({ date, count }));
-
-    const deviceBreakdown = { mobile: 0, desktop: 0, bot: 0, unknown: 0 };
-    for (const row of deviceRows) {
-      const key = (row.device ?? 'unknown') as keyof typeof deviceBreakdown;
-      if (key in deviceBreakdown) deviceBreakdown[key] += row._count._all;
-      else deviceBreakdown.unknown += row._count._all;
-    }
-
     return NextResponse.json({
       success: true,
       data: {
@@ -137,13 +145,16 @@ export async function GET(
         liveSinceMs,
         deploysByDay,
         recentBuildTimes,
-        traffic: {
-          totalHits,
-          hitsThisWeek,
-          hitsByDay,
-          deviceBreakdown,
-          // The worker deletes older hits, so totals cover this many days at most.
+        visitors: {
+          mode: project.analytics,
+          days,
+          // The worker deletes older hits, so no range reaches further back.
           retentionDays: settings.proxyHitRetentionDays,
+          summary: stats(summary),
+          previous: previous && stats(previous),
+          viewsByDay: dayList.map((date) => ({ date, count: viewsOn.get(date) ?? 0 })),
+          breakdowns,
+          health: { ...health, errorRate: health.views ? health.errors / health.views : null },
         },
       },
     });

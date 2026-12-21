@@ -88,3 +88,26 @@ describe('ProxyHitRepository.siteHealth', () => {
     });
   });
 });
+
+describe('ProxyHitRepository one-site visitor queries', () => {
+  it('keep to one project and count human page views only', async () => {
+    await proxyHitRepository.siteSummary('p1', '2026-11-20', '2026-11-27T10:00:00.000Z');
+    await proxyHitRepository.siteBreakdowns('p1', '2026-11-20');
+    for (const { text, values } of mockQueryRaw.mock.calls.map((call) => Prisma.sql(...call))) {
+      expect(text).toContain('project_id = $1 AND created_at >= $2::timestamp');
+      expect(text).toContain("type = 'view' AND device IS DISTINCT FROM 'bot'");
+      expect(text).toContain('(status IS NULL OR status NOT IN (');
+      expect(values.slice(0, 2)).toEqual(['p1', '2026-11-20']);
+    }
+    expect(Prisma.sql(...mockQueryRaw.mock.calls[0]).text).toContain('AND created_at < $3::timestamp');
+  });
+
+  it('counts every view of one site for its health, bots and failed loads included', async () => {
+    await proxyHitRepository.siteHealthOf('p1', '2026-11-20');
+    const { text, values } = sent();
+    expect(text).toContain("project_id = $1 AND created_at >= $2::timestamp");
+    expect(text).toContain("status IS NOT NULL AND type = 'view'");
+    expect(text).not.toContain('bot');
+    expect(values).toEqual(['p1', '2026-11-20']);
+  });
+});

@@ -44,6 +44,8 @@ const envSchema = z.object({
   // The last few uploaded files of each upload project, kept for rollback.
   // Defaults to `uploads/` next to STATIC_SERVE_DIR (see getConfig).
   UPLOADS_DIR: z.string().optional(),
+  // A country .mmdb file for visitor analytics; countries stay empty without it.
+  GEOIP_DB_PATH: z.string().optional(),
   DOCKER_DATA_DIR: z.string().default(path.join(defaultBaseDir, 'docker')),
   // Builds the worker runs at once; the rest wait in the queue. Concurrency
   // times BUILD_CPUS/BUILD_MEMORY_MB must fit the host, so raise it only on a big one.

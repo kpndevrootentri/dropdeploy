@@ -33,7 +33,7 @@ function body(url: string): unknown {
   if (url === '/api/projects/p1/deployments/d1/retry') deployments = [queued];
   if (url === '/api/projects/p1') return { success: true, data: { ...project, deployments } };
   // Analytics needs a full payload to render; its error card is enough to count loads.
-  if (url === '/api/projects/p1/analytics') return { success: false };
+  if (url === '/api/projects/p1/analytics?days=7') return { success: false };
   if (url === '/api/projects/p1/showcase') return { success: true, data: null };
   return { success: true, data: [] };
 }
@@ -187,7 +187,7 @@ describe('project page tabs', () => {
     await open('/projects/p1?tab=analytics');
     fireEvent.click(tabButton('Overview'));
     fireEvent.click(tabButton('Analytics'));
-    expect(calls('/api/projects/p1/analytics')).toBe(2);
+    expect(calls('/api/projects/p1/analytics?days=7')).toBe(2);
     expect(await screen.findByText('Failed to load analytics')).toBeTruthy();
   });
 });

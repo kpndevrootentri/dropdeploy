@@ -4,10 +4,13 @@
  * Hits wait in memory and go to the database in one createMany every few seconds, or as soon as a
  * batch fills, one write at a time. Scripts, styles, images, fonts and media are not counted, so the
  * numbers are page views. A failed write is logged and its batch dropped: analytics never holds up
- * or breaks a site.
+ * or breaks a site. Visitor hashes, sessions and countries are added when a batch is written
+ * (src/lib/visitor-id.ts), so no request waits on Redis or the GeoIP lookup.
  */
 
+import type { Prisma } from '@prisma/client';
 import { createLogger } from '@/lib/logger';
+import { identifyVisitors } from '@/lib/visitor-id';
 import { proxyHitRepository } from '@/repositories/proxy-hit.repository';
 
 const log = createLogger('proxy-hits');
@@ -27,6 +30,14 @@ export interface ProxyHitInput {
   status: number;
   /** Milliseconds until the response headers were ready. */
   durationMs: number;
+  browser?: string;
+  os?: string;
+  channel?: string;
+  utmSource?: string | null;
+  utmMedium?: string | null;
+  utmCampaign?: string | null;
+  /** Held in memory only, to hash into visitorHash when the batch is written; never saved. Left out for bots. */
+  visitor?: { ip: string; ua: string };
 }
 
 const pending: Array<ProxyHitInput & { createdAt: Date }> = [];
@@ -53,7 +64,13 @@ async function writeBatch(): Promise<void> {
   const batch = pending.splice(0, BATCH_SIZE);
   if (batch.length) {
     try {
-      await proxyHitRepository.createMany(batch);
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      const rows: Prisma.ProxyHitCreateManyInput[] = batch.map(({ visitor, ...row }) => row);
+      const seen = batch.flatMap((hit, i) => (hit.visitor ? [i] : []));
+      // Skipped when nothing needs it, so a batch of bots is written without waiting.
+      const ids = !seen.length ? [] : await identifyVisitors(seen.map((i) => ({ ...batch[i].visitor!, projectId: batch[i].projectId, createdAt: batch[i].createdAt })));
+      seen.forEach((i, n) => Object.assign(rows[i], ids[n]));
+      await proxyHitRepository.createMany(rows);
     } catch (error) {
       log.warn('Could not save analytics hits; dropped them', {
         count: batch.length,
@@ -79,7 +96,9 @@ export function recordProxyHit(hit: ProxyHitInput): void {
     dropped++;
     return;
   }
-  pending.push({ ...hit, createdAt: new Date() });
+  // The user agent is cut: a header can be ~16 KB and up to MAX_PENDING hits wait in memory.
+  const visitor = hit.visitor && { ip: hit.visitor.ip, ua: hit.visitor.ua.slice(0, 512) };
+  pending.push({ ...hit, ...(visitor && { visitor }), createdAt: new Date() });
   if (pending.length >= BATCH_SIZE) void flushProxyHits();
   else scheduleFlush();
 }

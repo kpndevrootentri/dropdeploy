@@ -61,7 +61,7 @@ it.each([
   ['the admin system page', () => render(<AdminSystemPage />), 'GET /api/admin/system'],
   ['the admin audit log', () => render(<AdminAuditPage />), 'GET /api/admin/audit'],
   ['the admin analytics', () => render(<AdminAnalyticsPage />), 'GET /api/admin/analytics?days=14'],
-  ['project analytics', () => render(<AnalyticsPanel projectId="p1" />), 'GET /api/projects/p1/analytics'],
+  ['project analytics', () => render(<AnalyticsPanel projectId="p1" />), 'GET /api/projects/p1/analytics?days=7'],
   ['notifications', () => render(<NotificationsPanel projectId="p1" />), 'GET /api/projects/p1/notifications'],
   ['custom domains', () => render(<DomainsPanel projectId="p1" />), 'GET /api/projects/p1/domains'],
   ['the repo picker', () => render(<RepoPicker provider="GITHUB" onSelect={jest.fn()} onBack={jest.fn()} />), 'GET /api/git-providers/github/repos?q=&page=1'],

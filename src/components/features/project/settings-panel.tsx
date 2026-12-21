@@ -13,6 +13,7 @@ import { CopyValue } from '@/components/ui/copy-value';
 import { NotificationsPanel } from '@/components/features/notifications-panel';
 import { AccessListPanel } from '@/components/features/access-list-panel';
 import { AddToBatchCard } from '@/components/features/add-to-batch-card';
+import { AnalyticsSettingsCard } from './analytics-settings-card';
 import { cn, matchesConfirmWord } from '@/lib/utils';
 import { apiRequest, failureMessage } from '@/lib/api-request';
 import { isGitSource } from '@/lib/git-url';
@@ -439,6 +440,8 @@ export function SettingsPanel({
 
       {/* Access list — only relevant while the URL is private */}
       {isPrivate && <AccessListPanel projectId={project.id} />}
+
+      <AnalyticsSettingsCard projectId={project.id} mode={project.analytics} onUpdated={onUpdated} />
 
       <AddToBatchCard projectId={project.id} cohortId={project.cohortId} onAdded={onUpdated} />
 

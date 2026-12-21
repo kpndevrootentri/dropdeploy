@@ -6,7 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { ProjectDetailsDrawer } from '@/components/admin/project-details-drawer';
 import { apiRequest, failureMessage } from '@/lib/api-request';
 import { formatBytes, formatDateTime, formatDuration } from '@/lib/utils';
-import { BarChart, StatCard, countDayBars, deployDayBars } from '@/components/features/analytics-charts';
+import { BarChart, Change, StatCard, countDayBars, deployDayBars } from '@/components/features/analytics-charts';
 import {
   Users, FolderGit2, Rocket, Wifi, TrendingUp, Activity,
   BarChart2, Eye, Loader2, ExternalLink,
@@ -87,20 +87,6 @@ function formatSeconds(seconds: number | null): string {
   if (seconds === null) return '—';
   // Round to whole seconds first; the shared helper floors.
   return formatDuration(Math.round(seconds) * 1000);
-}
-
-/** This range's count against the one before it; nothing when there is no earlier range to compare. */
-function Change({ current, previous, range }: { current: number; previous: number | null; range: number }): React.ReactElement | null {
-  if (previous === null || (previous === 0 && current === 0)) return null;
-  if (previous === 0) return <span className="text-green-600">up from 0</span>;
-  const pct = Math.round(((current - previous) / previous) * 100);
-  if (pct === 0) return <span>same as the {range}d before</span>;
-  return (
-    <span className={pct > 0 ? 'text-green-600' : 'text-destructive'}>
-      <span aria-hidden="true">{pct > 0 ? '▲' : '▼'}</span> {Math.abs(pct)}%
-      <span className="sr-only"> {pct > 0 ? 'more' : 'fewer'} than the {range} days before</span>
-    </span>
-  );
 }
 
 // ---------------------------------------------------------------------------

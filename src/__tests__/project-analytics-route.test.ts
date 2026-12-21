@@ -2,92 +2,114 @@
 import { NotFoundError } from '@/lib/errors';
 
 jest.mock('@/lib/get-session', () => ({ getSession: async () => ({ userId: 'u1', email: 'u1@entri.me', role: 'USER' }) }));
-const mockGetById = jest.fn<Promise<unknown>, [string, string]>(async () => ({ id: 'p1' }));
+const mockGetById = jest.fn<Promise<unknown>, [string, string]>(async () => ({ id: 'p1', analytics: 'full' }));
 jest.mock('@/services/project', () => ({ projectService: { getById: (id: string, userId: string) => mockGetById(id, userId) } }));
+
+type Raw = [TemplateStringsArray, ...unknown[]];
+/** The SQL text of a raw query call, with nested fragments flattened. */
+const sqlOf = ([strings, ...values]: Raw): string =>
+  strings.reduce((sql, s, i) => sql + s + (i < values.length ? String((values[i] as { sql?: string })?.sql ?? '?') : ''), '');
+
+const summary = (views: number) => ({ views, visitors: views - 1, sessions: 4, sessionViews: views, bounces: 1 });
 const mockPrisma = {
   deployment: {
     count: jest.fn(async () => 0),
     findFirst: jest.fn(async () => null),
     findMany: jest.fn(async () => []),
   },
-  proxyHit: {
-    count: jest.fn(async () => 9),
-    findMany: jest.fn(async () => []),
-    groupBy: jest.fn(async () => [
-      { device: 'mobile', _count: { _all: 4 } },
-      { device: 'desktop', _count: { _all: 3 } },
-      { device: null, _count: { _all: 2 } },
-    ]),
-  },
-  $queryRaw: jest.fn<Promise<{ date: string; count: number }[]>, [TemplateStringsArray, ...unknown[]]>(async () => [
-    { date: '2026-11-20', count: 2 },
-    { date: '2026-12-03', count: 5 },
-    // A day outside the 14 slots never adds a bar.
-    { date: '2026-11-19', count: 7 },
-  ]),
+  proxyHit: { count: jest.fn(), findMany: jest.fn() },
+  $queryRaw: jest.fn(async (...args: Raw): Promise<unknown[]> => {
+    const sql = sqlOf(args);
+    if (sql.includes('UNION ALL')) {
+      return [
+        { kind: 'day', key: '2026-11-28', count: 3 },
+        { kind: 'day', key: '2026-12-03', count: 5 },
+        { kind: 'pages', key: '/', count: 6 },
+        { kind: 'referrers', key: 'news.example', count: 2 },
+      ];
+    }
+    if (sql.includes('percentile_cont')) return [{ views: 40, errors: 2, p95Ms: 812 }];
+    // The range before is the call with an end time.
+    return [summary(sql.includes('created_at <') ? 4 : 8)];
+  }),
 };
 jest.mock('@/lib/prisma', () => ({ prisma: mockPrisma }));
-// Platform settings live in the DB too; mocked so the route never reaches it if it reads them.
+const mockRetention = { days: 90 };
 jest.mock('@/services/platform-settings/platform-settings.service', () => ({
-  platformSettingsService: { get: async () => ({ proxyHitRetentionDays: 30 }) },
+  platformSettingsService: { get: async () => ({ proxyHitRetentionDays: mockRetention.days }) },
 }));
 
 import { NextRequest } from 'next/server';
 import { GET } from '@/app/api/projects/[id]/analytics/route';
 
-const get = () => GET(new NextRequest('http://localhost/api/projects/p1/analytics'), { params: Promise.resolve({ id: 'p1' }) });
+const get = (query = '') =>
+  GET(new NextRequest(`http://localhost/api/projects/p1/analytics${query}`), { params: Promise.resolve({ id: 'p1' }) });
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockRetention.days = 90;
   jest.useFakeTimers({ now: new Date('2026-12-03T10:00:00Z') });
 });
 afterEach(() => jest.useRealTimers());
 
-it('answers 14 daily traffic slots from one grouped query, filling days without hits with 0', async () => {
+it('answers 7 days by default: stats against the 7 before, views per day, lists and site health', async () => {
   const res = await get();
   expect(res.status).toBe(200);
   const { data } = await res.json();
+  const v = data.visitors;
 
-  const { hitsByDay } = data.traffic;
-  expect(hitsByDay).toHaveLength(14);
-  expect(hitsByDay[0]).toEqual({ date: '2026-11-20', count: 2 });
-  expect(hitsByDay[13]).toEqual({ date: '2026-12-03', count: 5 });
-  expect(hitsByDay.slice(1, 13).every((d: { count: number }) => d.count === 0)).toBe(true);
-  expect(hitsByDay.map((d: { date: string }) => d.date)).not.toContain('2026-11-19');
+  expect(v).toMatchObject({ mode: 'full', days: 7, retentionDays: 90 });
+  expect(v.summary).toEqual({ visitors: 7, views: 8, sessions: 4, pagesPerSession: 2, bounceRate: 0.25 });
+  expect(v.previous).toEqual({ visitors: 3, views: 4, sessions: 4, pagesPerSession: 1, bounceRate: 0.25 });
+  expect(v.viewsByDay).toHaveLength(7);
+  expect(v.viewsByDay[0]).toEqual({ date: '2026-11-27', count: 0 });
+  expect(v.viewsByDay[1]).toEqual({ date: '2026-11-28', count: 3 });
+  expect(v.viewsByDay[6]).toEqual({ date: '2026-12-03', count: 5 });
+  expect(v.breakdowns).toEqual({ pages: [{ key: '/', count: 6 }], referrers: [{ key: 'news.example', count: 2 }] });
+  expect(v.health).toEqual({ views: 40, errors: 2, p95Ms: 812, errorRate: 0.05 });
 
-  // Counted from the first slot's midnight, for this project only, without loading hit rows.
-  expect(mockPrisma.$queryRaw).toHaveBeenCalledTimes(1);
-  // The project, then the visit filter: loads the app never answered are not visits.
-  expect(mockPrisma.$queryRaw.mock.calls[0].slice(1)).toEqual([
-    '2026-11-20', expect.objectContaining({ values: ['p1'] }), expect.objectContaining({ values: [499, 502, 504] }),
-  ]);
+  // This range from its first midnight; the one before as long, ending as far into its last day as now is.
+  const calls = mockPrisma.$queryRaw.mock.calls as unknown as Raw[];
+  const values = calls.map(([, ...rest]) => rest);
+  expect(JSON.stringify(values)).toContain('"2026-11-27"');
+  expect(JSON.stringify(values)).toContain('"2026-11-20T00:00:00.000Z"');
+  expect(JSON.stringify(values)).toContain('"2026-11-26T10:00:00.000Z"');
+  // One project per query, bots and failed loads left out of the traffic numbers.
+  for (const call of calls) expect(JSON.stringify(call)).toContain('"p1"');
+  expect(calls.filter((c) => sqlOf(c).includes("IS DISTINCT FROM 'bot'"))).toHaveLength(3);
   expect(mockPrisma.proxyHit.findMany).not.toHaveBeenCalled();
 });
 
-it('keeps the response shape the project page reads', async () => {
+it('rejects a range it does not offer, and caps the range at the retention period', async () => {
+  expect((await get('?days=365')).status).toBe(400);
+
+  mockRetention.days = 20;
+  const { data } = await (await get('?days=30')).json();
+  expect(data.visitors.days).toBe(20);
+  expect(data.visitors.viewsByDay).toHaveLength(20);
+  // 40 days back would reach past what is kept, so there is nothing to compare with.
+  expect(data.visitors.previous).toBeNull();
+});
+
+it('answers today alone for days=1, and no ratios when there were no sessions', async () => {
+  mockPrisma.$queryRaw.mockImplementation(async () => [{ views: 0, visitors: 0, sessions: 0, sessionViews: 0, bounces: 0, errors: 0, p95Ms: null }]);
+  const { data } = await (await get('?days=1')).json();
+  expect(data.visitors.viewsByDay).toEqual([{ date: '2026-12-03', count: 0 }]);
+  expect(data.visitors.summary).toMatchObject({ pagesPerSession: null, bounceRate: null });
+  expect(data.visitors.health.errorRate).toBeNull();
+});
+
+it('keeps the deploy stats the project page reads', async () => {
   const { success, data } = await (await get()).json();
   expect(success).toBe(true);
   expect(Object.keys(data).sort()).toEqual(
-    ['avgBuildMs', 'deploysByDay', 'deploysThisWeek', 'liveSinceMs', 'recentBuildTimes', 'successRate', 'totalDeployments', 'traffic'],
+    ['avgBuildMs', 'deploysByDay', 'deploysThisWeek', 'liveSinceMs', 'recentBuildTimes', 'successRate', 'totalDeployments', 'visitors'],
   );
   expect(data.deploysByDay).toHaveLength(14);
-  expect(data.traffic).toMatchObject({
-    totalHits: 9,
-    hitsThisWeek: 9,
-    deviceBreakdown: { mobile: 4, desktop: 3, bot: 0, unknown: 2 },
-  });
-});
-
-it('answers every slot as 0 when the project has no traffic', async () => {
-  mockPrisma.$queryRaw.mockResolvedValueOnce([]);
-  const { data } = await (await get()).json();
-  expect(data.traffic.hitsByDay).toHaveLength(14);
-  expect(data.traffic.hitsByDay.every((d: { count: number }) => d.count === 0)).toBe(true);
 });
 
 it('queries nothing for a project the caller cannot see', async () => {
   mockGetById.mockRejectedValueOnce(new NotFoundError('Project'));
   expect((await get()).status).toBe(404);
   expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
-  expect(mockPrisma.proxyHit.count).not.toHaveBeenCalled();
 });

@@ -43,6 +43,7 @@ export interface UpdateProjectDto {
   branch?: string;
   isPrivate?: boolean;
   useStaticHosting?: boolean;
+  analytics?: 'off' | 'server' | 'full';
 }
 
 export interface ProjectWithLatestDeployment {

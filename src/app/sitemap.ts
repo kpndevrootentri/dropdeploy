@@ -16,6 +16,7 @@ const DOCS_PAGES: { path: string; priority: number }[] = [
   { path: '/docs/wordpress', priority: 0.8 },
   { path: '/docs/git-setup', priority: 0.6 },
   { path: '/docs/notifications', priority: 0.6 },
+  { path: '/docs/analytics', priority: 0.5 },
   { path: '/docs/local-dev', priority: 0.5 },
 ];
 
