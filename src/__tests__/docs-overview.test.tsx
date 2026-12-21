@@ -19,7 +19,7 @@ describe('docs overview', () => {
     const { container } = render(<DocsOverviewPage />);
 
     const links = docsLinks(container);
-    for (const href of ['/docs/getting-started', '/docs/deploy-html', '/docs/cli', '/docs/mcp', '/docs/claude-desktop', '/docs/claude-code']) {
+    for (const href of ['/docs/getting-started', '/docs/deploy-html', '/docs/cli', '/docs/mcp', '/docs/claude-desktop', '/docs/claude-code', '/docs/wordpress']) {
       expect(links).toContain(href);
     }
     expect(links.filter((href) => !pageExists(href))).toEqual([]);
