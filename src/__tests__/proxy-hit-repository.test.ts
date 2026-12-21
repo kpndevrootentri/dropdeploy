@@ -41,7 +41,10 @@ describe('ProxyHitRepository.topReferrers', () => {
   it('groups hits by referrer host only, leaving out each site\'s own subdomain and custom domains', async () => {
     await proxyHitRepository.topReferrers('2026-11-20', 'app.test');
     const { text: sql, values } = sent();
-    expect(sql).toContain("NULLIF(lower(split_part(split_part(referer, '/', 3), ':', 1)), '') AS host");
+    expect(sql).toContain("NULLIF(CASE WHEN referer ~* '^[a-z0-9.-]+$' THEN lower(referer)");
+    expect(sql).toContain("WHEN referer LIKE '%/%' THEN lower(split_part(split_part(referer, '/', 3), ':', 1)) END, '') AS host");
+    // Legacy non-URL, non-host values (e.g. 'not a url') match no branch and fall to NULL.
+    expect(sql).not.toContain('ELSE referer');
     expect(sql).toContain("r.host <> p.slug || '.' || $5");
     expect(sql).toContain('c.hostname = r.host');
     expect(sql).toContain('LIMIT 10');

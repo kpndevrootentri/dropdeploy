@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isbot } from 'isbot';
 import { splitCookiesString } from 'next/dist/server/web/utils';
 import { prisma } from '@/lib/prisma';
 import * as nodePath from 'path';
@@ -19,14 +20,21 @@ export const dynamic = 'force-dynamic';
 
 function detectDevice(ua: string): 'mobile' | 'desktop' | 'bot' | 'unknown' {
   if (!ua) return 'unknown';
+  if (isbot(ua)) return 'bot';
   const l = ua.toLowerCase();
-  if (
-    l.includes('bot') || l.includes('crawler') || l.includes('spider') ||
-    l.includes('slurp') || l.includes('googlebot') || l.includes('facebookexternalhit')
-  ) return 'bot';
   if (l.includes('mobile') || l.includes('android') || l.includes('iphone') || l.includes('ipad'))
     return 'mobile';
   return 'desktop';
+}
+
+/** Only the referrer's host is kept: the full URL can carry another site's path and query string. */
+function refererHost(referer: string | null): string | null {
+  if (!referer) return null;
+  try {
+    return new URL(referer).hostname.toLowerCase() || null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -39,10 +47,11 @@ function recordPageView(
 ): void {
   if (request.method !== 'GET' || request.headers.has('rsc')) return;
   if ((request.headers.get('sec-fetch-mode') ?? 'navigate') !== 'navigate') return;
+  // Browser prefetches still count: an opened prefetch is served from cache, so the server never sees a second request.
   recordProxyHit({
     projectId,
     path,
-    referer: request.headers.get('referer') ?? null,
+    referer: refererHost(request.headers.get('referer')),
     device: detectDevice(request.headers.get('user-agent') ?? ''),
     status,
     durationMs: Math.round(performance.now() - startedAt),
