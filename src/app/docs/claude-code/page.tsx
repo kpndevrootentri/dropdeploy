@@ -25,8 +25,8 @@ const STEPS: DocStep[] = [
   },
   {
     name: 'Log in once',
-    text: 'If you are not logged in, Claude asks you to run this in the session. The ! runs it in this session and hides the password as you type; Claude never asks for it in the chat.',
-    command: '! entrify auth login',
+    text: 'If you are not logged in, Claude asks you to log in. Open a normal terminal window (not the Claude Code prompt), run this, enter your email and password, then tell Claude you are done. The login is saved, so Claude Code uses it too. Claude never asks for your password in the chat.',
+    command: 'entrify auth login',
   },
   {
     name: 'Get the live URL',
