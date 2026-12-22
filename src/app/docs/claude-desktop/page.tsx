@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { docsBreadcrumbJsonLd, howToJsonLd, jsonLdScriptProps } from '@/lib/json-ld';
+import { VideoSection } from '@/components/docs/doc-video';
 import {
   Code, DEPLOY_TOKEN_STEP, DocsHeader, DocsNext, McpToolsTable, Note, Pre, QA, Steps, TextLink, stepsForJsonLd, type DocStep,
 } from '@/components/docs/docs-ui';
@@ -55,6 +56,8 @@ export default function ClaudeDesktopPage(): React.ReactElement {
           &ldquo;deploy this page to Entrify&rdquo;. Claude publishes the page and replies with its live URL.
         </p>
       </DocsHeader>
+
+      <VideoSection titles={['Deploy with Claude Desktop']} />
 
       <Steps steps={STEPS} />
 

@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { docsBreadcrumbJsonLd, howToJsonLd, jsonLdScriptProps } from '@/lib/json-ld';
 import { Code, DocsHeader, DocsNext, Pre, QA, Steps, TextLink, stepsForJsonLd, type DocStep } from '@/components/docs/docs-ui';
+import { VideoSection } from '@/components/docs/doc-video';
 
 const PATH = '/docs/cli';
 const TITLE = 'How do I deploy from the terminal?';
@@ -70,6 +71,8 @@ export default function CliPage(): React.ReactElement {
           and run <Code>entrify deploy</Code> in a repository or <Code>entrify upload</Code> for an HTML page.
         </p>
       </DocsHeader>
+
+      <VideoSection titles={['Deploy with the CLI']} />
 
       <Steps steps={STEPS} />
 

@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { docsBreadcrumbJsonLd, howToJsonLd, jsonLdScriptProps } from '@/lib/json-ld';
 import { Code, DocsHeader, DocsNext, QA, Steps, TextLink, stepsForJsonLd, type DocStep } from '@/components/docs/docs-ui';
+import { VideoSection } from '@/components/docs/doc-video';
 
 const PATH = '/docs/wordpress';
 const TITLE = 'How do I create a WordPress site?';
@@ -55,6 +56,8 @@ export default function WordPressGuidePage(): React.ReactElement {
           to set up.
         </p>
       </DocsHeader>
+
+      <VideoSection titles={['Create a WordPress site', 'WordPress basics']} />
 
       <Steps steps={STEPS} />
 

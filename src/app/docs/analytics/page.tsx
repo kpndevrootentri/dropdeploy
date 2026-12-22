@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { docsBreadcrumbJsonLd, jsonLdScriptProps } from '@/lib/json-ld';
 import { DocsHeader, Pre, QA } from '@/components/docs/docs-ui';
+import { VideoSection } from '@/components/docs/doc-video';
 
 const PATH = '/docs/analytics';
 const TITLE = 'What visitor analytics does Entrify collect for my site?';
@@ -32,6 +33,8 @@ export default function AnalyticsDocsPage(): React.ReactElement {
           countries, browsers and devices. Bots are left out.
         </p>
       </DocsHeader>
+
+      <VideoSection titles={["See your website's visitor stats"]} />
 
       <QA question="What is stored, and what is not?">
         <ul className="list-disc pl-5 space-y-1">
