@@ -27,7 +27,7 @@ Run `entrify --version`.
 Run `entrify auth status --json`. If it exits with 3:
 
 - Never ask for the password in the chat.
-- Tell the user to run `! entrify auth login`. The `!` runs it in this session and hides the password as they type.
+- Tell the user to run `entrify auth login` in a separate terminal window, not with `!` in this session: it asks for an email and password, and `!` commands can't read typed input. The saved login works here too.
 - Wait for them to confirm, then continue.
 
 ## 3. Check the code is pushed

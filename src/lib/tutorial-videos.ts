@@ -30,7 +30,7 @@ export const TUTORIAL_VIDEO_GROUPS: TutorialVideoGroup[] = [
       { driveId: '11NavchlJsH1f4QYWVD7Ziu9fbW9vBkLG', title: 'Publish an HTML page', duration: '3:03', docHref: '/docs/deploy-html' },
       { driveId: '1SZr4AYj-8i8P8niTo3l8Mg3aw0a726MI', title: 'Deploy from GitHub', duration: '3:18', docHref: '/docs/getting-started' },
       { driveId: '12iawVie2Rp4_WxzJi7E6B6BYZKbtk_5n', title: 'Deploy with the CLI', duration: '2:35', docHref: '/docs/cli' },
-      { driveId: '1UsYj17G5NRFVQgrlNML6ssOsVzxg4Y-8', title: 'When something goes wrong', duration: '2:52' },
+      { driveId: '1UsYj17G5NRFVQgrlNML6ssOsVzxg4Y-8', title: 'When something goes wrong', duration: '2:52', docHref: '/docs/troubleshooting' },
     ],
   },
   {
@@ -50,15 +50,15 @@ export const TUTORIAL_VIDEO_GROUPS: TutorialVideoGroup[] = [
   {
     title: 'Grow your site',
     videos: [
-      { driveId: '1E8xG5XWHtC_Nhukyfr8V20UcTUJgMjuf', title: 'Environment variables', duration: '3:08' },
-      { driveId: '118kqtsLgnJo8lpdzTw2tXyyAFnm17djK', title: 'Use your own domain', duration: '4:05' },
+      { driveId: '1E8xG5XWHtC_Nhukyfr8V20UcTUJgMjuf', title: 'Environment variables', duration: '3:08', docHref: '/docs/environment-variables' },
+      { driveId: '118kqtsLgnJo8lpdzTw2tXyyAFnm17djK', title: 'Use your own domain', duration: '4:05', docHref: '/docs/custom-domains' },
     ],
   },
   {
     title: 'For mentors',
     videos: [
-      { driveId: '1rfsWkeVZdgY3pVJPqZTThXFzle1eZeuN', title: 'Track your batch', duration: '2:58' },
-      { driveId: '1EeZpJpY-DMvBY3LYvtAETxYpbuFu1UyW', title: 'Invite students', duration: '2:53' },
+      { driveId: '1rfsWkeVZdgY3pVJPqZTThXFzle1eZeuN', title: 'Track your batch', duration: '2:58', docHref: '/docs/mentors' },
+      { driveId: '1EeZpJpY-DMvBY3LYvtAETxYpbuFu1UyW', title: 'Invite students', duration: '2:53', docHref: '/docs/mentors' },
     ],
   },
 ];
