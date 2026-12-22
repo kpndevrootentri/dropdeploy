@@ -10,6 +10,7 @@ import { getConfig } from '@/lib/config';
 import { withRedisTimeout } from '@/lib/redis';
 import { bandwidthToday, limitBytes } from '@/lib/site-bandwidth';
 import { createLogger } from '@/lib/logger';
+import { droppedProxyHits } from '@/lib/proxy-hits';
 
 const log = createLogger('admin-analytics');
 
@@ -17,6 +18,8 @@ const log = createLogger('admin-analytics');
 const rangeSchema = z.enum(['7', '14', '30', '90']).default('14').transform(Number);
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** The pipeline card shows rows written over this many days, whatever the range. */
+const PIPELINE_DAYS = 14;
 
 interface FunnelRow { signedUp: number; createdProject: number; wentLive: number; gotTraffic: number }
 
@@ -128,7 +131,7 @@ export async function GET(req: NextRequest): Promise<NextResponse<unknown>> {
           COUNT(*) FILTER (WHERE EXISTS (
             SELECT 1 FROM projects p JOIN proxy_hits h ON h.project_id = p.id
             WHERE p.user_id = u.id AND h.created_at >= ${hitDays[0].date}::timestamp
-              AND ${visitsOnly('h.status')}))::int AS "gotTraffic"
+              AND h.type = 'view' AND h.device IS DISTINCT FROM 'bot' AND ${visitsOnly('h.status')}))::int AS "gotTraffic"
         FROM users u WHERE u.created_at >= ${since}`,
       // Owners, since a deployment does not record who started it.
       prisma.$queryRaw<{ count: number }[]>`
@@ -208,6 +211,17 @@ export async function GET(req: NextRequest): Promise<NextResponse<unknown>> {
         take: 5,
         select: { viewCount: true, project: { select: { name: true, slug: true } } },
       }),
+    ]);
+
+    const [visitorRows, botSites] = await Promise.all([
+      proxyHitRepository.visitorsByDay(hitDays[0].date),
+      proxyHitRepository.topBotSites(hitDays[0].date),
+    ]);
+    const pipelineDays = bucketByDay(now, [], PIPELINE_DAYS);
+    const [breakdownRows, pipelineRows, tableBytes] = await Promise.all([
+      proxyHitRepository.platformBreakdowns(hitDays[0].date),
+      proxyHitRepository.rowsByDay(pipelineDays[0].date),
+      proxyHitRepository.tableBytes(),
     ]);
 
     const topProjectRows = await prisma.project.findMany({
@@ -304,6 +318,22 @@ export async function GET(req: NextRequest): Promise<NextResponse<unknown>> {
               }) ?? null,
             }
             : null,
+        },
+        visitors: {
+          byDay: hitDays.map(({ date }) => {
+            const row = visitorRows.find((r) => r.date === date);
+            return { date, visitors: row?.visitors ?? 0, sessions: row?.sessions ?? 0 };
+          }),
+          views: visitorRows.reduce((sum, r) => sum + r.views, 0),
+          bots: visitorRows.reduce((sum, r) => sum + r.bots, 0),
+          botSites,
+          countries: breakdownRows.filter((r) => r.kind === 'countries').map(({ key, count }) => ({ key, count })),
+          channels: breakdownRows.filter((r) => r.kind === 'channels').map(({ key, count }) => ({ key, count })),
+          pipeline: {
+            rowsByDay: pipelineDays.map(({ date }) => ({ date, count: pipelineRows.find((r) => r.date === date)?.count ?? 0 })),
+            tableBytes,
+            droppedSinceStart: droppedProxyHits(),
+          },
         },
         health: {
           ...siteHealth,

@@ -111,3 +111,35 @@ describe('ProxyHitRepository one-site visitor queries', () => {
     expect(values).toEqual(['p1', '2026-11-20']);
   });
 });
+
+describe('ProxyHitRepository platform-wide visitor queries', () => {
+  it('counts visitors, sessions, views and bots per day in one pass, bots left out of visitors and sessions', async () => {
+    await proxyHitRepository.visitorsByDay('2026-11-20');
+    expect(mockQueryRaw).toHaveBeenCalledTimes(1);
+    const { text: sql, values } = sent();
+    expect(sql).toContain("COUNT(DISTINCT visitor_hash) FILTER (WHERE device IS DISTINCT FROM 'bot')");
+    expect(sql).toContain("COUNT(DISTINCT session_id) FILTER (WHERE device IS DISTINCT FROM 'bot')");
+    expect(sql).toContain("COUNT(*)::int AS views, COUNT(*) FILTER (WHERE device = 'bot')::int AS bots");
+    expect(sql).toContain("created_at >= $1::timestamp AND type = 'view'");
+    expect(values).toEqual(['2026-11-20', 499, 502, 504]);
+  });
+
+  it('ranks sites by bot page views, qualifying every column of the join', async () => {
+    await proxyHitRepository.topBotSites('2026-11-20');
+    const { text: sql, values } = sent();
+    expect(sql).toContain("h.created_at >= $1::timestamp AND h.type = 'view'");
+    expect(sql).toContain('(h.status IS NULL OR h.status NOT IN ($2,$3,$4))');
+    expect(sql).toContain("AND h.device = 'bot'");
+    expect(sql).toContain('LIMIT 10');
+    expect(values).toEqual(['2026-11-20', 499, 502, 504]);
+  });
+
+  it('counts countries (top 15) and channels from human page views only', async () => {
+    await proxyHitRepository.platformBreakdowns('2026-11-20');
+    const { text: sql } = sent();
+    expect(sql).toContain("type = 'view'");
+    expect(sql).toContain("device IS DISTINCT FROM 'bot'");
+    expect(sql).toContain('LIMIT 15');
+    expect(sql).toContain("'channels'::text");
+  });
+});

@@ -54,6 +54,15 @@ const BREAKDOWNS: [kind: string, query: string][] = [
   ['notFound', 'SELECT path AS key, COUNT(*) AS n FROM v WHERE status = 404 GROUP BY 1'],
 ];
 
+/** Every site's page views from `sinceDay` on, bots included: they are told apart by device = 'bot'. */
+function platformViews(sinceDay: string, prefix: '' | 'h.' = ''): Prisma.Sql {
+  const col = (name: string) => Prisma.raw(prefix + name);
+  return Prisma.sql`${col('created_at')} >= ${sinceDay}::timestamp AND ${col('type')} = 'view'
+    AND ${visitsOnly(prefix ? 'h.status' : 'status')}`;
+}
+
+export interface VisitorDay { date: string; visitors: number; sessions: number; views: number; bots: number }
+
 export interface IProxyHitRepository {
   /** One insert. Rows of a project deleted since they were recorded are skipped. */
   createMany(rows: Prisma.ProxyHitCreateManyInput[]): Promise<void>;
@@ -74,6 +83,16 @@ export interface IProxyHitRepository {
   siteBreakdowns(projectId: string, sinceDay: string): Promise<BreakdownRow[]>;
   /** siteHealth for one site, every recorded load counted (bots and failed loads too). */
   siteHealthOf(projectId: string, sinceDay: string): Promise<SiteHealth>;
+  /** Every site's distinct visitors and sessions (bots left out), page views and bot views per UTC day from `sinceDay` on. */
+  visitorsByDay(sinceDay: string): Promise<VisitorDay[]>;
+  /** The 10 sites with the most bot views from `sinceDay` on. */
+  topBotSites(sinceDay: string): Promise<{ id: string; name: string; slug: string; count: number }[]>;
+  /** Human views from `sinceDay` on across every site: the top 15 countries (kind "countries") and each channel (kind "channels"). */
+  platformBreakdowns(sinceDay: string): Promise<BreakdownRow[]>;
+  /** Rows written per UTC day from `sinceDay` on, of every kind: what the pipeline stored. */
+  rowsByDay(sinceDay: string): Promise<{ date: string; count: number }[]>;
+  /** proxy_hits on disk, indexes and TOAST included. */
+  tableBytes(): Promise<number>;
   countOlderThan(cutoff: Date): Promise<number>;
   deleteOlderThan(cutoff: Date): Promise<number>;
 }
@@ -179,6 +198,47 @@ export class ProxyHitRepository implements IProxyHitRepository {
       FROM proxy_hits WHERE project_id = ${projectId} AND created_at >= ${sinceDay}::timestamp
         AND status IS NOT NULL AND type = 'view'`;
     return row;
+  }
+
+  // visitor_hash already includes the project, so distinct hashes count each site's visitors apart.
+  async visitorsByDay(sinceDay: string): Promise<VisitorDay[]> {
+    // One scan for both the visitor chart and the bot share.
+    return prisma.$queryRaw<VisitorDay[]>`
+      SELECT to_char(created_at, 'YYYY-MM-DD') AS date,
+        COUNT(DISTINCT visitor_hash) FILTER (WHERE device IS DISTINCT FROM 'bot')::int AS visitors,
+        COUNT(DISTINCT session_id) FILTER (WHERE device IS DISTINCT FROM 'bot')::int AS sessions,
+        COUNT(*)::int AS views, COUNT(*) FILTER (WHERE device = 'bot')::int AS bots
+      FROM proxy_hits WHERE ${platformViews(sinceDay)}
+      GROUP BY 1`;
+  }
+
+  async topBotSites(sinceDay: string): Promise<{ id: string; name: string; slug: string; count: number }[]> {
+    return prisma.$queryRaw<{ id: string; name: string; slug: string; count: number }[]>`
+      SELECT p.id, p.name, p.slug, COUNT(*)::int AS count
+      FROM proxy_hits h JOIN projects p ON p.id = h.project_id
+      WHERE ${platformViews(sinceDay, 'h.')} AND h.device = 'bot'
+      GROUP BY p.id ORDER BY count DESC, p.name LIMIT 10`;
+  }
+
+  async platformBreakdowns(sinceDay: string): Promise<BreakdownRow[]> {
+    return prisma.$queryRaw<BreakdownRow[]>`
+      WITH v AS (SELECT country, channel FROM proxy_hits WHERE ${platformViews(sinceDay)} AND device IS DISTINCT FROM 'bot')
+      (SELECT 'countries'::text AS kind, country AS key, COUNT(*)::int AS count FROM v
+        WHERE country IS NOT NULL GROUP BY 2 ORDER BY 3 DESC, 2 LIMIT 15)
+      UNION ALL
+      (SELECT 'channels'::text, channel, COUNT(*)::int FROM v WHERE channel IS NOT NULL GROUP BY 2 ORDER BY 3 DESC)`;
+  }
+
+  async rowsByDay(sinceDay: string): Promise<{ date: string; count: number }[]> {
+    return prisma.$queryRaw<{ date: string; count: number }[]>`
+      SELECT to_char(created_at, 'YYYY-MM-DD') AS date, COUNT(*)::int AS count
+      FROM proxy_hits WHERE created_at >= ${sinceDay}::timestamp GROUP BY 1`;
+  }
+
+  async tableBytes(): Promise<number> {
+    // float8: Prisma returns a bigint as BigInt, which JSON cannot hold.
+    const [row] = await prisma.$queryRaw<{ bytes: number }[]>`SELECT pg_total_relation_size('proxy_hits')::float8 AS bytes`;
+    return row?.bytes ?? 0;
   }
 
   async countOlderThan(cutoff: Date): Promise<number> {

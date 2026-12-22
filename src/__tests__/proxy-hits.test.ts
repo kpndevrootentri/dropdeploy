@@ -44,6 +44,7 @@ beforeEach(async () => {
   jest.useFakeTimers({ now: new Date('2026-12-03T12:00:00Z'), doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] });
   jest.resetModules();
   jest.clearAllMocks();
+  delete (globalThis as { proxyHitsDropped?: unknown }).proxyHitsDropped;
   createMany.mockResolvedValue({ count: 0 });
   hits = await import('@/lib/proxy-hits');
 });
@@ -116,6 +117,8 @@ describe('proxy hit batching', () => {
     expect(written()).not.toContain('/dropped');
     expect(mockWarn).toHaveBeenCalledTimes(1);
     expect(mockWarn).toHaveBeenCalledWith('Analytics hits dropped while writes fell behind', { dropped: 25 });
+    // The running total is not reset by the log line.
+    expect(hits.droppedProxyHits()).toBe(25);
   });
 
   it('logs and drops a batch the database refuses, without throwing, and keeps counting', async () => {
@@ -128,6 +131,17 @@ describe('proxy hit batching', () => {
     await jest.advanceTimersByTimeAsync(5_000);
     expect(createMany).toHaveBeenCalledTimes(2);
     expect(createMany.mock.calls[1][0].data.map((row: Row) => row.path)).toEqual(['/saved']);
+    expect(hits.droppedProxyHits()).toBe(1);
+  });
+
+  it('shares the dropped total with every copy of the module, as each route bundle loads its own', async () => {
+    createMany.mockRejectedValueOnce(new Error('connection refused'));
+    hits.recordProxyHit(hit('/lost'));
+    await jest.advanceTimersByTimeAsync(5_000);
+    jest.resetModules();
+    const other: ProxyHits = await import('@/lib/proxy-hits');
+    expect(other).not.toBe(hits);
+    expect(other.droppedProxyHits()).toBe(1);
   });
 
   it('keeps the other sites\' hits when a project in the batch was deleted meanwhile', async () => {
