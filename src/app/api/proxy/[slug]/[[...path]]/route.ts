@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { isbot } from 'isbot';
 import { splitCookiesString } from 'next/dist/server/web/utils';
 import { prisma } from '@/lib/prisma';
 import * as nodePath from 'path';
 import { serveStaticFile, STATIC_FILE_HEADER, STATIC_SIZE_HEADER } from '@/lib/static-serve';
 import { isOverDailyLimit, mayHandOff, meterResponse, secondsUntilUtcMidnight } from '@/lib/site-bandwidth';
 import { recordProxyHit } from '@/lib/proxy-hits';
-import { browserOf, channelOf, osOf, redactPath, utmOf } from '@/lib/visitor-info';
+import { browserOf, channelOf, deviceOf, osOf, redactPath, utmOf } from '@/lib/visitor-info';
+import { analyticsScriptResponse } from '@/lib/analytics-script';
+import { collectSiteEvent } from '@/lib/site-events';
 import { getClientIp } from '@/lib/rate-limit';
 import { getSiteToken, isAuthSetCookie, withoutAuthCookie } from '@/lib/auth-cookie';
 import { getConfig } from '@/lib/config';
@@ -19,15 +20,6 @@ import { authService } from '@/services/auth';
 import { cachedSiteAccess, cachedSiteRoute, SITE_ROUTE_SELECT } from '@/lib/proxy-cache';
 
 export const dynamic = 'force-dynamic';
-
-function detectDevice(ua: string): 'mobile' | 'desktop' | 'bot' | 'unknown' {
-  if (!ua) return 'unknown';
-  if (isbot(ua)) return 'bot';
-  const l = ua.toLowerCase();
-  if (l.includes('mobile') || l.includes('android') || l.includes('iphone') || l.includes('ipad'))
-    return 'mobile';
-  return 'desktop';
-}
 
 /** Only the referrer's host is kept: the full URL can carry another site's path and query string. */
 function refererHost(referer: string | null): string | null {
@@ -52,7 +44,7 @@ function recordPageView(
   if ((request.headers.get('sec-fetch-mode') ?? 'navigate') !== 'navigate') return;
   // Browser prefetches still count: an opened prefetch is served from cache, so the server never sees a second request.
   const ua = request.headers.get('user-agent') ?? '';
-  const device = detectDevice(ua);
+  const device = deviceOf(ua);
   const referer = refererHost(request.headers.get('referer'));
   const utm = utmOf(request.nextUrl.searchParams);
   recordProxyHit({
@@ -369,6 +361,13 @@ async function handler(
     return NextResponse.json({ error: 'Not found' }, { status: 404 });
   }
 
+  // /_entrify/ is reserved on every site for the analytics page script and its collector.
+  const reserved = path[0] === '_entrify' ? path.slice(1).join('/') : null;
+  if (reserved === 'a.js' && ['GET', 'HEAD'].includes(request.method)) {
+    return analyticsScriptResponse(request.nextUrl.searchParams.get('v'));
+  }
+  if (reserved !== null && reserved !== 'e') return NextResponse.json({ error: 'Not found' }, { status: 404 });
+
   if (isBlockedDownload(path)) return blockedDownload();
 
   // Resolve active deployment port from DB, including project privacy flag
@@ -443,6 +442,12 @@ async function handler(
     }
   }
   // ─────────────────────────────────────────────────────────────────────────
+
+  // After the private gate, so only people who may see a private site can add to its numbers.
+  if (reserved === 'e') {
+    return request.method === 'POST' ? collectSiteEvent(request, deployment.project)
+      : NextResponse.json({ error: 'Not found' }, { status: 404 });
+  }
 
   if (isOverDailyLimit(deployment.projectId)) {
     const page = errorPage(429, 'Bandwidth limit reached', 'This site has reached its daily bandwidth limit. It will be back tomorrow (UTC).');

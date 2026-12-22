@@ -178,6 +178,7 @@ it('counts the range before this one for each stat card, and hits only while it 
   expect(mockPrisma.proxyHit.count).toHaveBeenCalledWith({
     where: {
       createdAt: { gte: new Date('2026-11-06T00:00:00.000Z'), lt: since },
+      type: 'view',
       OR: [{ status: null }, { status: { notIn: [499, 502, 504] } }],
     },
   });

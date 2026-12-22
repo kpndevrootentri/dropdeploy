@@ -11,13 +11,17 @@ export const PROXY_HIT_DELETE_BATCH = 5_000;
  */
 const NOT_VISITS = [499, 502, 504];
 
-/** Prisma filter for hits that count as visits. Rows from before status was recorded count. */
-export const VISITS: Prisma.ProxyHitWhereInput = { OR: [{ status: null }, { status: { notIn: NOT_VISITS } }] };
+/**
+ * Prisma filter for hits that count as visits. Rows from before status was recorded count; the page
+ * script's engagement and event rows (src/lib/site-events.ts) are not views.
+ */
+export const VISITS: Prisma.ProxyHitWhereInput = { type: 'view', OR: [{ status: null }, { status: { notIn: NOT_VISITS } }] };
 
 /** The same filter for raw SQL, on `column`: a fixed column name, qualified when the query joins. */
 export function visitsOnly(column: 'status' | 'h.status' = 'status'): Prisma.Sql {
   const col = Prisma.raw(column);
-  return Prisma.sql`(${col} IS NULL OR ${col} NOT IN (${Prisma.join(NOT_VISITS)}))`;
+  const type = Prisma.raw(column.replace('status', 'type'));
+  return Prisma.sql`(${type} = 'view' AND (${col} IS NULL OR ${col} NOT IN (${Prisma.join(NOT_VISITS)})))`;
 }
 
 /** Page loads with a recorded status: how many, how many failed (5xx), and the 95th percentile wait. */
@@ -156,13 +160,13 @@ export class ProxyHitRepository implements IProxyHitRepository {
       prisma.$queryRaw<SiteHealth[]>`
         SELECT COUNT(*)::int AS views, COUNT(*) FILTER (WHERE status >= 500)::int AS errors,
           percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_ms)::float8 AS "p95Ms"
-        FROM proxy_hits WHERE created_at >= ${sinceDay}::timestamp AND status IS NOT NULL`,
+        FROM proxy_hits WHERE created_at >= ${sinceDay}::timestamp AND status IS NOT NULL AND type = 'view'`,
       prisma.$queryRaw<SiteHealthRow[]>`
         SELECT p.id, p.name, u.email, COUNT(*)::int AS views,
           COUNT(*) FILTER (WHERE h.status >= 500)::int AS errors,
           percentile_cont(0.95) WITHIN GROUP (ORDER BY h.duration_ms)::float8 AS "p95Ms"
         FROM proxy_hits h JOIN projects p ON p.id = h.project_id JOIN users u ON u.id = p.user_id
-        WHERE h.created_at >= ${sinceDay}::timestamp AND h.status IS NOT NULL
+        WHERE h.created_at >= ${sinceDay}::timestamp AND h.status IS NOT NULL AND h.type = 'view'
         GROUP BY p.id, u.email ORDER BY errors DESC, "p95Ms" DESC NULLS LAST LIMIT 10`,
     ]);
     return { overall: overall[0] ?? { views: 0, errors: 0, p95Ms: null }, sites };

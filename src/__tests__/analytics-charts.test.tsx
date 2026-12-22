@@ -5,6 +5,9 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { BarChart, Change, countDayBars, deployDayBars } from '@/components/features/analytics-charts';
 import { AnalyticsPanel } from '@/components/features/project/analytics-panel';
 
+// The engagement section loads its own data; these tests count the panel's requests only.
+jest.mock('@/components/features/project/engagement-section', () => ({ EngagementSection: () => null }));
+
 const names = (): string[] => screen.getAllByRole('img').map((el) => el.getAttribute('aria-label') ?? '');
 
 describe('BarChart', () => {

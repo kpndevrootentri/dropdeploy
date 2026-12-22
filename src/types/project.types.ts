@@ -44,6 +44,7 @@ export interface UpdateProjectDto {
   isPrivate?: boolean;
   useStaticHosting?: boolean;
   analytics?: 'off' | 'server' | 'full';
+  analyticsGoals?: string[];
 }
 
 export interface ProjectWithLatestDeployment {

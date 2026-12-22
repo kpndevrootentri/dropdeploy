@@ -61,6 +61,13 @@ export const oneClickProjectSchema = z.object({
 /** off: record nothing; server: proxy-side counts only; full: those plus the page script. */
 export const ANALYTICS_MODES = ['off', 'server', 'full'] as const;
 
+/** Up to 10 goals, each a path ("/thanks") or a custom event name (see EVENT_NAME in src/lib/site-events.ts). */
+export const analyticsGoalsSchema = z.object({
+  goals: z.array(z.string().trim().regex(/^(\/[^\s?#]{0,199}|[A-Za-z0-9 _.:/-]{1,50})$/, 'A goal is a path starting with / (without ? or #) or an event name'))
+    .max(10, 'At most 10 goals')
+    .transform((goals) => [...new Set(goals)]),
+});
+
 export const updateProjectSchema = z.object({
   name: projectNameSchema.optional(),
   description: z.string().max(500, 'Description must be at most 500 characters').optional().nullable(),

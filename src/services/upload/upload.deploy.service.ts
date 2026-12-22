@@ -8,6 +8,7 @@ import { clearProxyCache } from '@/lib/proxy-cache';
 import { getDeployedProjectUrl } from '@/lib/project-url';
 import { failureReason } from '@/services/deployment/failure-reason';
 import { assertOwnerMayDeploy } from '@/services/deployment/deploy-guard';
+import { addAnalyticsTag } from '@/services/deployment/analytics-tag';
 import { notificationService, type NotificationService } from '@/services/notification';
 import { NotFoundError, ValidationError } from '@/lib/errors';
 import type { Deployment, Project } from '@prisma/client';
@@ -45,11 +46,14 @@ export class UploadDeployService implements IUploadDeployService {
 
     const deployment = await this.deployRepo.create({ projectId: project.id, status: 'BUILDING', rollbackOfId });
 
+    let tagged = null as string | null;
+    // Tagged while staged, before the swap, so a concurrent upload's files never mix in.
+    const tag = async (staged: string) => { tagged = await addAnalyticsTag(staged, project); };
     try {
       if (fileType === 'zip') {
-        await extractZipToDir(buffer, destDir);
+        await extractZipToDir(buffer, destDir, tag);
       } else {
-        await writeSingleHtmlToDir(buffer, destDir);
+        await writeSingleHtmlToDir(buffer, destDir, tag);
       }
     } catch (extractErr) {
       // The log is shown to owners and batch mentors too, so it gets the same text, without server paths.
@@ -72,7 +76,7 @@ export class UploadDeployService implements IUploadDeployService {
       subdomain,
       startedAt: new Date(),
       completedAt: new Date(),
-      buildLog: 'Uploaded and extracted successfully.',
+      buildLog: `Uploaded and extracted successfully.${tagged ? `\n${tagged.trimEnd()}` : ''}`,
     });
     clearProxyCache(); // a first upload must not keep answering "not found"
     void this.notifications.deploymentFinished(deployment.id);
