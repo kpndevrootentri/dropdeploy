@@ -41,6 +41,15 @@ describe('BarChart', () => {
     const heights = [...container.querySelectorAll<HTMLElement>('[role="img"] > div:first-child')].map((el) => el.style.height);
     expect(heights).toEqual(['100%', '50%', '2px']);
   });
+
+  it('drops the gaps between bars past 90 bars, so a year still has room for every day', () => {
+    const days = (n: number) => Array.from({ length: n }, (_, i) => ({ date: new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10), count: 1 }));
+    const { container, rerender } = render(<BarChart bars={countDayBars(days(90), 'bg-blue-500', 'view')} />);
+    expect(container.firstElementChild?.firstElementChild?.className).toContain('gap-');
+    rerender(<BarChart bars={countDayBars(days(365), 'bg-blue-500', 'view')} />);
+    expect(container.firstElementChild?.firstElementChild?.className).not.toContain('gap-');
+    expect(names()).toHaveLength(365);
+  });
 });
 
 describe('Change', () => {
@@ -66,7 +75,7 @@ describe('AnalyticsPanel charts', () => {
         { createdAt: new Date(2026, 11, 3, 15, 0).toISOString(), durationMs: 12_400, status: 'FAILED' },
       ],
       visitors: {
-        mode: 'full', days: 7, retentionDays: 90,
+        mode: 'full', days: 7, retentionDays: 90, historyRanges: [], deploys: [],
         summary: { visitors: 0, views: 0, sessions: 0, pagesPerSession: null, bounceRate: null },
         previous: null, viewsByDay: [], breakdowns: {}, health: { views: 0, errors: 0, errorRate: null, p95Ms: null },
       },
@@ -85,7 +94,7 @@ describe('AnalyticsPanel charts', () => {
 
   it('ignores a click on the range already shown, and retries a failed load', async () => {
     const visitors = {
-      mode: 'full', days: 7, retentionDays: 90,
+      mode: 'full', days: 7, retentionDays: 90, historyRanges: [], deploys: [],
       summary: { visitors: 0, views: 0, sessions: 0, pagesPerSession: null, bounceRate: null },
       previous: null, viewsByDay: [], breakdowns: {}, health: { views: 0, errors: 0, errorRate: null, p95Ms: null },
     };

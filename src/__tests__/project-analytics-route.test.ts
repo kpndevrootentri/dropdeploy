@@ -29,6 +29,9 @@ const mockPrisma = {
       ];
     }
     if (sql.includes('percentile_cont')) return [{ views: 40, errors: 2, p95Ms: 812 }];
+    if (sql.includes('MIN(day)')) return [{ day: '2026-08-01' }];
+    if (sql.includes('FROM site_daily_stats')) return [{ date: '2026-11-05', views: 7, visitors: 5, sessions: 3, bounces: 1 }];
+    if (sql.includes('USING (project_id, day)')) return [{ date: '2026-12-01', views: 3, visitors: 2, sessions: 2, bounces: 2 }];
     // The range before is the call with an end time.
     return [summary(sql.includes('created_at <') ? 4 : 8)];
   }),
@@ -80,15 +83,47 @@ it('answers 7 days by default: stats against the 7 before, views per day, lists 
   expect(mockPrisma.proxyHit.findMany).not.toHaveBeenCalled();
 });
 
-it('rejects a range it does not offer, and caps the range at the retention period', async () => {
-  expect((await get('?days=365')).status).toBe(400);
+it('rejects a range it does not offer', async () => {
+  expect((await get('?days=400')).status).toBe(400);
+  expect((await get('?days=60')).status).toBe(400);
+});
 
+it('caps a fixed range past the retention to it, since the daily totals may not reach back', async () => {
   mockRetention.days = 20;
   const { data } = await (await get('?days=30')).json();
   expect(data.visitors.days).toBe(20);
   expect(data.visitors.viewsByDay).toHaveLength(20);
-  // 40 days back would reach past what is kept, so there is nothing to compare with.
-  expect(data.visitors.previous).toBeNull();
+  expect(data.visitors.summary.views).toBe(8);
+  const sql = (mockPrisma.$queryRaw.mock.calls as unknown as Raw[]).map(sqlOf).join('\n');
+  expect(sql).not.toContain('bounces FROM site_daily_stats');
+});
+
+it('reads 180 days past the retention from the daily totals, live for recent days, with lists over the retained days', async () => {
+  mockRetention.days = 20;
+  const { data } = await (await get('?days=180')).json();
+  const v = data.visitors;
+  expect(v.days).toBe(180);
+  expect(v.viewsByDay).toHaveLength(180);
+  expect(v.viewsByDay.find((d: { date: string }) => d.date === '2026-11-05').count).toBe(7);
+  expect(v.viewsByDay.find((d: { date: string }) => d.date === '2026-12-01').count).toBe(3);
+  expect(v.summary).toEqual({ visitors: 7, views: 10, sessions: 5, pagesPerSession: 2, bounceRate: 0.6 });
+  // The range before would reach past what is kept, so there is nothing to compare with.
+  expect(v.previous).toBeNull();
+  // Totals for the oldest days, whose hits may be partly deleted; hits from 2 days inside the retention on.
+  const values = JSON.stringify((mockPrisma.$queryRaw.mock.calls as unknown as Raw[]).map(([, ...rest]) => rest));
+  expect(values).toContain('"2026-06-07","2026-11-15"');
+  expect(values).toContain('"2026-11-14"');
+  expect(v.historyRanges).toEqual([180]);
+});
+
+it('returns the times successful deploys in the range went live', async () => {
+  mockPrisma.deployment.findMany.mockImplementation((async (args: { where: { completedAt?: unknown } }) =>
+    args.where.completedAt ? [{ completedAt: new Date('2026-12-01T08:00:00Z') }] : []) as never);
+  const { data } = await (await get()).json();
+  expect(data.visitors.deploys).toEqual(['2026-12-01T08:00:00.000Z']);
+  expect(mockPrisma.deployment.findMany).toHaveBeenCalledWith(expect.objectContaining({
+    where: { projectId: 'p1', status: 'DEPLOYED', completedAt: { gte: new Date('2026-11-27') } },
+  }));
 });
 
 it('answers today alone for days=1, and no ratios when there were no sessions', async () => {

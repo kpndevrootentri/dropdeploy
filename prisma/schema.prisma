@@ -204,6 +204,7 @@ model Project {
   auditLogs            AuditLog[]
   showcase             ProjectShowcase?
   proxyHits            ProxyHit[]
+  siteDailyStats       SiteDailyStat[]
   accessList           ProjectAccess[]
   customDomains        CustomDomain[]
   notificationHooks    NotificationHook[]
@@ -567,7 +568,8 @@ model PlatformSetting {
 /// email quotas; failed rows are listed on the admin Email page.
 model EmailLog {
   id        String   @id @default(cuid())
-  /// "invite", "reset", "test", "health" (a site is down) or "disk" (the server's disk is nearly full).
+  /// "invite", "reset", "test", "health" (a site is down), "disk" (the server's disk is nearly full),
+  /// "abuse" or "traffic" (sites with a traffic spike or many server errors yesterday).
   kind      String
   recipient String
   /// "sent" or "failed".
@@ -628,4 +630,23 @@ model PlatformEvent {
   @@index([event])
   @@index([createdAt])
   @@map("platform_events")
+}
+
+/// One site's human page views per UTC day, rolled up from proxy_hits by the worker's daily job so
+/// ranges longer than the hit retention can be shown. Kept 13 months.
+model SiteDailyStat {
+  projectId String   @map("project_id")
+  day       DateTime @db.Date
+  views     Int
+  /// The day's distinct visitors.
+  visitors  Int
+  sessions  Int
+  /// Sessions with a single view.
+  bounces   Int
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@id([projectId, day])
+  @@index([day])
+  @@map("site_daily_stats")
 }

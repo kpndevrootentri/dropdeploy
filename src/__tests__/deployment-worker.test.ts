@@ -36,6 +36,8 @@ jest.mock('@/lib/logger', () => ({
 }));
 const mockPrune = jest.fn<Promise<number>, []>(async () => 12);
 jest.mock('@/services/admin/admin-tools.service', () => ({ adminToolsService: { pruneOldProxyHits: () => mockPrune() } }));
+const mockRollup = jest.fn<Promise<{ written: number; deleted: number }>, []>(async () => ({ written: 3, deleted: 0 }));
+jest.mock('@/services/analytics/site-stats.service', () => ({ siteStatsService: { runDaily: () => mockRollup() } }));
 jest.mock('@/lib/redis', () => ({ getRedisConnection: () => ({ set: async () => 'OK', del: async () => 1 }) }));
 jest.mock('@/lib/config', () => ({ getConfig: () => ({ BULLMQ_JOB_TIMEOUT_MS: 1000, BULLMQ_CONCURRENCY: 1 }) }));
 jest.mock('@/lib/queue', () => ({ NOTIFICATION_QUEUE: 'notifications' }));
@@ -211,6 +213,22 @@ describe('the deployment worker prunes old proxy hits', () => {
     await jest.advanceTimersByTimeAsync(DAY_MS);
     expect(mockPrune).toHaveBeenCalledTimes(1);
     expect(mockLogInfo).toHaveBeenCalledWith('Pruned old proxy hits', { deleted: 12 });
+  });
+
+  it('after the daily site totals, which are counted from the hits, even when the totals fail', async () => {
+    let finish!: (result: { written: number; deleted: number }) => void;
+    mockRollup.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    await jest.advanceTimersByTimeAsync(DAY_MS);
+    expect(mockPrune).not.toHaveBeenCalled();
+    finish({ written: 3, deleted: 0 });
+    await jest.advanceTimersByTimeAsync(0);
+    expect(mockPrune).toHaveBeenCalledTimes(1);
+    expect(mockLogInfo).toHaveBeenCalledWith('Rolled up daily site totals', { written: 3, deleted: 0 });
+
+    mockRollup.mockRejectedValueOnce(new Error('db down'));
+    await jest.advanceTimersByTimeAsync(DAY_MS);
+    expect(mockLogError).toHaveBeenCalledWith('Rolling up daily site totals failed', { error: 'Error: db down' });
+    expect(mockPrune).toHaveBeenCalledTimes(2);
   });
 
   it('logs a failed run and tries again the next day', async () => {

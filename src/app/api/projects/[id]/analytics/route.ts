@@ -1,14 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { z } from 'zod';
 import { getSession } from '@/lib/get-session';
 import { projectService } from '@/services/project';
 import { prisma } from '@/lib/prisma';
 import { proxyHitRepository, type TrafficSummary } from '@/repositories/proxy-hit.repository';
 import { handleApiError } from '@/lib/api-error';
 import { platformSettingsService } from '@/services/platform-settings/platform-settings.service';
-
-/** The only ranges offered; anything else is rejected rather than run as an unbounded scan. */
-const rangeSchema = z.enum(['1', '7', '30', '90']).default('7').transform(Number);
+import { lastDays, siteStatsService, sumTotals } from '@/services/analytics/site-stats.service';
+import { analyticsDaysSchema } from '@/validators/analytics.validator';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -24,9 +22,10 @@ function stats(s: TrafficSummary) {
 }
 
 /**
- * GET /api/projects/:id/analytics?days=1|7|30|90
- * Deployment stats for the project, and its visitors over the last `days` UTC days (default 7, at most
- * the retention period) with the same numbers for the range before. Owner only.
+ * GET /api/projects/:id/analytics?days=1|7|30|90|180|365
+ * Deployment stats for the project, and its visitors over the last `days` UTC days (default 7) with the
+ * same numbers for the range before. Past the hit retention, 180 and 365 come from the daily totals once
+ * they reach back (the lists and health cover the retained days only); other ranges are capped to it. Owner only.
  */
 export async function GET(
   req: NextRequest,
@@ -36,13 +35,13 @@ export async function GET(
     const session = await getSession(req);
     const { id } = await params;
     const project = await projectService.getById(id, session.userId);
-    const requestedDays = rangeSchema.parse(req.nextUrl.searchParams.get('days') ?? undefined);
+    const requestedDays = analyticsDaysSchema.parse(req.nextUrl.searchParams.get('days') ?? undefined);
 
     const now = new Date();
     const weekAgo = new Date(now.getTime() - 7 * DAY_MS);
     const thirtyDaysAgo = new Date(now.getTime() - 30 * DAY_MS);
 
-    const [total, deployedCount, failedCount, latestDeployed, recentDeployments, settings] =
+    const [total, deployedCount, failedCount, latestDeployed, recentDeployments, settings, historyRanges] =
       await Promise.all([
         prisma.deployment.count({ where: { projectId: id } }),
         prisma.deployment.count({ where: { projectId: id, status: 'DEPLOYED' } }),
@@ -58,25 +57,37 @@ export async function GET(
           orderBy: { createdAt: 'asc' },
         }),
         platformSettingsService.get(),
+        siteStatsService.historyRanges(id, now),
       ]);
 
     // Whole UTC days from the first day's midnight, today included so far.
-    const days = Math.max(1, Math.min(requestedDays, settings.proxyHitRetentionDays));
-    const dayList = Array.from({ length: days }, (_, i) => new Date(now.getTime() - (days - 1 - i) * DAY_MS).toISOString().slice(0, 10));
+    // Past the retention only the ranges the stored totals reach back for (180/365); others are capped to it.
+    const fromTotals = requestedDays > settings.proxyHitRetentionDays && historyRanges.includes(requestedDays);
+    const days = fromTotals ? requestedDays : Math.max(1, Math.min(requestedDays, settings.proxyHitRetentionDays));
+    const dayList = lastDays(days, now);
     const since = dayList[0];
+    const listSince = fromTotals ? lastDays(settings.proxyHitRetentionDays, now)[0] : since;
     // The range before ends as far into its last day as now is into today, so a partial today compares fairly.
     const prevFrom = new Date(Date.parse(since) - days * DAY_MS).toISOString();
     const prevTo = new Date(now.getTime() - days * DAY_MS).toISOString();
-    const [summary, previous, breakdownRows, health] = await Promise.all([
-      proxyHitRepository.siteSummary(id, since),
+    const [hitSummary, previous, breakdownRows, health, totals, deploys] = await Promise.all([
+      fromTotals ? null : proxyHitRepository.siteSummary(id, since),
       // Hits past the retention window may be deleted already, which would read as fake growth.
       2 * days <= settings.proxyHitRetentionDays ? proxyHitRepository.siteSummary(id, prevFrom, prevTo) : null,
-      proxyHitRepository.siteBreakdowns(id, since),
-      proxyHitRepository.siteHealthOf(id, since),
+      proxyHitRepository.siteBreakdowns(id, listSince),
+      proxyHitRepository.siteHealthOf(id, listSince),
+      fromTotals ? siteStatsService.daily(id, days, settings.proxyHitRetentionDays, now) : null,
+      // Deploy markers for the views chart.
+      prisma.deployment.findMany({
+        where: { projectId: id, status: 'DEPLOYED', completedAt: { gte: new Date(since) } },
+        select: { completedAt: true },
+        orderBy: { completedAt: 'asc' },
+      }),
     ]);
+    const summary = hitSummary ?? sumTotals(totals ?? []);
     const breakdowns: Record<string, { key: string | null; count: number }[]> = {};
     for (const { kind, key, count } of breakdownRows) (breakdowns[kind] ??= []).push({ key, count });
-    const viewsOn = new Map((breakdowns.day ?? []).map((row) => [row.key, row.count]));
+    const viewsOn = new Map(totals ? totals.map((row) => [row.date, row.views]) : (breakdowns.day ?? []).map((row) => [row.key, row.count]));
     delete breakdowns.day;
 
     const terminalCount = deployedCount + failedCount;
@@ -148,11 +159,13 @@ export async function GET(
         visitors: {
           mode: project.analytics,
           days,
-          // The worker deletes older hits, so no range reaches further back.
+          // The worker deletes older hits; longer ranges read the daily totals.
           retentionDays: settings.proxyHitRetentionDays,
+          historyRanges,
           summary: stats(summary),
           previous: previous && stats(previous),
           viewsByDay: dayList.map((date) => ({ date, count: viewsOn.get(date) ?? 0 })),
+          deploys: deploys.map((d) => d.completedAt!.toISOString()),
           breakdowns,
           health: { ...health, errorRate: health.views ? health.errors / health.views : null },
         },

@@ -41,6 +41,7 @@ export default function AnalyticsDocsPage(): React.ReactElement {
             deleted after two days, so the same person counts as a new visitor each day and on each site.
           </li>
           <li>Views less than 30 minutes apart from the same visitor form one session.</li>
+          <li>Each day&apos;s totals (views, visitors, sessions, single-view sessions) are kept for 13 months, for the 180 and 365 day ranges and the CSV export.</li>
         </ul>
       </QA>
 

@@ -8,7 +8,8 @@ import { apiRequest, failureMessage } from '@/lib/api-request';
 import { BarChart, StatCard, deployDayBars, type ChartBar } from '@/components/features/analytics-charts';
 import { Activity, Loader2, Rocket, TrendingUp, Zap } from 'lucide-react';
 import type { AnalyticsData } from './types';
-import { VisitorsSection, type VISITOR_RANGES } from './visitors-section';
+import { VisitorsSection } from './visitors-section';
+import { ExportCsvButton } from './export-csv-button';
 
 function buildTimeBars(builds: AnalyticsData['recentBuildTimes']): ChartBar[] {
   return builds.map((build, i) => {
@@ -29,7 +30,7 @@ function buildTimeBars(builds: AnalyticsData['recentBuildTimes']): ChartBar[] {
 }
 
 export function AnalyticsPanel({ projectId }: { projectId: string }): React.ReactElement {
-  const [days, setDays] = useState<(typeof VISITOR_RANGES)[number]>(7);
+  const [days, setDays] = useState(7);
   const [data, setData] = useState<AnalyticsData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -75,7 +76,10 @@ export function AnalyticsPanel({ projectId }: { projectId: string }): React.Reac
   return (
     <div className="space-y-8">
       <section aria-labelledby="visitors-heading" className="space-y-3">
-        <h2 id="visitors-heading" className="text-lg font-semibold">Visitors</h2>
+        <div className="flex items-center justify-between gap-4">
+          <h2 id="visitors-heading" className="text-lg font-semibold">Visitors</h2>
+          <ExportCsvButton projectId={projectId} days={days} />
+        </div>
         {error && (
           <div className="flex items-center gap-3">
             <p className="text-sm text-destructive" role="alert">{error}</p>
