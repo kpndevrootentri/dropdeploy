@@ -148,8 +148,8 @@ export default function DocsOverviewPage(): React.ReactElement {
         </div>
         <p>
           New to Entrify? Start with <TextLink href="/docs/getting-started">Project Creation</TextLink>,{' '}
-          <TextLink href="/docs/wordpress">Create a WordPress site</TextLink>, or read the{' '}
-          <TextLink href="/docs/faq">FAQ</TextLink>.
+          <TextLink href="/docs/wordpress">Create a WordPress site</TextLink>, watch the{' '}
+          <TextLink href="/docs/videos">video tutorials</TextLink>, or read the <TextLink href="/docs/faq">FAQ</TextLink>.
         </p>
       </QA>
     </div>

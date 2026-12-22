@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { docsBreadcrumbJsonLd, howToJsonLd, jsonLdScriptProps } from '@/lib/json-ld';
 import { Code, DocsHeader, DocsNext, Pre, QA, Steps, TextLink, stepsForJsonLd, type DocStep } from '@/components/docs/docs-ui';
+import { VideoSection } from '@/components/docs/doc-video';
 
 const PATH = '/docs/claude-code';
 const TITLE = 'How do I deploy from Claude Code?';
@@ -44,6 +45,8 @@ export default function ClaudeCodePage(): React.ReactElement {
           page, with the <Code>entrify</Code> CLI and replies with the live URL.
         </p>
       </DocsHeader>
+
+      <VideoSection titles={['Deploy with Claude Code']} />
 
       <Steps steps={STEPS} />
 

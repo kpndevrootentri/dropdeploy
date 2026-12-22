@@ -11,6 +11,7 @@ const NAV_SECTIONS = [
     title: 'Getting Started',
     items: [
       { href: '/docs', label: 'Overview' },
+      { href: '/docs/videos', label: 'Video tutorials' },
       { href: '/docs/getting-started', label: 'Project Creation' },
       { href: '/docs/wordpress', label: 'Create a WordPress site' },
       { href: '/docs/git-setup', label: 'Git Setup' },

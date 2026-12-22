@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArrowRight, Check } from 'lucide-react';
+import { VideoSection } from '@/components/docs/doc-video';
 
 export const metadata: Metadata = { title: 'Project Creation — Entrify Docs' };
 
@@ -37,6 +38,8 @@ export default function GettingStartedPage(): React.ReactElement {
           Entrify clones your repository, builds a Docker container, and gives you a live URL.
         </p>
       </div>
+
+      <VideoSection titles={['Deploy from GitHub']} />
 
       {/* Prerequisites */}
       <div className="rounded-xl border border-border bg-card p-6 space-y-3">

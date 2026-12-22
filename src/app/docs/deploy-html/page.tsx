@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { docsBreadcrumbJsonLd, howToJsonLd, jsonLdScriptProps } from '@/lib/json-ld';
 import { Code, DocsHeader, DocsNext, Pre, QA, Steps, TextLink, stepsForJsonLd, type DocStep } from '@/components/docs/docs-ui';
+import { VideoSection } from '@/components/docs/doc-video';
 
 const PATH = '/docs/deploy-html';
 const TITLE = 'How do I publish an HTML page?';
@@ -42,6 +43,8 @@ export default function DeployHtmlPage(): React.ReactElement {
           You can also run <Code>entrify upload page.html</Code>, or ask Claude Desktop or Claude Code to deploy it.
         </p>
       </DocsHeader>
+
+      <VideoSection titles={['Publish an HTML page']} />
 
       <Steps steps={STEPS} />
 
