@@ -24,6 +24,36 @@ export function visitsOnly(column: 'status' | 'h.status' = 'status'): Prisma.Sql
 export interface SiteHealth { views: number; errors: number; p95Ms: number | null }
 export interface SiteHealthRow extends SiteHealth { id: string; name: string; email: string }
 
+/** One site's human page views in a range. Visitors add up each day's distinct visitors. */
+export interface TrafficSummary { views: number; visitors: number; sessions: number; sessionViews: number; bounces: number }
+/** Rows of siteBreakdowns: `kind` names the list, `key` the item (a day for kind "day"). */
+export interface BreakdownRow { kind: string; key: string | null; count: number }
+
+/**
+ * Human page views of one site from `from` (a day, or an ISO time) up to `to`: bots and loads that
+ * were not visits are left out. Times are cast to timestamp, which reads them as UTC (see countByDay).
+ */
+function siteViews(projectId: string, from: string, to?: string): Prisma.Sql {
+  return Prisma.sql`project_id = ${projectId} AND created_at >= ${from}::timestamp
+    ${to === undefined ? Prisma.empty : Prisma.sql`AND created_at < ${to}::timestamp`}
+    AND type = 'view' AND device IS DISTINCT FROM 'bot' AND ${visitsOnly()}`;
+}
+
+/** Top 10 of each list for siteBreakdowns. v: views, e: each session's first view, x: its last. */
+const BREAKDOWNS: [kind: string, query: string][] = [
+  ['pages', 'SELECT path AS key, COUNT(*) AS n FROM v GROUP BY 1'],
+  ['entryPages', 'SELECT path AS key, COUNT(*) AS n FROM e GROUP BY 1'],
+  ['exitPages', 'SELECT path AS key, COUNT(*) AS n FROM x GROUP BY 1'],
+  ['channels', 'SELECT channel AS key, COUNT(*) AS n FROM e WHERE channel IS NOT NULL GROUP BY 1'],
+  ['referrers', "SELECT referer AS key, COUNT(*) AS n FROM e WHERE referer IS NOT NULL AND channel <> 'direct' GROUP BY 1"],
+  ['campaigns', 'SELECT utm_campaign AS key, COUNT(*) AS n FROM e WHERE utm_campaign IS NOT NULL GROUP BY 1'],
+  ['countries', 'SELECT country AS key, COUNT(*) AS n FROM v WHERE country IS NOT NULL GROUP BY 1'],
+  ['devices', 'SELECT device AS key, COUNT(*) AS n FROM v GROUP BY 1'],
+  ['browsers', 'SELECT browser AS key, COUNT(*) AS n FROM v WHERE browser IS NOT NULL GROUP BY 1'],
+  ['os', 'SELECT os AS key, COUNT(*) AS n FROM v WHERE os IS NOT NULL GROUP BY 1'],
+  ['notFound', 'SELECT path AS key, COUNT(*) AS n FROM v WHERE status = 404 GROUP BY 1'],
+];
+
 export interface IProxyHitRepository {
   /** One insert. Rows of a project deleted since they were recorded are skipped. */
   createMany(rows: Prisma.ProxyHitCreateManyInput[]): Promise<void>;
@@ -38,6 +68,12 @@ export interface IProxyHitRepository {
   topPages(sinceDay: string): Promise<{ name: string; slug: string; path: string; count: number }[]>;
   /** Site health from `sinceDay` on, for every site together and for the 10 worst: most failures, then slowest. */
   siteHealth(sinceDay: string): Promise<{ overall: SiteHealth; sites: SiteHealthRow[] }>;
+  /** Views, visitors, sessions and single-view sessions of one site from `from` up to `to`. */
+  siteSummary(projectId: string, from: string, to?: string): Promise<TrafficSummary>;
+  /** Views per UTC day (kind "day") and the top 10 of each list in BREAKDOWNS, for one site from `sinceDay` on. */
+  siteBreakdowns(projectId: string, sinceDay: string): Promise<BreakdownRow[]>;
+  /** siteHealth for one site, every recorded load counted (bots and failed loads too). */
+  siteHealthOf(projectId: string, sinceDay: string): Promise<SiteHealth>;
   countOlderThan(cutoff: Date): Promise<number>;
   deleteOlderThan(cutoff: Date): Promise<number>;
 }
@@ -111,6 +147,38 @@ export class ProxyHitRepository implements IProxyHitRepository {
         GROUP BY p.id, u.email ORDER BY errors DESC, "p95Ms" DESC NULLS LAST LIMIT 10`,
     ]);
     return { overall: overall[0] ?? { views: 0, errors: 0, p95Ms: null }, sites };
+  }
+
+  async siteSummary(projectId: string, from: string, to?: string): Promise<TrafficSummary> {
+    const [row] = await prisma.$queryRaw<TrafficSummary[]>`
+      WITH v AS (SELECT created_at, visitor_hash, session_id FROM proxy_hits WHERE ${siteViews(projectId, from, to)}),
+        s AS (SELECT COUNT(*) AS n FROM v WHERE session_id IS NOT NULL GROUP BY session_id)
+      SELECT (SELECT COUNT(*) FROM v)::int AS views,
+        (SELECT COALESCE(SUM(c), 0) FROM (SELECT COUNT(DISTINCT visitor_hash) AS c FROM v GROUP BY created_at::date) d)::int AS visitors,
+        (SELECT COUNT(*) FROM s)::int AS sessions,
+        (SELECT COALESCE(SUM(n), 0) FROM s)::int AS "sessionViews",
+        (SELECT COUNT(*) FROM s WHERE n = 1)::int AS bounces`;
+    return row;
+  }
+
+  async siteBreakdowns(projectId: string, sinceDay: string): Promise<BreakdownRow[]> {
+    const lists = BREAKDOWNS.map(([kind, query]) =>
+      Prisma.sql`(SELECT ${Prisma.raw(`'${kind}'::text`)} AS kind, key, n::int AS count FROM (${Prisma.raw(query)}) t ORDER BY n DESC, key LIMIT 10)`);
+    return prisma.$queryRaw<BreakdownRow[]>`
+      WITH v AS (SELECT * FROM proxy_hits WHERE ${siteViews(projectId, sinceDay)}),
+        e AS (SELECT DISTINCT ON (session_id) * FROM v WHERE session_id IS NOT NULL ORDER BY session_id, created_at),
+        x AS (SELECT DISTINCT ON (session_id) * FROM v WHERE session_id IS NOT NULL ORDER BY session_id, created_at DESC)
+      SELECT 'day'::text AS kind, to_char(created_at, 'YYYY-MM-DD') AS key, COUNT(*)::int AS count FROM v GROUP BY 2
+      UNION ALL ${Prisma.join(lists, ' UNION ALL ')}`;
+  }
+
+  async siteHealthOf(projectId: string, sinceDay: string): Promise<SiteHealth> {
+    const [row] = await prisma.$queryRaw<SiteHealth[]>`
+      SELECT COUNT(*)::int AS views, COUNT(*) FILTER (WHERE status >= 500)::int AS errors,
+        percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_ms)::float8 AS "p95Ms"
+      FROM proxy_hits WHERE project_id = ${projectId} AND created_at >= ${sinceDay}::timestamp
+        AND status IS NOT NULL AND type = 'view'`;
+    return row;
   }
 
   async countOlderThan(cutoff: Date): Promise<number> {

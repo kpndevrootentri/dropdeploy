@@ -6,6 +6,8 @@ import * as nodePath from 'path';
 import { serveStaticFile, STATIC_FILE_HEADER, STATIC_SIZE_HEADER } from '@/lib/static-serve';
 import { isOverDailyLimit, mayHandOff, meterResponse, secondsUntilUtcMidnight } from '@/lib/site-bandwidth';
 import { recordProxyHit } from '@/lib/proxy-hits';
+import { browserOf, channelOf, osOf, redactPath, utmOf } from '@/lib/visitor-info';
+import { getClientIp } from '@/lib/rate-limit';
 import { getSiteToken, isAuthSetCookie, withoutAuthCookie } from '@/lib/auth-cookie';
 import { getConfig } from '@/lib/config';
 import { isLocalDev } from '@/lib/project-url';
@@ -43,18 +45,28 @@ function refererHost(referer: string | null): string | null {
  */
 function recordPageView(
   request: NextRequest,
-  { projectId, path, status, startedAt }: { projectId: string; path: string; status: number; startedAt: number },
+  { project, path, status, startedAt }: { project: { id: string; analytics?: string }; path: string; status: number; startedAt: number },
 ): void {
+  if (project.analytics === 'off') return;
   if (request.method !== 'GET' || request.headers.has('rsc')) return;
   if ((request.headers.get('sec-fetch-mode') ?? 'navigate') !== 'navigate') return;
   // Browser prefetches still count: an opened prefetch is served from cache, so the server never sees a second request.
+  const ua = request.headers.get('user-agent') ?? '';
+  const device = detectDevice(ua);
+  const referer = refererHost(request.headers.get('referer'));
+  const utm = utmOf(request.nextUrl.searchParams);
   recordProxyHit({
-    projectId,
-    path,
-    referer: refererHost(request.headers.get('referer')),
-    device: detectDevice(request.headers.get('user-agent') ?? ''),
+    projectId: project.id,
+    path: redactPath(path),
+    referer,
+    device,
     status,
     durationMs: Math.round(performance.now() - startedAt),
+    browser: browserOf(ua),
+    os: osOf(ua, request.headers.get('sec-ch-ua-platform')),
+    channel: channelOf(referer, request.headers.get('host')?.split(':')[0].toLowerCase() ?? null, utm),
+    ...utm,
+    ...(device !== 'bot' && { visitor: { ip: getClientIp(request), ua } }),
   });
 }
 
@@ -463,7 +475,7 @@ async function handler(
         'Page not found', 'This site has nothing to show yet. Try again later.');
     }
     if (deployment.project.isPrivate) response.headers.set('Cache-Control', PRIVATE_CACHE_CONTROL);
-    recordPageView(request, { projectId: deployment.projectId, path: targetPath, status: response.status, startedAt });
+    recordPageView(request, { project: deployment.project, path: targetPath, status: response.status, startedAt });
     return meterResponse(deployment.projectId, request, response);
   }
 
@@ -521,7 +533,7 @@ async function handler(
     // 499 for a visitor who gave up first (nginx's "client closed request"): not the app failing, so
     // not an error, but often the slowest loads, which the wait percentiles must still see.
     const status = request.signal.aborted ? 499 : headersTimeout.signal.aborted ? 504 : 502;
-    recordPageView(request, { projectId: deployment.projectId, path: targetPath, status, startedAt });
+    recordPageView(request, { project: deployment.project, path: targetPath, status, startedAt });
     if (headersTimeout.signal.aborted) {
       return visitorError(request, 504, `The deployed app did not respond within ${UPSTREAM_HEADERS_TIMEOUT_MS / 1000}s.`,
         'Site not responding', 'Try again in a minute.');
@@ -567,7 +579,7 @@ async function handler(
     );
   }
 
-  recordPageView(request, { projectId: deployment.projectId, path: targetPath, status: upstream.status, startedAt });
+  recordPageView(request, { project: deployment.project, path: targetPath, status: upstream.status, startedAt });
 
   return meterResponse(deployment.projectId, request, new NextResponse(upstream.body, {
     status: upstream.status,

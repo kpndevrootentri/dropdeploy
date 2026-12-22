@@ -14,7 +14,7 @@ jest.mock('@/components/features/add-to-batch-card', () => ({ AddToBatchCard: ()
 
 const project = (extra: Partial<ProjectDetail> = {}): ProjectDetail => ({
   id: 'p1', name: 'shop', cohortId: null, slug: 'shop', description: null, source: 'GITHUB', type: 'NODEJS',
-  githubUrl: null, branch: 'main', isPrivate: false, useStaticHosting: false, autoDeploy: false,
+  githubUrl: null, branch: 'main', isPrivate: false, useStaticHosting: false, autoDeploy: false, analytics: 'full',
   createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-30T10:00:00.000Z', deployments: [], liveDeployment: null,
   ...extra,
 });
@@ -138,4 +138,18 @@ it('enables Delete project once the name is typed, ignoring surrounding spaces a
   expect(deleteButton().disabled).toBe(true);
   fireEvent.change(field, { target: { value: '  My-Project ' } });
   expect(deleteButton().disabled).toBe(false);
+});
+
+it('saves the analytics mode on change, and puts the saved one back when the save fails', async () => {
+  const fetchMock = respond(reply(true, { success: true }), reply(false, { error: { message: 'Nope' } }));
+  const onUpdated = renderPanel();
+  const select = screen.getByLabelText('Analytics') as HTMLSelectElement;
+
+  await act(async () => { fireEvent.change(select, { target: { value: 'off' } }); });
+  expect(sentBody(fetchMock)).toEqual({ analytics: 'off' });
+  expect(onUpdated).toHaveBeenCalledTimes(1);
+
+  await act(async () => { fireEvent.change(select, { target: { value: 'server' } }); });
+  expect(select.value).toBe('full');
+  expect(screen.getByRole('alert').textContent).toBe('Nope');
 });

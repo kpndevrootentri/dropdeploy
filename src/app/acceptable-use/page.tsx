@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { docsBreadcrumbJsonLd, jsonLdScriptProps } from '@/lib/json-ld';
-import { DocsHeader, QA } from '@/components/docs/docs-ui';
+import { DocsHeader, QA, TextLink } from '@/components/docs/docs-ui';
 import { ReportForm } from './report-form';
 
 const PATH = '/acceptable-use';
@@ -47,6 +47,15 @@ export default function AcceptableUsePage(): React.ReactElement {
         <p>
           Entrify may stop the site without notice, suspend the account, and keep logs as evidence. When the law requires
           it, Entrify reports the activity to the authorities.
+        </p>
+      </QA>
+
+      <QA id="analytics" question="Does Entrify collect data about visitors to hosted sites?">
+        <p>
+          Sites hosted on Entrify get cookieless visitor statistics: pages viewed, the linking site, campaign tags,
+          browser, operating system, device type and country. No cookies are set, IP addresses are not stored, and no
+          ID follows a visitor from one day or site to the next. Only the site&apos;s owner sees them, and they can
+          turn them off. See <TextLink href="/docs/analytics">Visitor analytics</TextLink>.
         </p>
       </QA>
 

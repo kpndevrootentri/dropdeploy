@@ -58,6 +58,9 @@ export const oneClickProjectSchema = z.object({
   type: z.literal('WORDPRESS'),
 });
 
+/** off: record nothing; server: proxy-side counts only; full: those plus the page script. */
+export const ANALYTICS_MODES = ['off', 'server', 'full'] as const;
+
 export const updateProjectSchema = z.object({
   name: projectNameSchema.optional(),
   description: z.string().max(500, 'Description must be at most 500 characters').optional().nullable(),
@@ -66,6 +69,7 @@ export const updateProjectSchema = z.object({
   isPrivate: z.boolean().optional(),
   useStaticHosting: z.boolean().optional(),
   autoDeploy: z.boolean().optional(),
+  analytics: z.enum(ANALYTICS_MODES).optional(),
 });
 
 export type CreateProjectDto = z.infer<typeof createProjectSchema>;

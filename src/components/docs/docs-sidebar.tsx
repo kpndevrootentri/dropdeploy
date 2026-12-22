@@ -15,6 +15,7 @@ const NAV_SECTIONS = [
       { href: '/docs/wordpress', label: 'Create a WordPress site' },
       { href: '/docs/git-setup', label: 'Git Setup' },
       { href: '/docs/notifications', label: 'Notifications' },
+      { href: '/docs/analytics', label: 'Visitor analytics' },
       { href: '/docs/local-dev', label: 'Local Development' },
     ],
   },

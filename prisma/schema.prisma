@@ -165,6 +165,10 @@ model Project {
   branch           String      @default("main")
   isPrivate        Boolean     @default(false) @map("is_private")
   useStaticHosting Boolean     @default(false) @map("use_static_hosting")
+  /// Visitor analytics: off (record nothing), server (proxy only), full (server plus the page script).
+  analytics        String      @default("full")
+  /// Paths starting with "/" or event names the owner counts as goals.
+  analyticsGoals   String[]    @default([]) @map("analytics_goals")
 
   // Auto-deploy on git push (GitHub webhooks). Disabled by default.
   autoDeploy       Boolean @default(false) @map("auto_deploy")
@@ -543,6 +547,8 @@ model PlatformSetting {
   bannerMessage         String?  @map("banner_message") @db.Text
   /// Age past which the admin cleanup deletes proxy hits. At least 7.
   proxyHitRetentionDays Int      @default(90) @map("proxy_hit_retention_days")
+  /// Global switch for the visitor analytics page script.
+  analyticsScript       Boolean  @default(true) @map("analytics_script")
   // Batches (cohorts): joining, the mentor access rule and batch stamping on new
   // projects. Off by default; the admin batch pages work either way.
   cohortsEnabled        Boolean  @default(false) @map("cohorts_enabled")
@@ -574,17 +580,36 @@ model EmailLog {
 }
 
 model ProxyHit {
-  id         String   @id @default(cuid())
-  projectId  String   @map("project_id")
-  path       String   @default("/")
-  referer    String?
-  device     String?
+  id          String   @id @default(cuid())
+  projectId   String   @map("project_id")
+  path        String   @default("/")
+  referer     String?
+  device      String?
   /// What the visitor got: the app's status, 502/504 when it could not be reached, 499 when they left first.
   /// Null on rows from before it was recorded.
-  status     Int?
+  status      Int?
   /// Milliseconds until the app's response headers came back.
-  durationMs Int?     @map("duration_ms")
-  createdAt  DateTime @default(now()) @map("created_at")
+  durationMs  Int?     @map("duration_ms")
+  /// sha256(daily salt, project, IP, user agent), 16 hex chars: counts visitors per day, links nothing across days.
+  visitorHash String?  @map("visitor_hash")
+  /// Random id for a visitor's hits less than 30 minutes apart.
+  sessionId   String?  @map("session_id")
+  /// ISO 3166-1 alpha-2.
+  country     String?
+  browser     String?
+  os          String?
+  /// direct | search | social | referral | campaign
+  channel     String?
+  utmSource   String?  @map("utm_source")
+  utmMedium   String?  @map("utm_medium")
+  utmCampaign String?  @map("utm_campaign")
+  /// view | engagement | event
+  type        String   @default("view")
+  eventName   String?  @map("event_name")
+  props       Json?
+  engagedMs   Int?     @map("engaged_ms")
+  scrollPct   Int?     @map("scroll_pct")
+  createdAt   DateTime @default(now()) @map("created_at")
 
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
 

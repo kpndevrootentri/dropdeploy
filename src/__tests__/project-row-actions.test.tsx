@@ -17,7 +17,7 @@ function renderRow(dep: Deployment): jest.Mock {
   const onRetried = jest.fn();
   const project = {
     id: 'p1', name: 'shop', cohortId: null, slug: 'shop', description: null, source: 'GITHUB', type: 'NODEJS',
-    githubUrl: null, branch: 'main', isPrivate: false, useStaticHosting: false, autoDeploy: false,
+    githubUrl: null, branch: 'main', isPrivate: false, useStaticHosting: false, autoDeploy: false, analytics: 'full' as const,
     createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-30T10:00:00.000Z', deployments: [dep], liveDeployment: null,
   };
   render(

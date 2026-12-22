@@ -21,6 +21,10 @@ jest.mock('@/lib/logger', () => ({
 jest.mock('@/lib/config', () => ({
   getConfig: () => ({ BASE_DOMAIN: 'app.test', NODE_ENV: 'production' }),
 }));
+// Redis and GeoIP are tested in visitor-id.test.ts; here each visitor gets a stand-in id.
+const identifyVisitors = jest.fn(async (hits: { ip: string; ua: string }[]) =>
+  hits.map((hit) => ({ visitorHash: `hash:${hit.ip}`, sessionId: 'session', country: null })));
+jest.mock('@/lib/visitor-id', () => ({ identifyVisitors: (...args: [never]) => identifyVisitors(...args) }));
 jest.mock('@/services/project-access', () => ({ projectAccessService: {} }));
 jest.mock('@/services/auth', () => ({ authService: {} }));
 
@@ -140,6 +144,12 @@ describe('proxy hit batching', () => {
     expect(mockWarn).not.toHaveBeenCalled();
   });
 
+  it('holds at most 512 characters of a user agent until the batch is written', async () => {
+    hits.recordProxyHit({ ...hit(), visitor: { ip: '203.0.113.9', ua: 'U'.repeat(16_000) } });
+    await jest.advanceTimersByTimeAsync(5_000);
+    expect(identifyVisitors).toHaveBeenCalledWith([expect.objectContaining({ ip: '203.0.113.9', ua: 'U'.repeat(512) })]);
+  });
+
   it('a flush with nothing waiting does not touch the database', async () => {
     await hits.flushProxyHits();
     expect(createMany).not.toHaveBeenCalled();
@@ -196,7 +206,13 @@ describe('proxy route', () => {
       {
         projectId: 'p1', path: '/about', referer: 'search.test', device: 'mobile',
         status: 200, durationMs: expect.any(Number), createdAt: expect.any(Date),
+        browser: 'other', os: 'iOS', channel: 'referral', utmSource: null, utmMedium: null, utmCampaign: null,
+        visitorHash: 'hash:unknown', sessionId: 'session', country: null,
       },
+    ]);
+    // The IP and user agent are only passed to the hashing, never written.
+    expect(identifyVisitors).toHaveBeenCalledWith([
+      { ip: 'unknown', ua: 'Mozilla/5.0 (iPhone) Mobile', projectId: 'p1', createdAt: expect.any(Date) },
     ]);
   });
 
@@ -278,5 +294,38 @@ describe('proxy route', () => {
 
     await jest.advanceTimersByTimeAsync(5_000);
     expect(statuses()).toEqual([['/gone', 499, 1_000]]);
+  });
+
+  it('records nothing for a site with analytics off', async () => {
+    findFirst.mockResolvedValue({
+      containerPort: 4123, servingMethod: 'CONTAINER', projectId: 'p1',
+      project: { id: 'p1', analytics: 'off', isPrivate: false, userId: 'u1', user: { suspendedAt: null } },
+    });
+    expect((await open('about')).status).toBe(200);
+    await jest.advanceTimersByTimeAsync(5_000);
+    expect(createMany).not.toHaveBeenCalled();
+  });
+
+  it('keeps campaign tags, hides email addresses in paths, and hashes no bot', async () => {
+    const { GET } = await import('@/app/api/proxy/[slug]/[[...path]]/route');
+    const visit = (url: string, headers: Record<string, string>) => GET(
+      new NextRequest(url, { headers: { host: 'shop.app.test', 'x-real-ip': '203.0.113.9', ...headers } }),
+      { params: Promise.resolve({ slug: 'shop', path: new URL(url).pathname.split('/').filter(Boolean).map(decodeURIComponent) }) },
+    );
+    const chrome = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36';
+    await visit(`https://shop.app.test/u/me%40mail.com/orders?utm_source=news&utm_campaign=${'x'.repeat(150)}`, { 'user-agent': chrome });
+    await visit('https://shop.app.test/', { 'user-agent': chrome, referer: 'https://shop.app.test/about', 'sec-ch-ua-platform': '"macOS"' });
+    await visit('https://shop.app.test/', { 'user-agent': 'Googlebot/2.1', referer: 'https://www.google.co.in/' });
+
+    await jest.advanceTimersByTimeAsync(5_000);
+    const rows = createMany.mock.calls[0][0].data;
+    expect(rows[0]).toMatchObject({
+      path: '/u/[email]/orders', channel: 'campaign', utmSource: 'news', utmCampaign: 'x'.repeat(100), utmMedium: null,
+      browser: 'Chrome', os: 'Windows', visitorHash: 'hash:203.0.113.9',
+    });
+    expect(rows[1]).toMatchObject({ channel: 'direct', os: 'macOS' });
+    expect(rows[2]).toMatchObject({ device: 'bot', channel: 'search' });
+    expect(rows[2]).not.toHaveProperty('visitorHash');
+    for (const row of rows) expect(row).not.toHaveProperty('visitor');
   });
 });

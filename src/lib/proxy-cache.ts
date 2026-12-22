@@ -47,7 +47,7 @@ export const SITE_ROUTE_SELECT = {
   containerPort: true,
   servingMethod: true,
   projectId: true,
-  project: { select: { id: true, isPrivate: true, userId: true, cohortId: true, stoppedAt: true, user: { select: { suspendedAt: true } } } },
+  project: { select: { id: true, analytics: true, isPrivate: true, userId: true, cohortId: true, stoppedAt: true, user: { select: { suspendedAt: true } } } },
 } satisfies Prisma.DeploymentSelect;
 
 export type SiteRoute = Prisma.DeploymentGetPayload<{ select: typeof SITE_ROUTE_SELECT }> | null;
