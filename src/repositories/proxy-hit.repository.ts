@@ -71,12 +71,14 @@ export class ProxyHitRepository implements IProxyHitRepository {
       GROUP BY 1`;
   }
 
-  // Only the host is kept: a full referrer URL can carry another site's query string.
+  // New rows store only the lowercased referrer host (see the proxy route).
+  // ponytail: rows written before that hold full URLs (parsed here) or junk (read as no referrer); drop the CASE once they age out of retention.
   async topReferrers(sinceDay: string, baseDomain: string): Promise<{ host: string | null; count: number }[]> {
     return prisma.$queryRaw<{ host: string | null; count: number }[]>`
       SELECT r.host, COUNT(*)::int AS count
       FROM (
-        SELECT project_id, NULLIF(lower(split_part(split_part(referer, '/', 3), ':', 1)), '') AS host
+        SELECT project_id, NULLIF(CASE WHEN referer ~* '^[a-z0-9.-]+$' THEN lower(referer)
+          WHEN referer LIKE '%/%' THEN lower(split_part(split_part(referer, '/', 3), ':', 1)) END, '') AS host
         FROM proxy_hits WHERE created_at >= ${sinceDay}::timestamp AND ${visitsOnly()}
       ) r JOIN projects p ON p.id = r.project_id
       WHERE r.host IS NULL OR (

@@ -194,13 +194,13 @@ describe('proxy route', () => {
     expect(createMany).toHaveBeenCalledTimes(1);
     expect(createMany.mock.calls[0][0].data).toEqual([
       {
-        projectId: 'p1', path: '/about', referer: 'https://search.test/', device: 'mobile',
+        projectId: 'p1', path: '/about', referer: 'search.test', device: 'mobile',
         status: 200, durationMs: expect.any(Number), createdAt: expect.any(Date),
       },
     ]);
   });
 
-  it('counts page loads only, not API calls, preflights or Next.js RSC requests', async () => {
+  it('counts page loads (browser prefetches included), not API calls, preflights or Next.js RSC requests', async () => {
     const route = await import('@/app/api/proxy/[slug]/[[...path]]/route');
     const send = (method: keyof typeof route, path: string, headers: Record<string, string> = {}) => route[method as 'GET'](
       new NextRequest(`https://shop.app.test${path}`, { method, headers: { host: 'shop.app.test', ...headers } }),
@@ -212,11 +212,32 @@ describe('proxy route', () => {
     await send('HEAD', '/');
     await send('GET', '/api/cart', { 'sec-fetch-mode': 'cors' });
     await send('GET', '/about', { rsc: '1', 'next-router-prefetch': '1' });
+    await send('GET', '/next', { 'sec-fetch-mode': 'navigate', 'sec-purpose': 'prefetch;prerender' });
+    await send('GET', '/old-prefetch', { purpose: 'Prefetch' });
     await send('GET', '/pricing', { 'sec-fetch-mode': 'navigate' });
     await send('GET', '/crawled');
 
     await jest.advanceTimersByTimeAsync(5_000);
-    expect(written()).toEqual(['/pricing', '/crawled']);
+    expect(written()).toEqual(['/next', '/old-prefetch', '/pricing', '/crawled']);
+  });
+
+  it('keeps only the lowercased referrer host, and labels self-identified bots', async () => {
+    const { GET } = await import('@/app/api/proxy/[slug]/[[...path]]/route');
+    const visit = (headers: Record<string, string>) => GET(
+      new NextRequest('https://shop.app.test/', { headers: { host: 'shop.app.test', ...headers } }),
+      { params: Promise.resolve({ slug: 'shop', path: [] }) },
+    );
+
+    await visit({ referer: 'https://WWW.Search.Test:8443/q?secret=1', 'user-agent': 'Mozilla/5.0 (Windows NT 10.0)' });
+    await visit({ referer: 'not a url', 'user-agent': 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)' });
+    await visit({ 'user-agent': 'python-requests/2.31' });
+    await visit({ 'user-agent': 'Mozilla/5.0 (Linux; Android 14) Mobile' });
+    await visit({});
+
+    await jest.advanceTimersByTimeAsync(5_000);
+    expect(createMany.mock.calls.flatMap(([{ data }]: [{ data: Row[] }]) => data.map((row) => [row.referer, row.device]))).toEqual([
+      ['www.search.test', 'desktop'], [null, 'bot'], [null, 'bot'], [null, 'mobile'], [null, 'unknown'],
+    ]);
   });
 
   /** A fetch that only settles when its signal aborts, like an app that never answers. */
