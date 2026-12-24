@@ -35,6 +35,7 @@ import {
   djangoDockerfile,
   injectBuildArgs,
   withCacheMounts,
+  withDevPrune,
 } from './dockerfile.templates';
 import { packBuildContext } from './build-context';
 import { findDjangoEntry } from './django-entry';
@@ -155,7 +156,7 @@ export class DockerService {
    */
   getDockerfileForProject(
     project: Project,
-    { buildArgKeys = [], django = null, buildkit = false }: { buildArgKeys?: string[]; django?: DjangoEntry | null; buildkit?: boolean } = {},
+    { buildArgKeys = [], django = null, buildkit = false, pruneDev = false }: { buildArgKeys?: string[]; django?: DjangoEntry | null; buildkit?: boolean; pruneDev?: boolean } = {},
   ): string {
     const cacheId = buildkit ? project.id : null;
     if (project.type === 'DJANGO' && django) return withCacheMounts(djangoDockerfile(django), cacheId);
@@ -164,7 +165,8 @@ export class DockerService {
     if (project.type === 'NEXTJS' && project.useStaticHosting) {
       key = 'NEXTJS_STATIC';
     }
-    return withCacheMounts(injectBuildArgs(DOCKERFILE_TEMPLATES[key], buildArgKeys), cacheId);
+    const template = pruneDev && key === 'NEXTJS' ? withDevPrune(DOCKERFILE_TEMPLATES[key]) : DOCKERFILE_TEMPLATES[key];
+    return withCacheMounts(injectBuildArgs(template, buildArgKeys), cacheId);
   }
 
   /**
@@ -179,6 +181,7 @@ export class DockerService {
     secretValues: string[] = [],
     onLog?: (line: string) => void,
     signal?: AbortSignal,
+    { pruneDev = false }: { pruneDev?: boolean } = {},
   ): Promise<string> {
     const imageName = `dropdeploy/${project.slug}:latest`;
     const dockerfilePath = path.join(contextPath, 'Dockerfile');
@@ -222,7 +225,7 @@ export class DockerService {
     // open, and an error from it has no listener and crashes the worker.
     let context: Readable | undefined;
     const start = async (): Promise<NodeJS.ReadableStream> => {
-      await writeRepoFile(dockerfilePath, this.getDockerfileForProject(project, { buildArgKeys: Object.keys(buildArgs), django, buildkit }));
+      await writeRepoFile(dockerfilePath, this.getDockerfileForProject(project, { buildArgKeys: Object.keys(buildArgs), django, buildkit, pruneDev }));
       context = undefined;
       const packed = await packBuildContext(contextPath);
       context = packed;

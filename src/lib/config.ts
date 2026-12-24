@@ -72,6 +72,8 @@ const envSchema = z.object({
   MAX_REPO_SIZE_MB: z.coerce.number().int().min(1).default(300),
   MAX_REPO_FILES: z.coerce.number().int().min(1).default(50_000),
   MAX_IMAGE_SIZE_MB: z.coerce.number().int().min(1).default(2048),
+  // Next.js images leave devDependencies out when the repo shows no runtime use of them (dev-packages.ts). Off: every build keeps them.
+  SLIM_NEXT_IMAGES: envBool(true),
   // The worker emails the admins when a disk it checks has this percent of its
   // space or inodes used. A full disk stops Postgres and every site.
   DISK_ALERT_PERCENT: z.coerce.number().int().min(1).max(100).default(85),
