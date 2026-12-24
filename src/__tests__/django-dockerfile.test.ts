@@ -136,7 +136,7 @@ describe('DockerService.buildImage for Django', () => {
       await expect(docker.buildImage({ type: 'DJANGO', slug: 'mysite' }, repo)).rejects.toThrow('no daemon');
       expect(build).toHaveBeenCalledTimes(1);
       expect(await fs.promises.readFile(path.join(repo, '.dockerignore'), 'utf8')).toBe(
-        '*.py\n!manage.py\n\n# Entrify: keep secrets and git history out of the image\n.env*\n.git\n' +
+        '*.py\n!manage.py\n\n# Entrify: keep secrets and git history out of the image\n.env*\n.git\nDockerfile\n.dockerignore\n' +
           '!dropdeploy_settings.py\n!dropdeploy_wsgi.py\n',
       );
       expect(await fs.promises.readFile(path.join(repo, 'dropdeploy_wsgi.py'), 'utf8')).toBe(DJANGO_WSGI);

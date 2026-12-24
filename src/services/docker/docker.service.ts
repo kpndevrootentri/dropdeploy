@@ -35,6 +35,7 @@ import {
   djangoDockerfile,
   injectBuildArgs,
   withCacheMounts,
+  withDevPrune,
 } from './dockerfile.templates';
 import { packBuildContext } from './build-context';
 import { findDjangoEntry } from './django-entry';
@@ -155,7 +156,7 @@ export class DockerService {
    */
   getDockerfileForProject(
     project: Project,
-    { buildArgKeys = [], django = null, buildkit = false }: { buildArgKeys?: string[]; django?: DjangoEntry | null; buildkit?: boolean } = {},
+    { buildArgKeys = [], django = null, buildkit = false, pruneDev = null }: { buildArgKeys?: string[]; django?: DjangoEntry | null; buildkit?: boolean; pruneDev?: string[] | null } = {},
   ): string {
     const cacheId = buildkit ? project.id : null;
     if (project.type === 'DJANGO' && django) return withCacheMounts(djangoDockerfile(django), cacheId);
@@ -164,7 +165,8 @@ export class DockerService {
     if (project.type === 'NEXTJS' && project.useStaticHosting) {
       key = 'NEXTJS_STATIC';
     }
-    return withCacheMounts(injectBuildArgs(DOCKERFILE_TEMPLATES[key], buildArgKeys), cacheId);
+    const template = pruneDev && key === 'NEXTJS' ? withDevPrune(DOCKERFILE_TEMPLATES[key], pruneDev) : DOCKERFILE_TEMPLATES[key];
+    return withCacheMounts(injectBuildArgs(template, buildArgKeys), cacheId);
   }
 
   /**
@@ -179,6 +181,7 @@ export class DockerService {
     secretValues: string[] = [],
     onLog?: (line: string) => void,
     signal?: AbortSignal,
+    { pruneDev = null }: { pruneDev?: string[] | null } = {},
   ): Promise<string> {
     const imageName = `dropdeploy/${project.slug}:latest`;
     const dockerfilePath = path.join(contextPath, 'Dockerfile');
@@ -222,7 +225,7 @@ export class DockerService {
     // open, and an error from it has no listener and crashes the worker.
     let context: Readable | undefined;
     const start = async (): Promise<NodeJS.ReadableStream> => {
-      await writeRepoFile(dockerfilePath, this.getDockerfileForProject(project, { buildArgKeys: Object.keys(buildArgs), django, buildkit }));
+      await writeRepoFile(dockerfilePath, this.getDockerfileForProject(project, { buildArgKeys: Object.keys(buildArgs), django, buildkit, pruneDev }));
       context = undefined;
       const packed = await packBuildContext(contextPath);
       context = packed;
@@ -623,6 +626,8 @@ export class DockerService {
    *  - `.env*`, so secret files never reach an image layer;
    *  - `.git`, so a repo's history (and anything ever committed to it) is not
    *    copied into the image — for static sites that would mean serving it.
+   *  - the generated `Dockerfile` and this file, which the daemon still gets
+   *    but the image never needs, so they do not change the `COPY . .` layer.
    *
    * Always appended, never skipped when already present: later lines win in
    * .dockerignore, so a repo line such as `!.env*` must not come after ours.
@@ -632,7 +637,7 @@ export class DockerService {
    */
   private async writeDockerignore(contextPath: string, keep: string[] = []): Promise<void> {
     const ignorePath = path.join(contextPath, '.dockerignore');
-    const platformRules = '\n# Entrify: keep secrets and git history out of the image\n.env*\n.git\n' + keep.map((file) => `!${file}\n`).join('');
+    const platformRules = '\n# Entrify: keep secrets and git history out of the image\n.env*\n.git\nDockerfile\n.dockerignore\n' + keep.map((file) => `!${file}\n`).join('');
     const existing = await readRepoFile(ignorePath);
     await writeRepoFile(ignorePath, existing === null ? platformRules.trimStart() : existing + platformRules);
   }
