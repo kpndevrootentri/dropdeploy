@@ -50,6 +50,13 @@ const dataDir = (owner: string): string => `RUN mkdir -p /data && chown ${owner}
  * name (a repo's own wp-config.php is never overwritten) and copied into the
  * image. A repo's wp-config.php is ignored: it holds MySQL settings.
  */
+/**
+ * Drops devDependencies in the Next.js builder once the build is done, so the runner stage copies
+ * only what the app needs while running. planDevPrune decides when this is safe.
+ */
+export const withDevPrune = (dockerfile: string): string =>
+  dockerfile.replace('RUN npm run build\n', 'RUN npm run build\nRUN npm prune --omit=dev\n');
+
 export const WORDPRESS_CONFIG_FILE = '.dropdeploy-wp-config.php';
 
 /** wp-config.php around `code`, the rules for where plugin and theme code comes from. */

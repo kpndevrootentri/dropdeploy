@@ -80,6 +80,13 @@ describe('getDockerfileForProject', () => {
       .toBe(withCacheMounts(injectBuildArgs(DOCKERFILE_TEMPLATES.NEXTJS, []), null));
   });
 
+  it('prunes dev packages only in a Next.js server build, and only when asked', () => {
+    expect(docker.getDockerfileForProject({ type: 'NEXTJS', useStaticHosting: false } as never, { pruneDev: true })).toContain('RUN npm prune --omit=dev');
+    for (const project of [{ type: 'NEXTJS', useStaticHosting: true }, { type: 'NODEJS' }, { type: 'REACT' }]) {
+      expect(docker.getDockerfileForProject(project as never, { pruneDev: true })).not.toContain('npm prune');
+    }
+  });
+
   it('falls back to the static template for an unknown type', () => {
     expect(docker.getDockerfileForProject({ type: 'COBOL' } as never)).toBe(DOCKERFILE_TEMPLATES.STATIC);
   });

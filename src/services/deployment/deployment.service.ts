@@ -6,6 +6,7 @@ import { packageRuleRepository, type IPackageRuleRepository } from '@/repositori
 import { deploymentQueueAdapter, type IDeploymentQueue } from '@/lib/queue';
 import { dockerService, type DockerService } from '@/services/docker';
 import { candidateContainerName } from '@/services/docker/docker.service';
+import { missingDevPackage, planDevPrune } from '@/services/docker/dev-packages';
 import { isSharedImage } from '@/services/docker/one-click-wordpress';
 import { PLATFORM_RESOURCE_SLUGS } from '@/lib/reserved-slugs';
 import { findLeftoverCandidates } from '@/lib/orphan-containers';
@@ -481,6 +482,8 @@ export class DeploymentService {
       let imageName: string;
       let commitHash: string;
       let runtimeEnv: Record<string, string>;
+      // Set when dev packages were left out: rebuilds with them if the app turns out to need one while running.
+      let keepDevPackages: { devDeps: string[]; rebuild: () => Promise<string> } | null = null;
 
       if (deployment.rollbackOfId) {
         // Rollback: re-run an earlier deployment's retained image with the
@@ -630,26 +633,34 @@ export class DeploymentService {
         await this.deploymentRepo.update(deploymentId, { buildStep: 'BUILDING_IMAGE' });
         addMarker('Building image...');
         const secretValues = Object.values(builtRuntimeEnv);
-        const builtImage = await this.docker.buildImage(project, workDir, buildArgs, secretValues, onLog, signal);
-
-        // Clean up build artifacts from work directory
-        await this.cleanBuildArtifacts(workDir);
-        const { MAX_IMAGE_SIZE_MB } = getConfig();
-        const imageBytes = await this.docker.imageSize(builtImage);
-        if (imageBytes > MAX_IMAGE_SIZE_MB * 1024 * 1024) {
-          // By tag, not ID: an unchanged build is the live deployment's image, which keeps its own tag.
-          await this.docker.removeImage(builtImage);
-          const reason = `The built image is ${Math.ceil(imageBytes / (1024 * 1024))} MB, over the ${MAX_IMAGE_SIZE_MB} MB limit. ` +
-            'If the app really needs a bigger image, ask an admin.';
-          onLog(`✗ ${reason}\n`);
-          throw new ValidationError(reason);
-        }
-        imageName = builtImage;
+        // Only a Next.js server build copies node_modules into its image; the static export does not.
+        const slim = project.type === 'NEXTJS' && !project.useStaticHosting && getConfig().SLIM_NEXT_IMAGES
+          ? await planDevPrune(workDir, { ...buildArgs, ...builtRuntimeEnv })
+          : null;
+        if (slim) onLog(`${slim.message}\n`);
+        const buildTagged = async (pruneDev: boolean): Promise<string> => {
+          const builtImage = await this.docker.buildImage(project, workDir, buildArgs, secretValues, onLog, signal, { pruneDev });
+          // Clean up build artifacts from work directory
+          await this.cleanBuildArtifacts(workDir);
+          const { MAX_IMAGE_SIZE_MB } = getConfig();
+          const imageBytes = await this.docker.imageSize(builtImage);
+          if (imageBytes > MAX_IMAGE_SIZE_MB * 1024 * 1024) {
+            // By tag, not ID: an unchanged build is the live deployment's image, which keeps its own tag.
+            await this.docker.removeImage(builtImage);
+            const reason = `The built image is ${Math.ceil(imageBytes / (1024 * 1024))} MB, over the ${MAX_IMAGE_SIZE_MB} MB limit. ` +
+              'If the app really needs a bigger image, ask an admin.';
+            onLog(`✗ ${reason}\n`);
+            throw new ValidationError(reason);
+          }
+          // Keep this exact image addressable after :latest moves on.
+          createdTag = await this.docker.tagForDeployment(builtImage, project.slug, deploymentId);
+          await this.deploymentRepo.update(deploymentId, { imageTag: createdTag });
+          return builtImage;
+        };
+        imageName = await buildTagged(slim?.prune ?? false);
         commitHash = builtCommit;
         runtimeEnv = builtRuntimeEnv;
-        // Keep this exact image addressable after :latest moves on.
-        createdTag = await this.docker.tagForDeployment(imageName, project.slug, deploymentId);
-        await this.deploymentRepo.update(deploymentId, { imageTag: createdTag });
+        if (slim?.prune) keepDevPackages = { devDeps: slim.devDeps, rebuild: () => buildTagged(false) };
       }
 
       // A timeout that fired after the image build: publish or start nothing.
@@ -687,25 +698,52 @@ export class DeploymentService {
         // keeps serving until the new one is listening. If it never gets
         // there, it is removed and the live one is left untouched.
         const candidate = candidateContainerName(project.slug, deploymentId);
-        const activePorts = await this.deploymentRepo.findActiveContainerPorts();
-        const containerPort = await this.docker.startContainer({
-          imageName,
-          projectType: project.type,
-          slug: project.slug,
-          containerName: candidate,
-          envVars: runtimeEnv,
-          excludePorts: activePorts,
-          signal,
-        });
+        const startCandidate = async (image: string): Promise<number> => {
+          const activePorts = await this.deploymentRepo.findActiveContainerPorts();
+          const port = await this.docker.startContainer({
+            imageName: image,
+            projectType: project.type,
+            slug: project.slug,
+            containerName: candidate,
+            envVars: runtimeEnv,
+            excludePorts: activePorts,
+            signal,
+          });
+          try {
+            // An abort after the candidate started ends the wait at once, and this catch removes the candidate.
+            await this.docker.waitUntilReady(candidate, port, getConfig().CONTAINER_READY_TIMEOUT_MS, signal);
+            return port;
+          } catch (err) {
+            await this.docker.stopAndRemoveContainer(candidate);
+            // Holds the app's own output, which can print its env vars.
+            onLog(`✗ ${redact(err instanceof Error ? err.message : String(err), envValues)}\n`);
+            throw err;
+          }
+        };
+        let containerPort: number;
         try {
-          // An abort after the candidate started ends the wait at once, and this catch removes the candidate.
-          await this.docker.waitUntilReady(candidate, containerPort, getConfig().CONTAINER_READY_TIMEOUT_MS, signal);
+          containerPort = await startCandidate(imageName);
         } catch (err) {
-          await this.docker.stopAndRemoveContainer(candidate);
-          // Holds the app's own output, which can print its env vars.
-          onLog(`✗ ${redact(err instanceof Error ? err.message : String(err), envValues)}\n`);
-          onLog('  The previous deployment is still live.\n');
-          throw err;
+          // Only a crash naming a missing dev package is retried; any other failure ends the deploy as before.
+          const missing = keepDevPackages && !signal?.aborted
+            ? missingDevPackage(err instanceof Error ? err.message : String(err), keepDevPackages.devDeps)
+            : null;
+          if (!missing || !keepDevPackages) {
+            onLog('  The previous deployment is still live.\n');
+            throw err;
+          }
+          onLog(`The app needs ${missing} while running, but package.json lists it under devDependencies. Rebuilding with dev packages kept (move it to dependencies to keep the image small).\n`);
+          await this.deploymentRepo.update(deploymentId, { buildStep: 'BUILDING_IMAGE' });
+          addMarker('Building image...');
+          imageName = await keepDevPackages.rebuild();
+          await this.deploymentRepo.update(deploymentId, { buildStep: 'STARTING' });
+          addMarker('Starting container...');
+          try {
+            containerPort = await startCandidate(imageName);
+          } catch (retryErr) {
+            onLog('  The previous deployment is still live.\n');
+            throw retryErr;
+          }
         }
         // A stop that arrived during the build wins: this container must not go live and undo it.
         try {
