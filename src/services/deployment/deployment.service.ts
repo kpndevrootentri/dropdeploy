@@ -36,7 +36,7 @@ const log = createLogger('deployment-service');
 const STATIC_CAPABLE_TYPES = new Set(['STATIC', 'REACT', 'VUE', 'SVELTE', 'NEXTJS']);
 
 /** Successful deployments per project whose images are kept for rollback. */
-const RETAINED_IMAGES = 3;
+const RETAINED_IMAGES = 2;
 
 /** How often a running build's log is written for readers who open it mid-build. */
 const LOG_FLUSH_INTERVAL_MS = 2_000;

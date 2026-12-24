@@ -79,8 +79,9 @@ describe('a one-click WordPress deploy', () => {
     const { service, deploymentRepo, docker } = deploy({ retained });
     await service.buildAndDeploy('dep-1');
     expect(docker.removeImage).not.toHaveBeenCalled();
-    // The newest three stay rollback targets; the fourth gives up its claim.
+    // The newest two stay rollback targets; older ones give up their claim.
+    expect(deploymentRepo.update).toHaveBeenCalledWith('old-1', { imageTag: null });
     expect(deploymentRepo.update).toHaveBeenCalledWith('old-2', { imageTag: null });
-    expect(deploymentRepo.update).not.toHaveBeenCalledWith('old-1', { imageTag: null });
+    expect(deploymentRepo.update).not.toHaveBeenCalledWith('dep-0', { imageTag: null });
   });
 });
