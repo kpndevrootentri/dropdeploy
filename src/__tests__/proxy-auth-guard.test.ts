@@ -102,4 +102,45 @@ describe('cross-origin guard', () => {
   it('lets a same-origin POST through', async () => {
     expect((await post('/api/tokens', 'http://localhost:3000')).status).toBe(200);
   });
+
+  it.each(['/_next/static/x.js', '/_next/image?url=x', '/favicon.ico'])('refuses a foreign POST to static path %s', async (path) => {
+    expect((await post(path, 'http://evil.example.test')).status).toBe(403);
+  });
+
+  it.each(['/_next/static/chunks/app.js', '/_next/image?url=%2Fa.png&w=64&q=75', '/favicon.ico'])('still serves GET %s', async (path) => {
+    const res = await get(path);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('location')).toBeNull();
+  });
+
+  // A session that must reset its password is redirected everywhere else, so these pass only through the static shortcut.
+  it.each(['/_next/static/chunks/app.js', '/_next/image?url=%2Fa.png&w=64&q=75', '/favicon.ico'])('serves GET %s to a session that must reset its password', async (path) => {
+    const token = await new jose.SignJWT({ userId: 'u1', role: 'USER', mustResetPassword: true })
+      .setProtectedHeader({ alg: 'HS256' })
+      .setExpirationTime('5m')
+      .sign(new TextEncoder().encode(SECRET));
+    const res = await get(path, `auth-token=${token}`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('location')).toBeNull();
+  });
+});
+
+describe('trailing-slash redirect', () => {
+  it.each([
+    ['/dashboard/', '/dashboard'],
+    ['/dashboard///', '/dashboard'],
+    ['/a//b//', '/a//b'],
+  ])('redirects %s to %s', async (from, to) => {
+    const res = await get(from);
+    expect(res.status).toBe(308);
+    expect(new URL(res.headers.get('location') ?? '').pathname).toBe(to);
+  });
+
+  it('trims a long run of slashes in linear time', async () => {
+    const path = `/${'/'.repeat(50_000)}x/`;
+    const started = performance.now();
+    const res = await get(path);
+    expect(performance.now() - started).toBeLessThan(500); // the quadratic trim took over a second here
+    expect(new URL(res.headers.get('location') ?? '').pathname).toBe(path.slice(0, -1));
+  });
 });
