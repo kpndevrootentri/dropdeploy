@@ -7,13 +7,14 @@ jest.mock('@/lib/prisma', () => ({
   prisma: {
     // Array form: the ops as built below. Callback form: run it with the tx mock.
     $transaction: (ops: unknown) => (typeof ops === 'function' ? ops(tx) : mockTransaction(ops)),
-    user: { update: (args: unknown) => ({ model: 'user', args }) },
+    user: { update: (args: unknown) => ({ model: 'user', args }), updateMany: jest.fn(async () => ({ count: 1 })) },
     inviteToken: { deleteMany: (args: unknown) => ({ model: 'inviteToken', args }) },
     apiToken: { updateMany: (args: unknown) => ({ model: 'apiToken', args }) },
   },
 }));
 
 import { UserRepository } from '@/repositories/user.repository';
+import { prisma } from '@/lib/prisma';
 
 const revokeTokens = {
   model: 'apiToken',
@@ -63,5 +64,13 @@ describe('UserRepository.setSuspended', () => {
     await new UserRepository().setSuspended('u1', true);
     expect(tx.user.update).toHaveBeenCalled();
     expect(tx.apiToken.updateMany).toHaveBeenCalledWith(tokenRevoke);
+  });
+});
+
+describe('UserRepository.upgradePasswordHash', () => {
+  it('saves only the new hash, and only over the hash it replaces, so no session or API token is revoked', async () => {
+    await new UserRepository().upgradePasswordHash('u1', 'old', 'new');
+    expect(prisma.user.updateMany).toHaveBeenCalledWith({ where: { id: 'u1', passwordHash: 'old' }, data: { passwordHash: 'new' } });
+    expect(mockTransaction).not.toHaveBeenCalled();
   });
 });

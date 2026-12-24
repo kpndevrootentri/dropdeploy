@@ -48,6 +48,8 @@ export interface IUserRepository {
   /** Custom domains the user may claim across all their projects. */
   updateDomainQuota(id: string, quota: number): Promise<User>;
   setPassword(id: string, passwordHash: string, mustResetPassword?: boolean): Promise<User>;
+  /** Swaps `oldHash` for a costlier hash of the same password, keeping every session (unlike setPassword). No-op if the hash changed meanwhile. */
+  upgradePasswordHash(id: string, oldHash: string, newHash: string): Promise<void>;
   /** Suspends or reinstates the user; both revoke every outstanding session. */
   setSuspended(id: string, suspended: boolean, tx?: Prisma.TransactionClient): Promise<User>;
   /** Signs the user out of every browser and CLI, and revokes their API tokens. */
@@ -149,6 +151,11 @@ export class UserRepository implements IUserRepository {
       prisma.apiToken.updateMany({ where: { userId: id, revokedAt: null }, data: { revokedAt: new Date() } }),
     ]);
     return user;
+  }
+
+  async upgradePasswordHash(id: string, oldHash: string, newHash: string): Promise<void> {
+    // Matching on the old hash keeps a password changed since the login from being overwritten.
+    await prisma.user.updateMany({ where: { id, passwordHash: oldHash }, data: { passwordHash: newHash } });
   }
 
   async setSuspended(id: string, suspended: boolean, tx?: Prisma.TransactionClient): Promise<User> {
