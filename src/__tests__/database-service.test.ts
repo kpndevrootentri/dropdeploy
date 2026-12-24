@@ -1,4 +1,6 @@
 jest.mock('@/repositories/user.repository', () => ({ userRepository: {} }));
+const mockWithRedisLock = jest.fn(async (_key: string, _ttl: number, fn: () => Promise<unknown>) => fn());
+jest.mock('@/lib/redis-lock', () => ({ withRedisLock: (key: string, ttl: number, fn: () => Promise<unknown>) => mockWithRedisLock(key, ttl, fn) }));
 
 import { DatabaseService } from '@/services/database/database.service';
 import { canUseDatabase, PocketBaseClient, type IPocketBaseClient, type PocketBaseSettings } from '@/services/database/pocketbase-client';
@@ -90,6 +92,23 @@ describe('DatabaseService', () => {
     const { service, request } = setup({ collections: [coll('vis_users'), ...ten.slice(1), coll('vishnu_x')] });
     await service.createCollection('u1', { name: 'more', preset: 'public-cms', fields: [] });
     expect(request).toHaveBeenCalledWith('POST', '/api/collections', expect.objectContaining({ name: 'vis_more' }));
+  });
+
+  it('counts and creates a collection under the per-user lock', async () => {
+    const { service, request } = setup({ collections: [coll('vis_users')] });
+    mockWithRedisLock.mockImplementationOnce(async (_key, _ttl, fn) => {
+      expect(request).not.toHaveBeenCalledWith('POST', expect.anything(), expect.anything());
+      const view = await fn();
+      expect(request).toHaveBeenCalledWith('POST', '/api/collections', expect.objectContaining({ name: 'vis_more' }));
+      return view;
+    });
+    await service.createCollection('u1', { name: 'more', preset: 'public-cms', fields: [] });
+    expect(mockWithRedisLock).toHaveBeenCalledWith('db-collection:lock:u1', 30_000, expect.any(Function));
+
+    mockWithRedisLock.mockRejectedValueOnce(new ConflictError('busy'));
+    request.mockClear();
+    await expect(service.createCollection('u1', { name: 'again', preset: 'public-cms', fields: [] })).rejects.toThrow(ConflictError);
+    expect(request).not.toHaveBeenCalledWith('POST', expect.anything(), expect.anything());
   });
 
   it("will not touch another tenant's collection or the auth collection by short name", async () => {

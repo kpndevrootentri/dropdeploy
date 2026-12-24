@@ -30,10 +30,6 @@ export class ApiTokenService {
     input: { name: string; scope: ApiTokenScope; expiresInDays: number | null },
   ): Promise<{ token: string; record: ApiTokenRecord }> {
     const now = new Date();
-    // ponytail: count-then-create is not atomic; two simultaneous creates at 19 can reach 21. Fine for a soft cap.
-    if ((await this.tokens.countActive(userId, now)) >= MAX_ACTIVE_API_TOKENS) {
-      throw new ValidationError(`You can have at most ${MAX_ACTIVE_API_TOKENS} active API tokens. Revoke one first.`);
-    }
     const token = API_TOKEN_PREFIX + randomBytes(32).toString('base64url');
     const record = await this.tokens.create({
       userId,
@@ -42,7 +38,10 @@ export class ApiTokenService {
       prefix: token.slice(0, 12),
       scope: input.scope,
       expiresAt: input.expiresInDays === null ? null : new Date(now.getTime() + input.expiresInDays * DAY_MS),
-    });
+    }, MAX_ACTIVE_API_TOKENS, now);
+    if (!record) {
+      throw new ValidationError(`You can have at most ${MAX_ACTIVE_API_TOKENS} active API tokens. Revoke one first.`);
+    }
     log.info('API token created', { userId, tokenId: record.id, prefix: record.prefix, scope: record.scope });
     return { token, record };
   }

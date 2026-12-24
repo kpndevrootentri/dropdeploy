@@ -1,5 +1,5 @@
 import type { CustomDomain, DomainStatus, Prisma } from '@prisma/client';
-import { prisma } from '@/lib/prisma';
+import { ADVISORY_LOCK_SCOPE, prisma } from '@/lib/prisma';
 import { RECHECKABLE_STATUSES } from '@/lib/domain-status';
 
 /** The minimum a request needs to route a custom host to a container. */
@@ -30,7 +30,8 @@ export interface IDomainRepository {
   countByUser(userId: string): Promise<number>;
   /** Domain count per owner, for `userIds` or every user. Owners with no domains are absent. */
   countByUsers(userIds?: string[]): Promise<Map<string, number>>;
-  create(data: { hostname: string; projectId: string; verificationToken: string }): Promise<CustomDomain>;
+  /** Null when `userId` already has `quota` domains; the count and insert are serialized per user. */
+  create(data: { hostname: string; projectId: string; verificationToken: string }, userId: string, quota: number): Promise<CustomDomain | null>;
   update(id: string, data: Prisma.CustomDomainUpdateInput): Promise<CustomDomain>;
   delete(id: string): Promise<void>;
   /** Clears `isPrimary` on the project's other domains, then sets it on `id`. */
@@ -96,8 +97,13 @@ export class DomainRepository implements IDomainRepository {
     return counts;
   }
 
-  async create(data: { hostname: string; projectId: string; verificationToken: string }): Promise<CustomDomain> {
-    return prisma.customDomain.create({ data });
+  async create(data: { hostname: string; projectId: string; verificationToken: string }, userId: string, quota: number): Promise<CustomDomain | null> {
+    return prisma.$transaction(async (tx) => {
+      // Held until the transaction ends, so parallel adds by one user cannot all pass the count.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${ADVISORY_LOCK_SCOPE.domainQuota}::int4, hashtext(${userId}))`;
+      if ((await tx.customDomain.count({ where: { project: { userId } } })) >= quota) return null;
+      return tx.customDomain.create({ data });
+    });
   }
 
   async update(id: string, data: Prisma.CustomDomainUpdateInput): Promise<CustomDomain> {

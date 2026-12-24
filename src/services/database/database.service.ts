@@ -1,5 +1,6 @@
 import { ConflictError, NotFoundError, QuotaExceededError, ValidationError } from '@/lib/errors';
 import { toPage, type Page, type PageQuery } from '@/lib/pagination';
+import { withRedisLock } from '@/lib/redis-lock';
 import { userRepository, type IUserRepository } from '@/repositories/user.repository';
 import { DB_HANDLE_REGEX, DB_NAME_REGEX, type CreateCollectionDto } from '@/validators/database.validator';
 import {
@@ -21,6 +22,7 @@ import {
 } from './payload';
 
 export const COLLECTION_LIMIT = 10;
+const COLLECTION_LOCK_TTL_MS = 30_000;
 // PocketBase's default record id: 15 lowercase letters and digits.
 const RECORD_ID_REGEX = /^[a-z0-9]{15}$/;
 
@@ -94,13 +96,16 @@ export class DatabaseService {
 
   async createCollection(userId: string, dto: CreateCollectionDto): Promise<CollectionView> {
     const handle = await this.requireHandle(userId);
-    const own = await this.ownCollections(handle);
-    // ponytail: check-then-create, so parallel requests can pass the limit by a few; the create rate limit bounds it. Lock per user if it matters.
-    if (own.filter((c) => c.name !== usersCollectionName(handle)).length >= COLLECTION_LIMIT) {
-      throw new QuotaExceededError(`You can have at most ${COLLECTION_LIMIT} collections. Delete one first.`);
-    }
-    const created = await this.client.request<PbCollection>('POST', '/api/collections', buildCollectionPayload(handle, dto, own));
-    return toCollectionView(handle, created, own);
+    // Collections live in PocketBase, not our database, so a per-user lock around the count and create keeps the limit exact.
+    // The TTL outlasts both PocketBase calls (10 s abort each); a Redis lock holds no database connection meanwhile.
+    return withRedisLock(`db-collection:lock:${userId}`, COLLECTION_LOCK_TTL_MS, async () => {
+      const own = await this.ownCollections(handle);
+      if (own.filter((c) => c.name !== usersCollectionName(handle)).length >= COLLECTION_LIMIT) {
+        throw new QuotaExceededError(`You can have at most ${COLLECTION_LIMIT} collections. Delete one first.`);
+      }
+      const created = await this.client.request<PbCollection>('POST', '/api/collections', buildCollectionPayload(handle, dto, own));
+      return toCollectionView(handle, created, own);
+    });
   }
 
   async deleteCollection(userId: string, name: string): Promise<void> {
