@@ -13,11 +13,14 @@ import { clearProxyCache } from '@/lib/proxy-cache';
 
 const log = createLogger('auth');
 
-/** bcrypt cost for new hashes. Existing cost-10 hashes still verify and upgrade on the next password change. */
+/** bcrypt cost for new hashes. Older, cheaper hashes still verify and are upgraded on the next successful login. */
 export const SALT_ROUNDS = 12;
 
 /** How long an admin's "view as user" session lasts. Deliberately short. */
 export const IMPERSONATION_TTL_SECONDS = 30 * 60;
+
+/** Compared against when no account matches, so login takes the same time for every email. bcrypt of a random string at SALT_ROUNDS. */
+export const DUMMY_HASH = '$2a$12$MInJmxPlI.GEhHjdXRytw./uzAASt5tOZMeXpDXPFsm6KZbaTz8C2';
 
 export interface AuthTokens {
   accessToken: string;
@@ -90,12 +93,17 @@ export class AuthService {
    */
   async login(dto: LoginDto): Promise<{ userId: string; tokens: AuthTokens }> {
     const user = await this.userRepo.findByEmail(dto.email);
-    if (!user) {
+    const valid = await bcrypt.compare(dto.password, user?.passwordHash ?? DUMMY_HASH);
+    if (!user || !valid) {
       throw new UnauthorizedError('Invalid email or password');
     }
-    const valid = await bcrypt.compare(dto.password, user.passwordHash);
-    if (!valid) {
-      throw new UnauthorizedError('Invalid email or password');
+    // A cheaper hash compares faster, so bring it up to SALT_ROUNDS to keep every login equally slow.
+    if (bcrypt.getRounds(user.passwordHash) < SALT_ROUNDS) {
+      try {
+        await this.userRepo.upgradePasswordHash(user.id, user.passwordHash, await bcrypt.hash(dto.password, SALT_ROUNDS));
+      } catch (err) {
+        log.warn('Password hash upgrade failed; will retry on the next login', { userId: user.id, error: String(err) });
+      }
     }
     // Checked after the password so the suspension is only revealed to the account holder.
     if (user.suspendedAt) {
