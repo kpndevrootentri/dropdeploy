@@ -17,7 +17,7 @@ export const MAX_TAGGED_FILES = 2000;
 /**
  * `html` with the tag before the last </head> ahead of <body (so one inside an earlier comment or
  * script is passed over), else after <head ...>, else after <!DOCTYPE ...> and <html ...>, else at the
- * start. Never ahead of the doctype, which would put the page in quirks mode.
+ * start (after any byte order mark). Never ahead of the doctype, which would put the page in quirks mode.
  */
 export function withAnalyticsTag(html: string): string {
   const body = html.search(/<body[\s>]/i);
@@ -25,8 +25,11 @@ export function withAnalyticsTag(html: string): string {
   const closes = [...head.matchAll(/<\/head\s*>/gi)];
   const close = closes.length ? closes[closes.length - 1].index : -1;
   if (close >= 0) return html.slice(0, close) + ANALYTICS_SCRIPT_TAG + html.slice(close);
-  const at = (/<head(?:\s[^>]*)?>/i.exec(html) ?? /^(?:\s*<!doctype[^>]*>)?(?:\s*<html(?:\s[^>]*)?>)?/i.exec(html))!;
-  const end = at.index + at[0].length;
+  // search + indexOf keeps this linear-time on any input.
+  const open = html.search(/<head[\s>]/i);
+  const gt = open >= 0 ? html.indexOf('>', open) : -1;
+  // Pages are read as latin1, so a UTF-8 BOM is three chars here (\uFEFF if decoded otherwise); the tag must follow it.
+  const end = gt >= 0 ? gt + 1 : /^(?:\uFEFF|\xEF\xBB\xBF)?(?:\s*<!doctype[^>]*>)?(?:\s*<html(?:\s[^>]*)?>)?/i.exec(html)![0].length;
   return html.slice(0, end) + ANALYTICS_SCRIPT_TAG + html.slice(end);
 }
 
