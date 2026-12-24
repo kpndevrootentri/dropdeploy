@@ -69,7 +69,10 @@ export function getMimeType(filePath: string): string {
  */
 export function rewriteHtmlPaths(html: string, slug: string): string {
   const prefix = `/api/proxy/${slug}`;
-  const withBase = html.replace(/(<head\b[^>]*>)/i, `$1\n  <base href="${prefix}/">`);
+  // search + indexOf keeps this linear-time on many '<head' with no '>'.
+  const open = html.search(/<head\b/i);
+  const gt = open >= 0 ? html.indexOf('>', open) : -1;
+  const withBase = gt >= 0 ? `${html.slice(0, gt + 1)}\n  <base href="${prefix}/">${html.slice(gt + 1)}` : html;
   return withBase.replace(
     /(src|href|action)="(\/[^"]*?)"/g,
     (match, attr: string, path: string) => {
@@ -185,7 +188,7 @@ export async function serveStaticFile(
 ): Promise<NextResponse | null> {
   if (isHiddenPath(requestPath)) return notFound();
 
-  const rel = requestPath.replace(/^\/+/, '').replace(/\/+$/, '');
+  const rel = requestPath.replace(/^\/+/, '').replace(/(?<!\/)\/+$/, ''); // lookbehind: linear on long slash runs
   const candidates = rel
     ? [rel, `${rel}.html`, nodePath.join(rel, 'index.html')]
     : ['index.html'];
