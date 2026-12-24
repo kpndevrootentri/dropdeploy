@@ -128,7 +128,8 @@ const BLOCKED_DOWNLOAD_TYPES = new Set([
 
 function hasBlockedExtension(name: string): boolean {
   // Windows drops trailing dots and spaces when saving, so "setup.exe." saves as setup.exe.
-  const saved = name.toLowerCase().replace(/[.\s]+$/, '');
+  // The lookbehind starts the match only at a run's first character, keeping long runs linear-time.
+  const saved = name.toLowerCase().replace(/(?<![.\s])[.\s]+$/, '');
   return BLOCKED_DOWNLOAD_EXTENSIONS.some((ext) => saved.endsWith(ext));
 }
 

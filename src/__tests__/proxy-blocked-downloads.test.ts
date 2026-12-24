@@ -54,6 +54,7 @@ describe.each(['STATIC_FILES', 'CONTAINER'])('executable downloads on a %s site'
     ['https://shop.app.test/setup.exe/', ['setup.exe']],
     // Windows saves "setup.exe." as setup.exe.
     ['https://shop.app.test/setup.exe.', ['setup.exe.']],
+    ['https://shop.app.test/setup.exe.%20.%20', ['setup.exe. . ']],
     ['https://shop.app.test/installer.dmg//', ['installer.dmg', '']],
   ])('refuses %s with a plain 404, before it reaches the site', async (url, path) => {
     const res = await open(url, path);
@@ -91,6 +92,15 @@ describe.each(['STATIC_FILES', 'CONTAINER'])('executable downloads on a %s site'
     expect(res.status).toBe(200);
     expect(servingMethod === 'STATIC_FILES' ? mockServeStaticFile : upstream).toHaveBeenCalledTimes(1);
   });
+
+  it('checks a name ending in a long run of dots quickly', async () => {
+    const name = `a${'.'.repeat(16000)}x`;
+    await open('https://shop.app.test/warm', ['warm']);
+    const start = performance.now();
+    const res = await open(`https://shop.app.test/${name}`, [name]);
+    expect(performance.now() - start).toBeLessThan(50);
+    expect(res.status).toBe(200);
+  });
 });
 
 describe('container responses', () => {
@@ -127,6 +137,16 @@ describe('container responses', () => {
 
     expect(res.status).toBe(404);
     expect(await res.text()).toBe('Not found');
+  });
+
+  it('checks a download name ending in a long run of dots quickly', async () => {
+    reply({ 'content-disposition': 'attachment; filename="warm.txt"' });
+    await open('https://shop.app.test/download', ['download']);
+    reply({ 'content-disposition': `attachment; filename="a${'.'.repeat(16000)}x"` });
+    const start = performance.now();
+    const res = await open('https://shop.app.test/download', ['download']);
+    expect(performance.now() - start).toBeLessThan(50);
+    expect(res.status).toBe(200);
   });
 
   it.each([
