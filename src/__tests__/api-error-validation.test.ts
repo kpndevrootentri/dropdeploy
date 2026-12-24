@@ -1,4 +1,5 @@
 import { ZodError } from 'zod';
+import { Prisma } from '@prisma/client';
 import { handleApiError } from '@/lib/api-error';
 import { loginSchema } from '@/validators/auth.validator';
 import { createProjectSchema, uploadProjectSchema } from '@/validators/project.validator';
@@ -53,5 +54,17 @@ describe('handleApiError for a validation error', () => {
       code: 'custom',
       message: 'Repository host (gitlab.com) does not match the selected source (GITHUB)',
     });
+  });
+});
+
+describe('handleApiError for a busy database', () => {
+  it('answers 503 for a transaction (P2028) or pool (P2024) timeout, and 500 for other Prisma errors', async () => {
+    const prismaError = (code: string) => new Prisma.PrismaClientKnownRequestError('timed out', { code, clientVersion: 'test' });
+    for (const code of ['P2028', 'P2024']) {
+      const res = handleApiError(prismaError(code));
+      expect(res.status).toBe(503);
+      expect((await res.json()).error.code).toBe('SERVICE_UNAVAILABLE');
+    }
+    expect(handleApiError(prismaError('P2025')).status).toBe(500);
   });
 });

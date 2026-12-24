@@ -1,5 +1,5 @@
 import type { ApiToken, ApiTokenScope, User } from '@prisma/client';
-import { prisma } from '@/lib/prisma';
+import { ADVISORY_LOCK_SCOPE, prisma } from '@/lib/prisma';
 
 /** A token as the owner may see it: everything but the hash. */
 export type ApiTokenRecord = Omit<ApiToken, 'tokenHash'>;
@@ -27,9 +27,7 @@ export interface IApiTokenRepository {
     prefix: string;
     scope: ApiTokenScope;
     expiresAt: Date | null;
-  }): Promise<ApiTokenRecord>;
-  /** Tokens that are neither revoked nor expired at `now`. */
-  countActive(userId: string, now: Date): Promise<number>;
+  }, limit: number, now: Date): Promise<ApiTokenRecord | null>;
   /** All of the user's tokens, revoked and expired included, newest first. */
   listByUser(userId: string): Promise<ApiTokenRecord[]>;
   /** Sets revokedAt unless already set. False when the user has no token with this id. */
@@ -46,13 +44,16 @@ export class ApiTokenRepository implements IApiTokenRepository {
     prefix: string;
     scope: ApiTokenScope;
     expiresAt: Date | null;
-  }): Promise<ApiTokenRecord> {
-    return prisma.apiToken.create({ data, select: RECORD_SELECT });
-  }
-
-  async countActive(userId: string, now: Date): Promise<number> {
-    return prisma.apiToken.count({
-      where: { userId, revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
+  }, limit: number, now: Date): Promise<ApiTokenRecord | null> {
+    const { userId } = data;
+    return prisma.$transaction(async (tx) => {
+      // Held until the transaction ends, so parallel creates cannot all pass the count.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${ADVISORY_LOCK_SCOPE.apiTokenQuota}::int4, hashtext(${userId}))`;
+      const active = await tx.apiToken.count({
+        where: { userId, revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
+      });
+      if (active >= limit) return null;
+      return tx.apiToken.create({ data, select: RECORD_SELECT });
     });
   }
 

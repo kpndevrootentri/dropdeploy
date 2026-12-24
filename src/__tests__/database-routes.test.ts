@@ -3,6 +3,7 @@ jest.mock('@/lib/get-session', () => ({ getSession: () => mockGetSession() }));
 const mockLimit = jest.fn((): unknown => null);
 jest.mock('@/lib/rate-limit', () => ({ checkDatabaseMutationRateLimit: () => mockLimit() }));
 jest.mock('@/repositories/user.repository', () => ({ userRepository: {} }));
+jest.mock('@/lib/redis-lock', () => ({ withRedisLock: (_key: string, _ttl: number, fn: () => Promise<unknown>) => fn() }));
 const mockRequest = jest.fn();
 let mockConfigured = true;
 const mockUser = { id: 'u1', email: 'me@x.co', dbHandle: 'vis' as string | null };
