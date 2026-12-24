@@ -23,8 +23,9 @@ if (password.length < 8) {
 async function main(): Promise<void> {
   // Imported only after .env is loaded: the app's client reads DATABASE_URL and the DB_* limits when created.
   const { prisma } = await import('@/lib/prisma');
+  const { SALT_ROUNDS } = await import('@/services/auth/auth.service');
   try {
-    const passwordHash = await bcrypt.hash(password!, 10);
+    const passwordHash = await bcrypt.hash(password!, SALT_ROUNDS);
     const user = await prisma.user.upsert({
       where: { email: email!.toLowerCase() },
       // An operator-chosen password must be changed at first login, for new and existing accounts alike.
