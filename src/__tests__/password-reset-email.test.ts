@@ -8,7 +8,8 @@ import type { OutgoingEmail } from '@/services/email';
 
 function setup(user: { id: string; email: string; suspendedAt: Date | null } | null, canSendReset = true) {
   const invites = {
-    add: jest.fn<Promise<void>, [{ userId: string; tokenHash: string; expiresAt: Date }]>(async () => {}),
+    add: jest.fn<Promise<void>, [{ userId: string; tokenHash: string; expiresAt: Date; deliveredByEmail?: boolean }]>(async () => {}),
+    markEmailed: jest.fn(async () => {}),
     replaceUnused: jest.fn(async () => {}),
   };
   const users = { findByEmail: jest.fn(async () => user) };
@@ -28,8 +29,9 @@ describe('InviteService.requestReset', () => {
 
     // Added, never replacing, so a stranger's request cannot cancel a pending invite.
     expect(invites.replaceUnused).not.toHaveBeenCalled();
-    const { userId, tokenHash, expiresAt } = invites.add.mock.calls[0][0];
+    const { userId, tokenHash, expiresAt, deliveredByEmail } = invites.add.mock.calls[0][0];
     expect(userId).toBe('u1');
+    expect(deliveredByEmail).toBe(true);
     expect(expiresAt.getTime() - before).toBeGreaterThanOrEqual(RESET_TTL_MS);
     expect(expiresAt.getTime() - before).toBeLessThan(RESET_TTL_MS + 5_000);
 

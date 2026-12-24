@@ -85,7 +85,7 @@ export class ProjectAccessService {
 
   /**
    * Central authorization rule for serving a private deployment.
-   * Allows the owner, anyone on the access list (USER or DOMAIN), platform
+   * Allows the owner, anyone on the access list (USER or DOMAIN) with a verified email, platform
    * admins (CONTRIBUTOR), and active mentors of the project's batch.
    * Remove the role clause for strict owner/list-only access.
    */
@@ -95,6 +95,11 @@ export class ProjectAccessService {
     if (await this.accessRepo.isAuthorized(project.id, session.userId, session.email)) return true;
     if (!project.cohortId) return false;
     return this.mentors.canMentorView(project.cohortId, session.userId);
+  }
+
+  /** True when the user is on the access list but their email is not verified yet, so access does not count. */
+  async needsVerifiedEmail(projectId: string, session: AccessSession): Promise<boolean> {
+    return (await this.accessRepo.grantStatus(projectId, session.userId, session.email)) === 'unverified';
   }
 
   private async assertOwner(projectId: string, ownerId: string): Promise<{ id: string; userId: string }> {

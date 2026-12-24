@@ -80,9 +80,10 @@ export class InviteService {
   }
 
   /**
-   * Emails a password link. Never throws: returns whether it was sent. The URL
-   * comes from NEXT_PUBLIC_APP_URL, never from the request, so a forged Host
-   * header cannot point the link at another site.
+   * Emails a password link and, once sent, records that on the stored link so accepting it
+   * verifies the email. Never throws: returns whether it was sent. The URL comes from
+   * NEXT_PUBLIC_APP_URL, never from the request, so a forged Host header cannot point the
+   * link at another site.
    */
   async sendLink(email: string, token: string, kind: PasswordLinkKind): Promise<boolean> {
     if (!getConfig().NEXT_PUBLIC_APP_URL) {
@@ -90,7 +91,12 @@ export class InviteService {
       return false;
     }
     const { subject, body } = EMAILS[kind];
-    return this.email.send({ to: email, subject, text: body(appUrl(invitePath(token))), kind });
+    const sent = await this.email.send({ to: email, subject, text: body(appUrl(invitePath(token))), kind });
+    if (sent) {
+      // A failed write only means accepting this link will not verify the email.
+      await this.invites.markEmailed(hashInviteToken(token)).catch((err) => log.error('Could not record an emailed link', { error: String(err) }));
+    }
+    return sent;
   }
 
   /**
@@ -123,7 +129,7 @@ export class InviteService {
     // an admin's link. Stored only once sent, so a failed send stores nothing.
     const { token, tokenHash, expiresAt } = newInviteToken(RESET_TTL_MS);
     if (await this.sendLink(user.email, token, 'reset')) {
-      await this.invites.add({ userId: user.id, tokenHash, expiresAt });
+      await this.invites.add({ userId: user.id, tokenHash, expiresAt, deliveredByEmail: true });
     }
   }
 
@@ -133,8 +139,9 @@ export class InviteService {
   }
 
   /**
-   * Sets the user's password from an invite or reset link, once. setPassword also clears
-   * mustResetPassword and signs out any other session.
+   * Sets the user's password from an invite or reset link, once, and marks the email verified
+   * when the link was emailed. setPassword also clears mustResetPassword and signs out any
+   * other session.
    */
   async accept(token: string, password: string): Promise<void> {
     if (password.length < 8) throw new ValidationError('Password must be at least 8 characters');
@@ -145,9 +152,11 @@ export class InviteService {
     // ponytail: consume + setPassword are not one transaction; if the write fails the link is spent and the admin must send a new one.
     const passwordHash = await bcrypt.hash(password, SALT_ROUNDS);
     // consume, not isLive, enforces single use: of two simultaneous accepts only one gets a user back.
-    const userId = await this.invites.consume(tokenHash, new Date());
-    if (!userId) throw new InvalidLinkError(INVALID_INVITE_MESSAGE);
-    await this.users.setPassword(userId, passwordHash, false);
+    const invite = await this.invites.consume(tokenHash, new Date());
+    if (!invite) throw new InvalidLinkError(INVALID_INVITE_MESSAGE);
+    // Only a link that went to the inbox shows the user owns the address. A link shown on screen
+    // (a mentor's, when email is off, or an admin's that was not emailed) may be in anyone's hands.
+    await this.users.setPassword(invite.userId, passwordHash, false, { emailVerified: invite.deliveredByEmail });
     clearProxyCache();
   }
 }

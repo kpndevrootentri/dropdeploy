@@ -175,6 +175,9 @@ export class CohortService {
     // Invited accounts and accounts after an admin password reset carry a password nobody chose.
     if (user.mustResetPassword) throw new ConflictError(`${user.email} has not set their own password yet`);
     if (user.suspendedAt) throw new ConflictError(`${user.email} is suspended`);
+    if (!user.emailVerifiedAt) {
+      throw new ConflictError(`${user.email} has not verified their email. Ask them to set a password from an emailed invite or reset link first.`);
+    }
     const existing = await this.repo.findMember(id, user.id);
     // Turning a current student into a mentor would let them read classmates' build logs.
     if (existing && !existing.endedAt && existing.role === 'STUDENT') {
