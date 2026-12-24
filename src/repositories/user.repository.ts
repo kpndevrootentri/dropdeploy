@@ -47,7 +47,7 @@ export interface IUserRepository {
   updateQuota(id: string, quota: number): Promise<User>;
   /** Custom domains the user may claim across all their projects. */
   updateDomainQuota(id: string, quota: number): Promise<User>;
-  setPassword(id: string, passwordHash: string, mustResetPassword?: boolean): Promise<User>;
+  setPassword(id: string, passwordHash: string, mustResetPassword?: boolean, opts?: { emailVerified?: boolean }): Promise<User>;
   /** Suspends or reinstates the user; both revoke every outstanding session. */
   setSuspended(id: string, suspended: boolean, tx?: Prisma.TransactionClient): Promise<User>;
   /** Signs the user out of every browser and CLI, and revokes their API tokens. */
@@ -137,13 +137,19 @@ export class UserRepository implements IUserRepository {
    * Also revokes every outstanding session, CLI token, API token and unused
    * invite link — a stolen token or a mis-sent link must not outlive the
    * password change meant to lock its holder out. Accepting an invite marks it
-   * used first, so that one is kept as a record.
+   * used first, so that one is kept as a record. emailVerified records that the
+   * user reached this through a link sent to their address.
    */
-  async setPassword(id: string, passwordHash: string, mustResetPassword = false): Promise<User> {
+  async setPassword(id: string, passwordHash: string, mustResetPassword = false, opts: { emailVerified?: boolean } = {}): Promise<User> {
     const [user] = await prisma.$transaction([
       prisma.user.update({
         where: { id },
-        data: { passwordHash, mustResetPassword, tokenVersion: { increment: 1 } },
+        data: {
+          passwordHash,
+          mustResetPassword,
+          tokenVersion: { increment: 1 },
+          ...(opts.emailVerified ? { emailVerifiedAt: new Date() } : {}),
+        },
       }),
       prisma.inviteToken.deleteMany({ where: { userId: id, usedAt: null } }),
       prisma.apiToken.updateMany({ where: { userId: id, revokedAt: null }, data: { revokedAt: new Date() } }),

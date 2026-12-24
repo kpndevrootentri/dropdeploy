@@ -403,10 +403,11 @@ async function handler(
     const token = getSiteToken(request);
     let authorized = false;
     let signedIn = false;
+    let unverified: boolean | undefined;
 
     if (token) {
       try {
-        ({ signedIn, authorized } = await cachedSiteAccess(token, deployment.project, async () => {
+        ({ signedIn, authorized, unverified } = await cachedSiteAccess(token, deployment.project, async () => {
           // verifySiteSession, not a bare JWT check: a revoked session or a removed
           // collaborator must lose access now, not when the token expires.
           const user = await authService.verifySiteSession(token);
@@ -414,12 +415,16 @@ async function handler(
           // they didn't choose; like every API route, the site waits until they set their own.
           // They see the sign-in page: signing in sends them on to set their password.
           const hasOwnPassword = !user.mustResetPassword;
+          const viewer = { userId: user.userId, email: user.email, role: user.role };
+          const allowed = hasOwnPassword && await projectAccessService.canView(
+            { id: deployment.project.id, userId: deployment.project.userId, cohortId: deployment.project.cohortId },
+            viewer,
+          );
           return {
             signedIn: hasOwnPassword,
-            authorized: hasOwnPassword && await projectAccessService.canView(
-              { id: deployment.project.id, userId: deployment.project.userId, cohortId: deployment.project.cohortId },
-              { userId: user.userId, email: user.email, role: user.role },
-            ),
+            authorized: allowed,
+            // Asked only of someone denied, and shown only to people on the list, so it reveals the list to no one else.
+            unverified: hasOwnPassword && !allowed && await projectAccessService.needsVerifiedEmail(deployment.project.id, viewer),
           };
         }));
       } catch {
@@ -428,6 +433,12 @@ async function handler(
     }
 
     if (!authorized) {
+      if (signedIn && unverified) {
+        const dashboard = getConfig().NEXT_PUBLIC_APP_URL?.replace(/\/+$/, '');
+        return errorPage(401, 'Verify your email',
+          'You are on this site\'s access list, but your email is not verified yet. Use "Forgot password" to get a link by email, set your password from it, then reload this page.',
+          dashboard ? { href: `${dashboard}/forgot-password`, label: 'Forgot password' } : undefined);
+      }
       if (signedIn) {
         return errorPage(401, 'Access Denied', "You don't have access to this site. Ask its owner to add you.");
       }

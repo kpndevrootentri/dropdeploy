@@ -9,6 +9,7 @@ import { clearProxyCache } from '@/lib/proxy-cache';
 
 const findFirst = jest.fn();
 const canView = jest.fn();
+const needsVerifiedEmail = jest.fn(async () => false);
 const mockUsers = new Map<string, User>();
 const mockRevoked = new Set<string>();
 const SECRET = 'x'.repeat(32);
@@ -40,7 +41,10 @@ jest.mock('@/lib/static-serve', () => ({
   serveStaticFile: (dir: string, path: string, opts: StaticOpts) => mockServeStaticFile(dir, path, opts),
 }));
 
-jest.mock('@/services/project-access', () => ({ projectAccessService: { canView: (...args: unknown[]) => canView(...args) } }));
+jest.mock('@/services/project-access', () => ({ projectAccessService: {
+  canView: (...args: unknown[]) => canView(...args),
+  needsVerifiedEmail: (...args: unknown[]) => needsVerifiedEmail(...(args as [])),
+} }));
 jest.mock('@/services/auth', () => {
   const { AuthService } = jest.requireActual('@/services/auth/auth.service');
   const repo = { findById: async (id: string) => mockUsers.get(id) ?? null };

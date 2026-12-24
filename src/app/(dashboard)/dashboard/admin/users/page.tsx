@@ -30,6 +30,8 @@ interface AdminUser {
   suspendedAt: string | null;
   /** True until they accept their invite (or replace a password an admin set). */
   mustResetPassword: boolean;
+  /** Set once they choose a password from an emailed link; email-based site access and mentor seats need it. */
+  emailVerifiedAt: string | null;
   createdAt: string;
   _count: { projects: number; customDomains: number };
 }
@@ -246,6 +248,11 @@ function AdminUsers(): React.ReactElement {
                     <td className="py-3 pr-4">
                       <div className="font-medium">{u.email}</div>
                       {u.name && <div className="text-xs text-muted-foreground">{u.name}</div>}
+                      <div className="text-xs text-muted-foreground">
+                        {u.emailVerifiedAt
+                          ? <span title={`Verified ${formatDateTime(u.emailVerifiedAt)}`}>Email verified</span>
+                          : 'Email not verified'}
+                      </div>
                     </td>
                     <td className="py-3 pr-4">
                       <span className={`inline-block px-2 py-0.5 rounded text-xs font-medium ${

@@ -9,6 +9,8 @@ export interface ProjectAccessEntry {
   domain: string | null;
   email: string | null;
   avatarUrl: string | null;
+  /** For a USER entry, whether that user's email is verified (access counts only then); null for a domain. */
+  emailVerified: boolean | null;
   createdAt: Date;
 }
 
@@ -20,9 +22,15 @@ export interface IProjectAccessRepository {
   delete(id: string): Promise<void>;
   /**
    * True if the given user (by id) or email domain is explicitly granted access
-   * to the project. The owner check is handled separately by the caller.
+   * to the project and the user's email is verified. The owner check is
+   * handled separately by the caller.
    */
   isAuthorized(projectId: string, userId: string, email: string): Promise<boolean>;
+  /**
+   * Whether the user (by id) or their email domain is on the project's access list,
+   * and if so whether their email is verified: 'verified', 'unverified' or null.
+   */
+  grantStatus(projectId: string, userId: string, email: string): Promise<'verified' | 'unverified' | null>;
 }
 
 export class ProjectAccessRepository implements IProjectAccessRepository {
@@ -30,7 +38,7 @@ export class ProjectAccessRepository implements IProjectAccessRepository {
     const rows = await prisma.projectAccess.findMany({
       where: { projectId },
       orderBy: { createdAt: 'asc' },
-      include: { user: { select: { email: true } } },
+      include: { user: { select: { email: true, emailVerifiedAt: true } } },
     });
     return rows.map((r) => ({
       id: r.id,
@@ -39,6 +47,7 @@ export class ProjectAccessRepository implements IProjectAccessRepository {
       domain: r.domain,
       email: r.user?.email ?? null,
       avatarUrl: null,
+      emailVerified: r.user ? r.user.emailVerifiedAt !== null : null,
       createdAt: r.createdAt,
     }));
   }
@@ -64,6 +73,10 @@ export class ProjectAccessRepository implements IProjectAccessRepository {
   }
 
   async isAuthorized(projectId: string, userId: string, email: string): Promise<boolean> {
+    return (await this.grantStatus(projectId, userId, email)) === 'verified';
+  }
+
+  async grantStatus(projectId: string, userId: string, email: string): Promise<'verified' | 'unverified' | null> {
     const domain = email.includes('@') ? email.split('@').pop()!.toLowerCase() : null;
     const match = await prisma.projectAccess.findFirst({
       where: {
@@ -75,7 +88,10 @@ export class ProjectAccessRepository implements IProjectAccessRepository {
       },
       select: { id: true },
     });
-    return match !== null;
+    if (!match) return null;
+    // Grants name an email address or domain, so they count only for an address the user has proven they own.
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { emailVerifiedAt: true } });
+    return user?.emailVerifiedAt ? 'verified' : 'unverified';
   }
 }
 

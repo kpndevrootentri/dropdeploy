@@ -27,6 +27,9 @@ model User {
   // Set by an admin. A suspended user cannot sign in and every session is
   // rejected; their deployed sites keep running.
   suspendedAt       DateTime? @map("suspended_at")
+  // Set when the user sets a password from an invite or reset link that was emailed to them.
+  // Email-based site access (domain or address grants) counts only once set.
+  emailVerifiedAt   DateTime? @map("email_verified_at")
 
   projectQuota Int @default(5) @map("project_quota")
   // Custom domains the user may claim across all their projects.
@@ -122,6 +125,9 @@ model InviteToken {
   expiresAt DateTime  @map("expires_at")
   usedAt    DateTime? @map("used_at")
   createdAt DateTime  @default(now()) @map("created_at")
+  /// True once the link was emailed to the user's address. Only such a link
+  /// marks the email verified; a link only shown on screen does not.
+  deliveredByEmail Boolean @default(false) @map("delivered_by_email")
 
   @@index([userId])
   @@map("invite_tokens")

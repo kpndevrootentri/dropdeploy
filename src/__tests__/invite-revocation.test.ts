@@ -54,6 +54,8 @@ import { POST as acceptInvite } from '@/app/api/auth/invite/accept/route';
 import { adminService } from '@/services/admin/admin.service';
 import { AuthService } from '@/services/auth/auth.service';
 import { userRepository } from '@/repositories/user.repository';
+import { inviteRepository } from '@/repositories/invite.repository';
+import { hashInviteToken } from '@/services/invite/invite.service';
 
 const authService = new AuthService(userRepository, { jwtSecret: 'x'.repeat(32), jwtExpiresIn: '1h' });
 
@@ -102,5 +104,28 @@ describe('invite links are revoked by any password change', () => {
     }));
     expect(res.status).toBe(400);
     expect((await res.json()).error).toEqual({ code: 'INVALID_LINK', message: INVALID_INVITE_MESSAGE });
+  });
+});
+
+describe('email verification', () => {
+  it('records it when a password is set from an emailed link', async () => {
+    const link = await inviteService.issue('u1');
+    await inviteRepository.markEmailed(hashInviteToken(link));
+    await inviteService.accept(link, 'chosen-password');
+    expect(mockDb.users[0].emailVerifiedAt).toEqual(expect.any(Date));
+  });
+
+  it('does not record it for a link that was never emailed', async () => {
+    const link = await inviteService.issue('u1');
+    await inviteService.accept(link, 'chosen-password');
+    expect(mockDb.users[0].emailVerifiedAt).toBeUndefined();
+  });
+
+  it('does not record it when an admin sets a password or the user changes their own', async () => {
+    await adminService.resetUserPassword('u1', undefined, 'admin');
+    expect(mockDb.users[0].emailVerifiedAt).toBeUndefined();
+    mockDb.users[0].passwordHash = bcrypt.hashSync('old-password', 4);
+    await authService.changePassword('u1', 'old-password', 'my-own-password');
+    expect(mockDb.users[0].emailVerifiedAt).toBeUndefined();
   });
 });

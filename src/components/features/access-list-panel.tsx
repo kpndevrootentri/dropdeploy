@@ -21,6 +21,7 @@ interface AccessEntry {
   userId: string | null;
   domain: string | null;
   email: string | null;
+  emailVerified: boolean | null;
   createdAt: string;
 }
 
@@ -67,6 +68,11 @@ function AccessRow({
           <Badge variant="outline" className="shrink-0 text-xs">
             {isDomain ? 'Domain' : 'User'}
           </Badge>
+          {entry.emailVerified === false && (
+            <Badge variant="outline" className="shrink-0 text-xs text-amber-600 dark:text-amber-400">
+              Not verified yet
+            </Badge>
+          )}
         </div>
         <InlineConfirm
           question="Remove access?"
@@ -86,6 +92,11 @@ function AccessRow({
           </Button>
         </InlineConfirm>
       </div>
+      {entry.emailVerified === false && (
+        <p className="text-xs text-muted-foreground">
+          Their access starts once they verify their email: ask them to use &ldquo;Forgot password&rdquo; on the sign-in page and set a password from the emailed link.
+        </p>
+      )}
       {error && <p className="text-xs text-destructive">{error}</p>}
     </div>
   );
@@ -182,8 +193,8 @@ function AddAccessForm({
             />
             <p className="text-xs text-muted-foreground">
               {mode === 'email'
-                ? 'The user must already have an Entrify account.'
-                : 'Anyone signed in with an email at this domain can view the private URL.'}
+                ? 'The user must already have an Entrify account. Their access starts once their email is verified.'
+                : 'Anyone signed in with a verified email at this domain can view the private URL.'}
             </p>
           </div>
 
@@ -248,7 +259,9 @@ export function AccessListPanel({ projectId }: { projectId: string }): React.Rea
         <CardTitle as="h2" className="text-base">Who can access this private URL</CardTitle>
         <CardDescription>
           The owner always has access. Grant additional people by email, or open it up to a whole
-          email domain. Everyone else sees an access-denied page.
+          email domain. Everyone else sees an access-denied page. Access by email or domain works
+          only once that person has verified their email by setting a password from an emailed
+          invite or reset link.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
