@@ -14,6 +14,7 @@ jest.mock('@/lib/providers/gitlab', () => ({
 const { GitProviderService } = require('@/services/git-provider/git-provider.service') as typeof import('@/services/git-provider/git-provider.service');
 const { EncryptionService } = require('@/services/encryption') as typeof import('@/services/encryption');
 const { refreshGitLabToken } = require('@/lib/providers/gitlab') as { refreshGitLabToken: jest.Mock };
+const { GitReconnectRequiredError } = require('@/lib/errors') as typeof import('@/lib/errors');
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 const encryption = new EncryptionService('0'.repeat(64));
@@ -251,5 +252,24 @@ describe('listRepos', () => {
     api('none-accepted', []);
     await expect(service.listRepos('u1', 'GITLAB', '', 1)).rejects.toMatchObject({ code: 'GIT_PROVIDER_UNAVAILABLE', statusCode: 502 });
     expect(repo.rows.has('GITLAB')).toBe(true);
+  });
+});
+
+describe('readRepo', () => {
+  it('reads without a token when not connected', async () => {
+    const call = jest.fn(async (token?: string) => token);
+    await expect(setup().service.readRepo('u1', 'GITLAB', call)).resolves.toBeUndefined();
+  });
+
+  it('refreshes a refused GitLab token once and retries with the new one', async () => {
+    const { service } = setup();
+    await service.connect('u1', gitlab(3600));
+    refreshGitLabToken.mockResolvedValue({ access_token: 'glpat-fake-new', refresh_token: 'glrt-fake-new', expires_in: 7200 });
+    const call = jest.fn(async (token?: string) => {
+      if (token === 'glpat-fake-access') throw new GitReconnectRequiredError('GITLAB');
+      return token;
+    });
+    await expect(service.readRepo('u1', 'GITLAB', call)).resolves.toBe('glpat-fake-new');
+    expect(call).toHaveBeenCalledTimes(2);
   });
 });

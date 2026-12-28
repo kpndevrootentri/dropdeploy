@@ -287,6 +287,14 @@ export function checkTourEndRateLimit(userId: string): NextResponse | null {
   return checkRateLimit(`tour-end:${userId}`, { windowMs: TOUR_END_WINDOW_MS, max: TOUR_END_MAX });
 }
 
+const BRANCH_LOOKUP_WINDOW_MS = 60_000; // 1 minute
+const BRANCH_LOOKUP_MAX = 30; // 30 lookups per minute per user
+
+/** Rate limit repo branch lookups — 30/min/user. Each one makes up to 4 calls to GitHub or GitLab. */
+export function checkBranchLookupRateLimit(userId: string): NextResponse | null {
+  return checkRateLimit(`branch-lookup:${userId}`, { windowMs: BRANCH_LOOKUP_WINDOW_MS, max: BRANCH_LOOKUP_MAX });
+}
+
 const DEPLOY_TRIGGER_WINDOW_MS = 60 * 60_000; // 1 hour
 const DEPLOY_TRIGGER_MAX = 20; // 20 deployments per hour per user
 const WEBHOOK_DEPLOY_MAX = 30; // 30 push deployments per hour per project
