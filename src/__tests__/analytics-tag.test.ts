@@ -24,9 +24,27 @@ describe('withAnalyticsTag', () => {
     expect(withAnalyticsTag('<!doctype html><p>hi')).toBe(`<!doctype html>${T}<p>hi`);
   });
 
+  it('skips a byte order mark, read as latin1 or as UTF-8', () => {
+    for (const bom of ['\xEF\xBB\xBF', '\uFEFF']) {
+      expect(withAnalyticsTag(`${bom}<!DOCTYPE html><p>hi`)).toBe(`${bom}<!DOCTYPE html>${T}<p>hi`);
+      expect(withAnalyticsTag(`${bom}<!DOCTYPE html>\n<html lang="en"><p>hi`)).toBe(`${bom}<!DOCTYPE html>\n<html lang="en">${T}<p>hi`);
+      expect(withAnalyticsTag(`${bom}<p>hi`)).toBe(`${bom}${T}<p>hi`);
+      expect(withAnalyticsTag(`${bom}<!DOCTYPE html><head></head>`)).toBe(`${bom}<!DOCTYPE html><head>${T}</head>`);
+      expect(withAnalyticsTag(`${bom}<!DOCTYPE html><head><p>hi`)).toBe(`${bom}<!DOCTYPE html><head>${T}<p>hi`);
+    }
+  });
+
   it('takes the last </head> before <body, not one in an earlier comment, nor one in the body', () => {
     expect(withAnalyticsTag('<head><!-- </head> --></head><body>"</head>"</body>'))
       .toBe(`<head><!-- </head> -->${T}</head><body>"</head>"</body>`);
+  });
+
+  it('takes linear time on large inputs', () => {
+    for (const html of ['<head '.repeat(200_000), '<html '.repeat(200_000), '</head'.repeat(200_000), '<!doctype '.repeat(200_000), `<!doctype html>${'<html '.repeat(200_000)}`, '<body '.repeat(200_000)]) {
+      const start = performance.now();
+      withAnalyticsTag(html);
+      expect(performance.now() - start).toBeLessThan(250);
+    }
   });
 });
 
