@@ -118,18 +118,21 @@ export class GitProviderService implements IGitProviderService {
     if (!record) throw new GitReconnectRequiredError(provider);
     const pageQuery = { query, page, perPage: REPO_PAGE_SIZE };
     const token = await this.tokenFor(record) ?? await this.refreshFailed(record);
+    return this.withGitLabRefresh(record, token, (t) => (provider === 'GITHUB' ? fetchGitHubRepos(t, pageQuery) : fetchGitLabRepos(t, pageQuery)));
+  }
 
-    if (provider === 'GITHUB') {
-      return fetchGitHubRepos(token, pageQuery);
-    }
+  /** Runs a repo read with the user's token, or with none to try public access when not connected or the token is unreadable. */
+  async readRepo<T>(userId: string, provider: GitSource, call: (token: string | undefined) => Promise<T>): Promise<T> {
+    const record = await this.repo.findByUserAndProvider(userId, provider);
+    if (!record) return call(undefined);
+    let token: string;
     try {
-      return await fetchGitLabRepos(token, pageQuery);
+      token = await this.tokenFor(record) ?? await this.refreshFailed(record);
     } catch (err) {
-      if (!(err instanceof GitReconnectRequiredError)) throw err;
-      // Refused before its recorded expiry: one refresh before asking the user to reconnect.
-      const refreshed = await this.refreshGitLabToken(record) ?? await this.refreshFailed(record);
-      return fetchGitLabRepos(refreshed, pageQuery);
+      if (err instanceof GitReconnectRequiredError) throw err;
+      return call(undefined); // Token unreadable or GitLab unreachable
     }
+    return this.withGitLabRefresh(record, token, call);
   }
 
   // ---------------------------------------------------------------------------
@@ -153,6 +156,17 @@ export class GitProviderService implements IGitProviderService {
       iv: record.iv,
       authTag: record.authTag,
     });
+  }
+
+  /** A GitLab token refused before its recorded expiry gets one refresh before asking the user to reconnect. */
+  private async withGitLabRefresh<T>(record: GitProvider, token: string, call: (token: string) => Promise<T>): Promise<T> {
+    try {
+      return await call(token);
+    } catch (err) {
+      if (record.provider !== 'GITLAB' || !(err instanceof GitReconnectRequiredError)) throw err;
+      const refreshed = await this.refreshGitLabToken(record) ?? await this.refreshFailed(record);
+      return call(refreshed);
+    }
   }
 
   /** A rejected refresh deletes the connection; one that could not reach GitLab keeps it for the next try. */

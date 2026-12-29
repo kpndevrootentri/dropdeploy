@@ -3,6 +3,7 @@
  */
 
 import { GitReconnectRequiredError } from '@/lib/errors';
+import { BRANCH_LOOKUP_TIMEOUT_MS, BRANCH_PAGE_SIZE, MAX_BRANCH_PAGES, getBranchJson, type RepoBranches } from './branches';
 
 export const GITHUB_OAUTH_BASE_URL   = 'https://github.com/login/oauth';
 export const GITHUB_API_BASE_URL     = 'https://api.github.com';
@@ -172,4 +173,22 @@ export async function deleteGitHubHook(
     const text = await res.text();
     throw new Error(`GitHub hook deletion failed (${res.status}): ${text}`);
   }
+}
+
+/** A repo's branches (default first) and default branch. Without a token only public repos answer. `fullName` is "owner/repo". */
+export async function fetchGitHubBranches(accessToken: string | undefined, fullName: string): Promise<RepoBranches> {
+  const headers = { ...GITHUB_API_HEADERS, ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) };
+  const signal = AbortSignal.timeout(BRANCH_LOOKUP_TIMEOUT_MS);
+  const get = <T>(path: string): Promise<T> => getBranchJson<T>(`${GITHUB_API_BASE_URL}/repos/${fullName}${path}`, headers, signal, accessToken ? 'GITHUB' : null);
+
+  const { default_branch: defaultBranch } = await get<{ default_branch: string }>('');
+  const names: string[] = [];
+  for (let page = 1; page <= MAX_BRANCH_PAGES; page++) {
+    const batch = await get<{ name: string }[]>(`/branches?per_page=${BRANCH_PAGE_SIZE}&page=${page}`);
+    names.push(...batch.map((b) => b.name));
+    if (batch.length < BRANCH_PAGE_SIZE) break;
+  }
+  // An empty repo still names a default branch, but has no branches.
+  if (!names.length) return { defaultBranch, branches: [] };
+  return { defaultBranch, branches: [defaultBranch, ...names.filter((n) => n !== defaultBranch)] };
 }

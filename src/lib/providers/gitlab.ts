@@ -3,6 +3,7 @@
  */
 
 import { GitReconnectRequiredError } from '@/lib/errors';
+import { BRANCH_LOOKUP_TIMEOUT_MS, BRANCH_PAGE_SIZE, MAX_BRANCH_PAGES, getBranchJson, type RepoBranches } from './branches';
 
 export const GITLAB_BASE_URL        = 'https://gitlab.com';
 export const GITLAB_API_BASE_URL    = `${GITLAB_BASE_URL}/api/v4`;
@@ -149,4 +150,22 @@ export async function fetchGitLabRepos(
     description: r.description ?? null,
     updatedAt: r.last_activity_at,
   }));
+}
+
+/** A project's branches (default first) and default branch. Without a token only public projects answer. `path` is "group/subgroup/project". */
+export async function fetchGitLabBranches(accessToken: string | undefined, path: string): Promise<RepoBranches> {
+  const headers: Record<string, string> = accessToken ? { Authorization: `Bearer ${accessToken}` } : {};
+  const signal = AbortSignal.timeout(BRANCH_LOOKUP_TIMEOUT_MS);
+  const get = <T>(suffix: string): Promise<T> => getBranchJson<T>(`${GITLAB_PROJECTS_URL}/${encodeURIComponent(path)}${suffix}`, headers, signal, accessToken ? 'GITLAB' : null);
+
+  const { default_branch: defaultBranch } = await get<{ default_branch: string | null }>('');
+  // An empty project has no default branch, and no branches.
+  if (!defaultBranch) return { defaultBranch: 'main', branches: [] };
+  const names: string[] = [];
+  for (let page = 1; page <= MAX_BRANCH_PAGES; page++) {
+    const batch = await get<{ name: string }[]>(`/repository/branches?per_page=${BRANCH_PAGE_SIZE}&page=${page}`);
+    names.push(...batch.map((b) => b.name));
+    if (batch.length < BRANCH_PAGE_SIZE) break;
+  }
+  return { defaultBranch, branches: [defaultBranch, ...names.filter((n) => n !== defaultBranch)] };
 }

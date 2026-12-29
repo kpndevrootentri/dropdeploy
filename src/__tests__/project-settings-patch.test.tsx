@@ -153,3 +153,11 @@ it('saves the analytics mode on change, and puts the saved one back when the sav
   expect(select.value).toBe('full');
   expect(screen.getByRole('alert').textContent).toBe('Nope');
 });
+
+it('lists the repo branches and still shows a saved branch that is not among them', async () => {
+  respond(reply(true, { success: true, data: { defaultBranch: 'main', branches: ['main', 'dev'] } }));
+  renderPanel(project({ githubUrl: 'https://github.com/acme/shop.git', branch: 'release' }));
+  const field = await screen.findByRole('combobox', { name: 'Branch' }) as HTMLSelectElement;
+  expect(field.value).toBe('release');
+  expect([...field.options].map((o) => o.value)).toEqual(['release', 'main', 'dev', ' other']);
+});

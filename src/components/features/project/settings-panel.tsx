@@ -1,10 +1,11 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input, CODE_FIELD_PROPS } from '@/components/ui/input';
+import { BranchField, useRepoBranches } from '@/components/features/branch-field';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
@@ -42,6 +43,12 @@ export function SettingsPanel({
   const [type, setType] = useState<FrameworkType>(framework);
   const [branch, setBranch] = useState(project.branch ?? 'main');
   const [saving, setSaving] = useState(false);
+
+  const { branches, load: loadBranches } = useRepoBranches();
+  const repoUrl = isOneClick || !isGitSource(project.source) ? '' : project.githubUrl ?? '';
+  useEffect(() => {
+    void loadBranches(repoUrl);
+  }, [loadBranches, repoUrl]);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saveSuccess, setSaveSuccess] = useState(false);
 
@@ -213,14 +220,7 @@ export function SettingsPanel({
                   <Label htmlFor="settings-branch">Branch</Label>
                   <div className="flex items-center gap-2">
                     <GitBranch className="h-4 w-4 text-muted-foreground shrink-0" />
-                    <Input
-                      id="settings-branch"
-                      {...CODE_FIELD_PROPS}
-                      value={branch}
-                      onChange={(e) => setBranch(e.target.value)}
-                      placeholder="main"
-                      maxLength={100}
-                    />
+                    <BranchField id="settings-branch" value={branch} onChange={setBranch} branches={branches} />
                   </div>
                   <p className="text-xs text-muted-foreground">The git branch to deploy. Changing this and redeploying will switch to the new branch.</p>
                 </div>

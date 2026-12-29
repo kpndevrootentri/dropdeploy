@@ -19,6 +19,7 @@ import { apiRequest } from '@/lib/api-request';
 import { fetchOrLogin } from '@/lib/fetch-or-login';
 import { cn } from '@/lib/utils';
 import { sourceOfRepoUrl, type GitSource } from '@/lib/git-url';
+import { BranchField, useRepoBranches } from '@/components/features/branch-field';
 import { PROJECT_TYPES, type ProjectType as FrameworkType } from '@/types/project.types';
 import { Github, Loader2, CheckCircle2, ChevronDown, AlertCircle, Plus, Wand2 } from 'lucide-react';
 
@@ -60,9 +61,15 @@ export function CreateProjectForm({ onSuccess, className, embedded = false, guid
   const [repoUrl, setRepoUrl] = useState('');
   const [selectedRepoName, setSelectedRepoName] = useState('');
   const [branch, setBranch] = useState('main');
+  const { branches, url: branchesUrl, loading: branchesLoading, load: loadBranches } = useRepoBranches();
+  // The URL the branch list belongs to, and the branch chosen by hand for it, if any.
+  const branchUrl = useRef('');
+  const branchChosen = useRef(false);
+  const chosenBranch = useRef('');
   const { pending, error, setError, createAndDeploy } = useCreateAndDeploy(onSuccess);
 
   const [detecting, setDetecting] = useState(false);
+  const detection = useRef(0);
   const [detectedType, setDetectedType] = useState<FrameworkType | null>(null);
   // Detection refused the stored token: offer the repo picker's Reconnect.
   const [reconnect, setReconnect] = useState<{ message: string; provider: GitSource } | null>(null);
@@ -113,7 +120,8 @@ export function CreateProjectForm({ onSuccess, className, embedded = false, guid
   const triggerDetection = useCallback(async (url: string, branchVal: string): Promise<void> => {
     const trimmedUrl = url.trim();
     if (!trimmedUrl) { setReconnect(null); return; }
-    if (detecting) return;
+    // Only the latest detection counts: the branch can change while one is running.
+    const run = ++detection.current;
     setDetecting(true);
     try {
       const res = await fetchOrLogin('/api/detect-type', {
@@ -121,6 +129,7 @@ export function CreateProjectForm({ onSuccess, className, embedded = false, guid
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ repoUrl: trimmedUrl, branch: branchVal.trim() || 'main' }),
       });
+      if (run !== detection.current) return;
       if (!res.ok) {
         const data = await res.json().catch(() => null) as { error?: { code?: string; message?: string } } | null;
         // Replaced only by an answer: hiding it while detecting would drop a click on Reconnect that blurred the URL.
@@ -131,6 +140,7 @@ export function CreateProjectForm({ onSuccess, className, embedded = false, guid
       }
       setReconnect(null);
       const data = await res.json() as { data?: { type: FrameworkType; confidence: string; hasStaticExport?: boolean } };
+      if (run !== detection.current) return;
       const result = data.data;
       if (result && result.confidence !== 'low') {
         setDetectedType(result.type);
@@ -142,14 +152,45 @@ export function CreateProjectForm({ onSuccess, className, embedded = false, guid
         }
       }
     } catch { /* non-fatal */ }
-    finally { setDetecting(false); }
-  }, [detecting]);
+    finally { if (run === detection.current) setDetecting(false); }
+  }, []);
+
+  /** Lists the URL's branches, selects its default, then detects the framework on the selected branch. */
+  const loadRepo = useCallback(async (url: string, branchVal: string): Promise<void> => {
+    const trimmedUrl = url.trim();
+    if (trimmedUrl === branchUrl.current) { void triggerDetection(trimmedUrl, branchVal); return; }
+    let selected = branchVal;
+    if (branchUrl.current) {
+      branchChosen.current = false;
+      selected = 'main';
+      setBranch(selected);
+    }
+    branchUrl.current = trimmedUrl;
+    const repo = await loadBranches(trimmedUrl);
+    if (branchUrl.current !== trimmedUrl) return;
+    if (repo && !branchChosen.current) {
+      selected = repo.defaultBranch;
+      setBranch(selected);
+    }
+    // A branch typed or picked while the list loaded is the one to detect on.
+    void triggerDetection(trimmedUrl, branchChosen.current ? chosenBranch.current : selected);
+  }, [loadBranches, triggerDetection]);
+
+  const chooseBranch = (value: string): void => {
+    branchChosen.current = true;
+    chosenBranch.current = value;
+    setBranch(value);
+    // A picked branch is detected at once; a typed one on leaving the field's URL, as before.
+    if (branches.includes(value)) void triggerDetection(repoUrl, value);
+  };
 
   // Also on close: a sign-in that finished without its message still replaced the token.
   const detectAfterReconnect = useCallback((): void => {
     void fetchProviders();
-    void triggerDetection(repoUrl, branch);
-  }, [fetchProviders, triggerDetection, repoUrl, branch]);
+    // The lookup that was refused left no list, so ask again.
+    branchUrl.current = '';
+    void loadRepo(repoUrl, branch);
+  }, [fetchProviders, loadRepo, repoUrl, branch]);
   const reconnectFlow = useGitConnect(detectAfterReconnect, detectAfterReconnect);
 
   const handleRepoSelect = useCallback((repo: { name: string; url: string; defaultBranch: string }): void => {
@@ -160,25 +201,32 @@ export function CreateProjectForm({ onSuccess, className, embedded = false, guid
     if (!name) setName(repo.name);
     setView('form');
     setPickerProvider(null);
-    void triggerDetection(resolvedUrl, repo.defaultBranch);
-  }, [name, triggerDetection]);
+    branchChosen.current = false;
+    branchUrl.current = '';
+    void loadRepo(resolvedUrl, repo.defaultBranch);
+  }, [name, loadRepo]);
 
   const clearSelectedRepo = (): void => {
     setRepoUrl('');
     setSelectedRepoName('');
     setDetectedType(null);
     setReconnect(null);
+    setBranch('main');
+    branchUrl.current = '';
+    branchChosen.current = false;
+    void loadBranches('');
   };
 
   const handleUrlBlur = useCallback((): void => {
-    void triggerDetection(repoUrl, branch);
-  }, [triggerDetection, repoUrl, branch]);
+    void loadRepo(repoUrl, branch);
+  }, [loadRepo, repoUrl, branch]);
 
   const handleSubmit = (e: React.FormEvent): void => {
     e.preventDefault();
     setError(null);
     if (name.trim().length < 3) { setError('Project name must be at least 3 characters'); return; }
     if (!repoUrl.trim()) { setError('Repository URL is required'); return; }
+    if (branchesLoading) { setError('Still reading the repository’s branches. Try again in a moment.'); return; }
     void createAndDeploy(() => ({
       name: name.trim(),
       description: description.trim() || undefined,
@@ -339,14 +387,7 @@ export function CreateProjectForm({ onSuccess, className, embedded = false, guid
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="branch" className="text-xs text-muted-foreground">Branch</Label>
-            <Input
-              id="branch"
-              {...CODE_FIELD_PROPS}
-              value={branch}
-              onChange={(e) => setBranch(e.target.value)}
-              placeholder="main"
-              maxLength={100}
-            />
+            <BranchField key={branchesUrl} id="branch" value={branch} onChange={chooseBranch} branches={repoUrl.trim() === branchesUrl ? branches : []} />
           </div>
         </div>
 
