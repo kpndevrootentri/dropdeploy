@@ -133,3 +133,11 @@ it.each([
 ])('claimsFetchMetadata(%s) is %s', (ua, expected) => {
   expect(claimsFetchMetadata(ua)).toBe(expected);
 });
+
+it('reads a padded user agent quickly', () => {
+  // Big enough that the uncapped scan, quadratic in length, takes about a second.
+  const ua = `Version/1.1 ${'Version/1.1 '.repeat(14000)}`;
+  const start = performance.now();
+  expect(claimsFetchMetadata(ua)).toBe(false);
+  expect(performance.now() - start).toBeLessThan(50);
+});

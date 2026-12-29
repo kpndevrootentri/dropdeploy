@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { serveStaticFile } from '@/lib/static-serve';
+import { rewriteHtmlPaths, serveStaticFile } from '@/lib/static-serve';
 
 async function site(files: Record<string, string>): Promise<string> {
   const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'site-'));
@@ -50,6 +50,14 @@ describe('serveStaticFile', () => {
     it('resolves directory routes, with or without a trailing slash', async () => {
       expect(await get(dir, '/blog')).toMatchObject({ status: 200, body: 'blog' });
       expect(await get(dir, '/blog/')).toMatchObject({ status: 200, body: 'blog' });
+      expect(await get(dir, '//blog///')).toMatchObject({ status: 200, body: 'blog' });
+    });
+
+    it('handles a path ending in a long run of slashes quickly', async () => {
+      await get(dir, '/about');
+      const start = performance.now();
+      expect(await get(dir, `/a${'/'.repeat(16000)}x/`)).toMatchObject({ status: 404 });
+      expect(performance.now() - start).toBeLessThan(50);
     });
 
     it("serves the site's own 404 page with status 404", async () => {
@@ -127,5 +135,22 @@ describe('serveStaticFile', () => {
       expect(file).toBeNull();
       expect(body).toContain('src="/api/proxy/shop/app.js"');
     });
+  });
+});
+
+describe('rewriteHtmlPaths', () => {
+  it('adds a <base> after the first <head ...> and prefixes root-relative paths', () => {
+    expect(rewriteHtmlPaths('<html><head lang="en"><script src="/a.js"></script></head><header>x</header>', 's'))
+      .toBe('<html><head lang="en">\n  <base href="/api/proxy/s/"><script src="/api/proxy/s/a.js"></script></head><header>x</header>');
+    expect(rewriteHtmlPaths('<header><a href="/x">x</a></header>', 's')).toBe('<header><a href="/api/proxy/s/x">x</a></header>');
+    expect(rewriteHtmlPaths('<head', 's')).toBe('<head');
+  });
+
+  it('takes linear time on many <head with no >', () => {
+    // The old regex takes about a second here (and minutes at 10x); keep it small so a regression fails fast.
+    const html = '<head '.repeat(20_000);
+    const start = performance.now();
+    expect(rewriteHtmlPaths(html, 's')).toBe(html);
+    expect(performance.now() - start).toBeLessThan(250);
   });
 });

@@ -100,7 +100,8 @@ export function claimsFetchMetadata(ua: string): boolean {
   if (chrome) return Number(chrome[1]) >= 76;
   const firefox = /Firefox\/(\d+)/.exec(ua);
   if (firefox) return Number(firefox[1]) >= 90;
-  const safari = /Version\/(\d+)\.(\d+).*Safari\//.exec(ua);
+  // Real user agents are short; the cap keeps a padded one from making this scan slow.
+  const safari = /Version\/(\d+)\.(\d+).*Safari\//.exec(ua.slice(0, 512));
   if (safari) return Number(safari[1]) > 16 || (Number(safari[1]) === 16 && Number(safari[2]) >= 4);
   return false;
 }
