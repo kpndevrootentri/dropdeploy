@@ -22,7 +22,8 @@
   "mcpName": "io.github.kpndevrootentri/entrify",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/kpndevrootentri/entrify-cli.git"
+    "url": "git+https://github.com/kpndevrootentri/dropdeploy.git",
+    "directory": "plugin"
   },
   "type": "module",
   "bin": {
