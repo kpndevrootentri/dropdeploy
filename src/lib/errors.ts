@@ -75,3 +75,9 @@ export class QuotaExceededError extends AppError {
     super('QUOTA_EXCEEDED', message, 403);
   }
 }
+
+export class ServiceUnavailableError extends AppError {
+  constructor(message: string = 'The server is busy. Try again in a moment.') {
+    super('SERVICE_UNAVAILABLE', message, 503);
+  }
+}

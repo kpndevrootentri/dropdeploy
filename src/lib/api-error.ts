@@ -1,14 +1,23 @@
 import { NextResponse } from 'next/server';
 import { ZodError } from 'zod';
-import { AppError } from '@/lib/errors';
+import { AppError, ServiceUnavailableError } from '@/lib/errors';
 import { createLogger } from '@/lib/logger';
 
 const log = createLogger('api');
+
+// Prisma could not start a transaction in time (P2028) or get a pool connection (P2024): load, not a bug.
+const PRISMA_BUSY_CODES = new Set(['P2028', 'P2024']);
 
 /**
  * Central API error handler. Returns appropriate status and body.
  */
 export function handleApiError(error: unknown): NextResponse<unknown> {
+  const prismaCode = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined;
+  if (typeof prismaCode === 'string' && PRISMA_BUSY_CODES.has(prismaCode)) {
+    log.warn('Database busy', { code: prismaCode });
+    error = new ServiceUnavailableError();
+  }
+
   if (error instanceof AppError) {
     return NextResponse.json(
       {

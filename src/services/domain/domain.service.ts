@@ -110,6 +110,12 @@ export interface IDomainService {
   runCheck(domain: CustomDomain): Promise<CheckResult>;
 }
 
+function quotaExceeded(quota: number): QuotaExceededError {
+  return new QuotaExceededError(
+    quota === 0 ? 'Custom domains are not included in your plan' : `You have used all ${quota} of your custom domains`,
+  );
+}
+
 export class DomainService implements IDomainService {
   constructor(
     private readonly domainRepo: IDomainRepository,
@@ -148,7 +154,7 @@ export class DomainService implements IDomainService {
       throw err;
     }
 
-    await this.assertQuota(ownerId);
+    const quota = await this.assertQuota(ownerId);
 
     // A pre-check gives a clear message; the unique index below is what
     // actually prevents two projects racing for the same hostname.
@@ -167,19 +173,21 @@ export class DomainService implements IDomainService {
       );
     }
 
-    let created: CustomDomain;
+    let created: CustomDomain | null;
     try {
       created = await this.domainRepo.create({
         hostname,
         projectId,
         verificationToken: randomBytes(VERIFICATION_TOKEN_BYTES).toString('base64url'),
-      });
+      }, ownerId, quota);
     } catch (err) {
       if (typeof err === 'object' && err !== null && (err as { code?: string }).code === 'P2002') {
         throw new ConflictError('That domain is already claimed by another project');
       }
       throw err;
     }
+    // The pre-check above gives the clear message; this catches parallel adds that all passed it.
+    if (!created) throw quotaExceeded(quota);
 
     await invalidateHost(hostname);
     await this.audit('domain.add', hostname, ownerId, projectId);
@@ -620,18 +628,14 @@ export class DomainService implements IDomainService {
     return domain;
   }
 
-  private async assertQuota(ownerId: string): Promise<void> {
+  /** Returns the user's quota. */
+  private async assertQuota(ownerId: string): Promise<number> {
     const user = await this.userRepo.findById(ownerId);
     if (!user) throw new NotFoundError('User');
 
     const used = await this.domainRepo.countByUser(ownerId);
-    if (used >= user.domainQuota) {
-      throw new QuotaExceededError(
-        user.domainQuota === 0
-          ? 'Custom domains are not included in your plan'
-          : `You have used all ${user.domainQuota} of your custom domains`,
-      );
-    }
+    if (used >= user.domainQuota) throw quotaExceeded(user.domainQuota);
+    return user.domainQuota;
   }
 
   /** Evicts every hostname on a project, plus any extra hosts passed in. */

@@ -24,13 +24,13 @@ function setup() {
     rows.find((r) => r.id === id)!.lastUsedAt = now;
   });
   const repo: IApiTokenRepository = {
-    create: async (data) => {
+    create: async (data, limit, now) => {
+      const active = rows.filter((r) => r.userId === data.userId && !r.revokedAt && (!r.expiresAt || r.expiresAt > now)).length;
+      if (active >= limit) return null;
       const row: Row = { ...data, id: `t${rows.length + 1}`, lastUsedAt: null, revokedAt: null, createdAt: new Date() };
       rows.push(row);
       return toRecord(row);
     },
-    countActive: async (userId, now) =>
-      rows.filter((r) => r.userId === userId && !r.revokedAt && (!r.expiresAt || r.expiresAt > now)).length,
     listByUser: async (userId) => rows.filter((r) => r.userId === userId).map(toRecord),
     revoke: async (userId, id, now) => {
       const row = rows.find((r) => r.id === id && r.userId === userId);

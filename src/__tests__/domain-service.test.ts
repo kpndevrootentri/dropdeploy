@@ -84,7 +84,8 @@ function harness(opts: {
     listByProject: jest.fn(async (pid) => [...store.values()].filter((d) => d.projectId === pid)),
     countByUser: jest.fn<Promise<number>, [string]>(async () => store.size),
     countByUsers: jest.fn(async () => new Map()),
-    create: jest.fn(async (data) => {
+    create: jest.fn(async (data, _userId, quota) => {
+      if (store.size >= quota) return null;
       const created = makeDomain({ id: `domain-${store.size + 1}`, ...data });
       store.set(created.id, created);
       return created;
@@ -261,6 +262,13 @@ describe('add', () => {
     await expect(service.add(PROJECT_ID, OWNER_ID, { hostname: 'two.com' })).rejects.toThrow(
       QuotaExceededError,
     );
+  });
+
+  it('refuses the add when the atomic create finds the quota used up after the pre-check', async () => {
+    const { service, domainRepo } = harness({ domainQuota: 1 });
+    domainRepo.create.mockResolvedValueOnce(null);
+    await expect(service.add(PROJECT_ID, OWNER_ID, { hostname: 'two.com' })).rejects.toThrow(QuotaExceededError);
+    expect(domainRepo.create).toHaveBeenCalledWith(expect.objectContaining({ hostname: 'two.com' }), OWNER_ID, 1);
   });
 
   it('refuses every mutation while the feature flag is off', async () => {
