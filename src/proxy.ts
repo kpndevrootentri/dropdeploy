@@ -166,23 +166,12 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   if (pathname !== '/' && pathname.endsWith('/')) {
     // A plain URL: NextURL re-appends the slash it was parsed with.
     const url = new URL(request.url);
-    url.pathname = pathname.replace(/\/+$/, '') || '/';
+    url.pathname = pathname.replace(/(?<!\/)\/+$/, '') || '/';
     return NextResponse.redirect(url, 308);
   }
 
-  // Static assets must never be redirected — the browser needs them to render any page,
-  // including /reset-password. Without this, mustResetPassword users would receive an
-  // HTML redirect instead of JS chunks, causing "Unexpected token '<'" errors.
-  if (
-    pathname.startsWith('/_next/static') ||
-    pathname.startsWith('/_next/image') ||
-    ['/favicon.ico', '/icon.svg', '/apple-icon.png', '/opengraph-image.png'].includes(pathname)
-  ) {
-    return NextResponse.next();
-  }
-
-  // Every path, not only /api/: Next's router decodes the path before matching a
-  // route, so a form posting to /%61pi/tokens still reaches /api/tokens.
+  // Every path, not only /api/, static assets included: Next's router decodes the
+  // path before matching a route, so a form posting to /%61pi/tokens still reaches /api/tokens.
   if (
     isForeignOriginMutation(
       request.method,
@@ -195,6 +184,17 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
       { success: false, error: { code: 'FORBIDDEN', message: 'Cross-origin request refused' } },
       { status: 403 },
     );
+  }
+
+  // Static assets must never be redirected — the browser needs them to render any page,
+  // including /reset-password. Without this, mustResetPassword users would receive an
+  // HTML redirect instead of JS chunks, causing "Unexpected token '<'" errors.
+  if (
+    pathname.startsWith('/_next/static') ||
+    pathname.startsWith('/_next/image') ||
+    ['/favicon.ico', '/icon.svg', '/apple-icon.png', '/opengraph-image.png'].includes(pathname)
+  ) {
+    return NextResponse.next();
   }
 
   // For API routes: inject request ID and pass through (no auth redirect needed here)
