@@ -113,6 +113,13 @@ describe('one-click WordPress image', () => {
     expect(ONE_CLICK_WORDPRESS_CONFIG).toContain("define('WP_MAX_MEMORY_LIMIT', '128M');");
   });
 
+  it('turns off keep-alive in both WordPress images so idle proxy connections never hold a worker', () => {
+    // In conf-enabled, which apache2.conf includes after its own "KeepAlive On", so this line wins.
+    const inConfEnabled = /'KeepAlive Off' \\\n(?:\s+'[^\n]*' \\\n)*\s+> \/etc\/apache2\/conf-enabled\/dropdeploy\.conf/;
+    expect(files.Dockerfile).toMatch(inConfEnabled);
+    expect(DOCKERFILE_TEMPLATES.WORDPRESS).toMatch(inConfEnabled);
+  });
+
   it('leaves the repo WordPress image at 6 workers and the default wp-admin limit', () => {
     expect(DOCKERFILE_TEMPLATES.WORDPRESS).toContain("'  MaxRequestWorkers 6' \\");
     expect(WORDPRESS_CONFIG).not.toContain('WP_MAX_MEMORY_LIMIT');

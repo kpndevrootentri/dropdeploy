@@ -122,6 +122,8 @@ export const wordpressServerConfig = (maxRequestWorkers: number, uploadsDir: str
   ` && printf '%s\\n' \\`,
   ...[
     'ServerName localhost',
+    // Only our proxy connects, from this host; an idle kept-alive connection holds a worker for 5s and stalls pages with many files.
+    'KeepAlive Off',
     '<IfModule mpm_prefork_module>',
     '  StartServers 1',
     '  MinSpareServers 1',
