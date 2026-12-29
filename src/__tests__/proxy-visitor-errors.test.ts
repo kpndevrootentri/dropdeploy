@@ -4,6 +4,7 @@ const findFirst = jest.fn();
 const mockServeStaticFile = jest.fn();
 const verifySiteSession = jest.fn();
 const canView = jest.fn();
+const needsVerifiedEmail = jest.fn(async () => false);
 const mockConfig: Record<string, string | undefined> = {
   BASE_DOMAIN: 'app.test',
   NODE_ENV: 'production',
@@ -18,7 +19,10 @@ jest.mock('@/lib/prisma', () => ({
 }));
 jest.mock('@/lib/config', () => ({ getConfig: () => mockConfig }));
 jest.mock('@/lib/static-serve', () => ({ serveStaticFile: (...args: unknown[]) => mockServeStaticFile(...args) }));
-jest.mock('@/services/project-access', () => ({ projectAccessService: { canView: (...args: unknown[]) => canView(...args) } }));
+jest.mock('@/services/project-access', () => ({ projectAccessService: {
+  canView: (...args: unknown[]) => canView(...args),
+  needsVerifiedEmail: (...args: unknown[]) => needsVerifiedEmail(...(args as [])),
+} }));
 jest.mock('@/services/auth', () => ({ authService: { verifySiteSession: (...args: unknown[]) => verifySiteSession(...args) } }));
 
 import { GET } from '@/app/api/proxy/[slug]/[[...path]]/route';
@@ -122,6 +126,19 @@ describe('proxy error responses for visitors', () => {
     const html = await res.text();
     expect(html).toContain("You don't have access to this site. Ask its owner to add you.");
     expect(html).not.toContain('class="btn"');
+  });
+
+  it('tells a listed visitor whose email is not verified to verify it, linking to Forgot password', async () => {
+    findFirst.mockResolvedValue(site({ isPrivate: true }));
+    verifySiteSession.mockResolvedValue({ userId: 'm1', email: 'm@x.test', role: 'USER', mustResetPassword: false });
+    canView.mockResolvedValue(false);
+    needsVerifiedEmail.mockResolvedValueOnce(true);
+    const res = await open(undefined, { cookie: 'site-view=tok' });
+    expect(res.status).toBe(401);
+    const html = await res.text();
+    expect(html).toContain('your email is not verified yet');
+    expect(html).toContain('href="https://dash.test/forgot-password">Forgot password</a>');
+    expect(html).not.toContain('Ask its owner to add you');
   });
 
   it('sends a visitor who must still set a password to sign in', async () => {

@@ -55,7 +55,8 @@ export type SiteRoute = Prisma.DeploymentGetPayload<{ select: typeof SITE_ROUTE_
 /** The live deployment for a slug, or null when it has none. */
 export const cachedSiteRoute = memo<SiteRoute>();
 
-type SiteAccess = { signedIn: boolean; authorized: boolean };
+/** unverified: denied, but on the access list with an email not verified yet. */
+type SiteAccess = { signedIn: boolean; authorized: boolean; unverified?: boolean };
 type SiteProject = { id: string; userId: string; cohortId: string | null };
 
 const siteAccess = memo<SiteAccess>();

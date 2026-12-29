@@ -44,7 +44,7 @@ const cohorts = (member: object | null = null) => new CohortService(
     removeProject: async () => true, moveProject: async () => true,
     listActiveMemberships: async () => [{ role: 'STUDENT', cohortId: 'c1', cohort: batch }],
   } as never,
-  { ...users, findByEmail: async () => ({ id: 'm1', email: 'm@x.test', mustResetPassword: false, suspendedAt: null }) } as never,
+  { ...users, findByEmail: async () => ({ id: 'm1', email: 'm@x.test', mustResetPassword: false, suspendedAt: null, emailVerifiedAt: new Date() }) } as never,
   { findById: async () => ({ ...project, cohortId: null }) } as never,
   {} as never,
   { create: async () => ({}) } as never,

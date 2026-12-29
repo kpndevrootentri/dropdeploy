@@ -25,10 +25,12 @@ const cohort = (over: Record<string, unknown> = {}) => ({
 });
 
 // Every row keeps id and email: error messages interpolate the email.
-const MENTOR_ACCOUNTS: Record<string, { id: string; email: string; mustResetPassword: boolean; suspendedAt: Date | null }> = {
-  'mentor@entri.me': { id: 'm1', email: 'mentor@entri.me', mustResetPassword: false, suspendedAt: null },
-  'invited@entri.me': { id: 'm2', email: 'invited@entri.me', mustResetPassword: true, suspendedAt: null },
-  'suspended@entri.me': { id: 'm3', email: 'suspended@entri.me', mustResetPassword: false, suspendedAt: new Date() },
+const VERIFIED = new Date('2026-01-01');
+const MENTOR_ACCOUNTS: Record<string, { id: string; email: string; mustResetPassword: boolean; suspendedAt: Date | null; emailVerifiedAt: Date | null }> = {
+  'mentor@entri.me': { id: 'm1', email: 'mentor@entri.me', mustResetPassword: false, suspendedAt: null, emailVerifiedAt: VERIFIED },
+  'invited@entri.me': { id: 'm2', email: 'invited@entri.me', mustResetPassword: true, suspendedAt: null, emailVerifiedAt: null },
+  'suspended@entri.me': { id: 'm3', email: 'suspended@entri.me', mustResetPassword: false, suspendedAt: new Date(), emailVerifiedAt: VERIFIED },
+  'unverified@entri.me': { id: 'm4', email: 'unverified@entri.me', mustResetPassword: false, suspendedAt: null, emailVerifiedAt: null },
 };
 
 function setup(opts: {
@@ -178,6 +180,7 @@ describe('managing batches', () => {
   it.each([
     ['an invited account that never chose a password', 'invited@entri.me', 'invited@entri.me has not set their own password yet'],
     ['a suspended account', 'suspended@entri.me', 'suspended@entri.me is suspended'],
+    ['an account whose email is not verified', 'unverified@entri.me', 'unverified@entri.me has not verified their email'],
   ])('refuses %s as a mentor', async (_case, email, message) => {
     const { service, repo, adminActions } = setup();
     await expect(service.addMentor('c1', email, 'admin')).rejects.toThrow(message);

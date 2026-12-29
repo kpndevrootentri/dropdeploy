@@ -1,8 +1,11 @@
+jest.mock('@/lib/config', () => ({ ...jest.requireActual('@/lib/config'), getConfig: () => ({ NEXT_PUBLIC_APP_URL: 'https://app.example.com' }) }));
+
 import { InviteService, INVALID_INVITE_MESSAGE, INVITE_TTL_MS, hashInviteToken } from '@/services/invite/invite.service';
 import type { IInviteRepository } from '@/repositories/invite.repository';
 import type { IUserRepository } from '@/repositories/user.repository';
+import type { OutgoingEmail } from '@/services/email';
 
-interface Row { userId: string; tokenHash: string; expiresAt: Date; usedAt: Date | null }
+interface Row { userId: string; tokenHash: string; expiresAt: Date; usedAt: Date | null; deliveredByEmail: boolean }
 
 /** Mirrors InviteRepository: consume succeeds only for an unused, unexpired hash. */
 function setup() {
@@ -10,22 +13,34 @@ function setup() {
   const invites: IInviteRepository = {
     replaceUnused: async (data) => {
       rows.splice(0, rows.length, ...rows.filter((r) => r.userId !== data.userId || r.usedAt));
-      rows.push({ ...data, usedAt: null });
+      rows.push({ ...data, usedAt: null, deliveredByEmail: false });
     },
     add: async (data) => {
-      rows.push({ ...data, usedAt: null });
+      rows.push({ deliveredByEmail: false, ...data, usedAt: null });
+    },
+    markEmailed: async (tokenHash) => {
+      for (const r of rows) if (r.tokenHash === tokenHash) r.deliveredByEmail = true;
     },
     isLive: async (tokenHash, now) => rows.some((r) => r.tokenHash === tokenHash && !r.usedAt && r.expiresAt > now),
     consume: async (tokenHash, now) => {
       const row = rows.find((r) => r.tokenHash === tokenHash && !r.usedAt && r.expiresAt > now);
       if (!row) return null;
       row.usedAt = now;
-      return row.userId;
+      return { userId: row.userId, deliveredByEmail: row.deliveredByEmail };
     },
   };
-  const users = { setPassword: jest.fn(async () => ({})) };
-  const service = new InviteService(invites, users as unknown as IUserRepository);
-  return { service, rows, users };
+  const users = {
+    setPassword: jest.fn(async () => ({})),
+    findByEmail: jest.fn(async (email: string) => ({ id: 'u1', email, suspendedAt: null })),
+  };
+  const email = {
+    send: jest.fn<Promise<boolean>, [OutgoingEmail]>(async () => true),
+    canSendReset: jest.fn(async () => true),
+  };
+  const service = new InviteService(invites, users as unknown as IUserRepository, email);
+  /** The raw token from the last email sent. */
+  const emailedToken = (): string => /\/invite\/(\S+)/.exec(email.send.mock.calls.at(-1)![0].text)![1];
+  return { service, rows, users, email, emailedToken };
 }
 
 describe('InviteService', () => {
@@ -38,12 +53,38 @@ describe('InviteService', () => {
     expect(rows[0].expiresAt.getTime() - Date.now()).toBeGreaterThan(INVITE_TTL_MS - 5_000);
   });
 
+  it('marks the email verified when a password is set from a forgot-password email', async () => {
+    const { service, users, emailedToken } = setup();
+    await service.requestReset('dev@entri.me');
+    await service.accept(emailedToken(), 'chosen-password');
+    expect(users.setPassword).toHaveBeenCalledWith('u1', expect.stringMatching(/^\$2[aby]\$/), false, { emailVerified: true });
+  });
+
+  it('marks the email verified for an invite link that was emailed, even if it was also shown to an admin', async () => {
+    const { service, users } = setup();
+    const token = await service.issue('u1');
+    expect(await service.sendLink('dev@entri.me', token, 'invite')).toBe(true);
+    await service.accept(token, 'chosen-password');
+    expect(users.setPassword).toHaveBeenCalledWith('u1', expect.any(String), false, { emailVerified: true });
+  });
+
+  it('does not mark the email verified for a link that was only shown on screen, or whose email failed', async () => {
+    const { service, users, email } = setup();
+    const shown = await service.issue('u1');
+    await service.accept(shown, 'chosen-password');
+    email.send.mockResolvedValue(false);
+    const failed = await service.issue('u2');
+    expect(await service.sendLink('other@entri.me', failed, 'invite')).toBe(false);
+    await service.accept(failed, 'chosen-password');
+    expect(users.setPassword.mock.calls.map((c) => (c as unknown[])[3])).toEqual([{ emailVerified: false }, { emailVerified: false }]);
+  });
+
   it('sets the password exactly once, then rejects the same link', async () => {
     const { service, users } = setup();
     const token = await service.issue('u1');
     await service.accept(token, 'chosen-password');
     expect(users.setPassword).toHaveBeenCalledTimes(1);
-    expect(users.setPassword).toHaveBeenCalledWith('u1', expect.stringMatching(/^\$2[aby]\$/), false);
+    expect(users.setPassword).toHaveBeenCalledWith('u1', expect.stringMatching(/^\$2[aby]\$/), false, { emailVerified: false });
 
     await expect(service.accept(token, 'another-password')).rejects.toThrow(INVALID_INVITE_MESSAGE);
     expect(users.setPassword).toHaveBeenCalledTimes(1);

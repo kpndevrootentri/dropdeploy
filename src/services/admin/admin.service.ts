@@ -54,6 +54,7 @@ export interface AdminUserRow {
   domainQuota: number;
   mustResetPassword: boolean;
   suspendedAt: Date | null;
+  emailVerifiedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
   /** Batches they are in now (membership not ended), newest joined first. */
@@ -73,6 +74,7 @@ const adminUserSelect = {
   domainQuota: true,
   mustResetPassword: true,
   suspendedAt: true,
+  emailVerifiedAt: true,
   createdAt: true,
   updatedAt: true,
   cohortMemberships: { where: currentMembership, orderBy: { joinedAt: 'desc' }, select: { role: true, cohort: { select: { name: true } } } },
