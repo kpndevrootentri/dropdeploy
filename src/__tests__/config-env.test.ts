@@ -44,6 +44,7 @@ describe('getConfig', () => {
       MAX_REPO_SIZE_MB: 300,
       MAX_REPO_FILES: 50_000,
       MAX_IMAGE_SIZE_MB: 2048,
+      SLIM_NEXT_IMAGES: true,
       DISK_ALERT_PERCENT: 85,
       LOG_LEVEL: 'info',
       ALLOW_PUBLIC_REGISTRATION: false,

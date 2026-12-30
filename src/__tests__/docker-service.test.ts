@@ -201,7 +201,7 @@ describe('buildImage', () => {
     expect(options).not.toHaveProperty('buildargs');
     expect(await fs.promises.readFile(path.join(tmp, 'Dockerfile'), 'utf8')).toBe(withCacheMounts(DOCKERFILE_TEMPLATES.NODEJS, null));
     expect(await fs.promises.readFile(path.join(tmp, '.dockerignore'), 'utf8')).toBe(
-      '# Entrify: keep secrets and git history out of the image\n.env*\n.git\n',
+      '# Entrify: keep secrets and git history out of the image\n.env*\n.git\nDockerfile\n.dockerignore\n',
     );
   });
 

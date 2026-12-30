@@ -46,6 +46,35 @@ const nodeInstall = (owner?: string): string => {
 const dataDir = (owner: string): string => `RUN mkdir -p /data && chown ${owner} /data`;
 
 /**
+ * Drops devDependencies in the Next.js builder once the build is done, so the runner stage copies
+ * only what the app needs while running, unless the built server code loads one of `devDeps`:
+ * Next.js leaves server-external packages (pg, mongoose, sharp, serverExternalPackages…) as a
+ * require from node_modules, and Turbopack's form is require("<pkg>-<hash>"). Prints one line
+ * saying which it did. `devDeps` must be plain npm names (planDevPrune checks), since they go into
+ * quoted shell words.
+ */
+export const withDevPrune = (dockerfile: string, devDeps: string[]): string => {
+  const patterns = devDeps.filter((dep) => !dep.startsWith('@types/')).flatMap((dep) =>
+    // Each in the other quote, as one shell word.
+    ['require(', 'import('].flatMap((call) => ['"', "'"].flatMap((q) => [q, '/', '-'].map((end) => {
+      const shellQuote = q === '"' ? "'" : '"';
+      return `${shellQuote}${call}${q}${dep}${end}${shellQuote}`;
+    }))));
+  const prune = 'npm prune --omit=dev && echo "Slim image: dev packages left out. If the app needs one while running, set KEEP_DEV_PACKAGES=1 under Env Vars."';
+  // An empty pattern list would make grep match every line.
+  if (patterns.length === 0) return dockerfile.replace('RUN npm run build\n', `RUN npm run build\nRUN ${prune}\n`);
+  const step = [
+    // .js only: source maps hold the original source, type-only imports included.
+    `RUN printf '%s\\n' ${patterns.join(' ')} > /tmp/dev-imports; \\`,
+    "    hit=$(find .next/server -type f \\( -name '*.js' -o -name '*.mjs' -o -name '*.cjs' \\) -exec grep -ohF -f /tmp/dev-imports {} + 2>/dev/null | head -n 1); \\",
+    '    if [ ! -d .next/server ]; then echo "Kept dev packages: the build made no .next/server to check."; \\',
+    '    elif [ -n "$hit" ]; then echo "Kept dev packages: the built server code loads one while running ($hit). List it under dependencies for a slim image."; \\',
+    `    else ${prune}; fi`,
+  ].join('\n');
+  return dockerfile.replace('RUN npm run build\n', `RUN npm run build\n${step}\n`);
+};
+
+/**
  * The platform's wp-config.php, written into the build context under this
  * name (a repo's own wp-config.php is never overwritten) and copied into the
  * image. A repo's wp-config.php is ignored: it holds MySQL settings.

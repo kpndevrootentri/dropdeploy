@@ -111,6 +111,8 @@ export interface IDeploymentRepository {
   hasDeployedStatus(projectId: string): Promise<boolean>;
   /** Commit of the newest DEPLOYED deployment created before `before`, or null. */
   findLastDeployedCommitBefore(projectId: string, before: Date): Promise<string | null>;
+  /** Whether the project's newest deployment that went live before `before` has `text` in its build log. */
+  lastDeployedLogContains(projectId: string, before: Date, text: string): Promise<boolean>;
   /** The deployment the proxy serves for this subdomain (a project's slug), or null. */
   findLiveDeployment(subdomain: string): Promise<Deployment | null>;
   /** Every container the proxy serves (live, not static), in one query. */
@@ -331,6 +333,17 @@ export class DeploymentRepository implements IDeploymentRepository {
       select: { commitHash: true },
     });
     return row?.commitHash ?? null;
+  }
+
+  async lastDeployedLogContains(projectId: string, before: Date, text: string): Promise<boolean> {
+    const row = await prisma.deployment.findFirst({
+      where: { projectId, status: 'DEPLOYED', createdAt: { lt: before } },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true },
+    });
+    if (!row) return false;
+    // Searched in the database, so the up-to-1 MB log is never read into memory.
+    return (await prisma.deployment.count({ where: { id: row.id, buildLog: { contains: text } } })) > 0;
   }
 
   async findLiveDeployment(subdomain: string): Promise<Deployment | null> {
