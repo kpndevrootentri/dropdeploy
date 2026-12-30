@@ -8,11 +8,12 @@ const user = (over: Record<string, unknown> = {}) => ({
 });
 
 function setup(opts: {
-  project?: unknown; showcase?: unknown; memberships?: unknown[]; mentor?: boolean; moved?: boolean; user?: unknown; rows?: unknown[];
+  project?: unknown; showcase?: unknown; memberships?: unknown[]; mentor?: boolean; moved?: boolean; user?: unknown; rows?: unknown[]; visible?: boolean;
 } = {}) {
   const showcases = {
     findByProjectId: jest.fn(async () => (opts.showcase === undefined ? showcase() : opts.showcase)),
     setReview: jest.fn(async () => opts.moved ?? true),
+    isHubVisible: jest.fn(async () => opts.visible ?? false),
   };
   const projects = { findById: jest.fn(async () => (opts.project === undefined ? project() : opts.project)) };
   const users = {
@@ -65,18 +66,33 @@ describe('HubService.submit', () => {
 
 describe('HubService.status', () => {
   it('allows submitting a ready draft', async () => {
-    expect(await setup().service.status('p1', 'learner')).toEqual({ canSubmit: true, reason: null });
+    expect(await setup().service.status('p1', 'learner')).toMatchObject({ canSubmit: true, reason: null });
   });
 
   it('gives the reason Submit would fail, e.g. after the student left the batch or it was archived', async () => {
     expect(await setup({ memberships: [] }).service.status('p1', 'learner'))
-      .toEqual({ canSubmit: false, reason: 'You are not a current student in this project’s batch' });
+      .toMatchObject({ canSubmit: false, reason: 'You are not a current student in this project’s batch' });
     expect(await setup({ showcase: null }).service.status('p1', 'learner'))
-      .toEqual({ canSubmit: false, reason: 'Save a short description and at least one tag first' });
+      .toMatchObject({ canSubmit: false, reason: 'Save a short description and at least one tag first' });
   });
 
   it('cannot submit what is already waiting or verified, with no reason to show', async () => {
-    expect(await setup({ showcase: showcase({ reviewStatus: 'SUBMITTED' }) }).service.status('p1', 'learner')).toEqual({ canSubmit: false, reason: null });
+    expect(await setup({ showcase: showcase({ reviewStatus: 'SUBMITTED' }) }).service.status('p1', 'learner')).toMatchObject({ canSubmit: false, reason: null });
+  });
+
+  it('says "listed" only when the hub shows it', async () => {
+    expect(await setup({ visible: true, showcase: showcase({ isPublished: true, reviewStatus: 'VERIFIED' }) }).service.status('p1', 'learner'))
+      .toMatchObject({ listed: true, listedReason: null });
+  });
+
+  it.each([
+    ['not published', {}, 'Publish the listing to show it on Explore'],
+    ['outside a batch', { project: project({ cohortId: null }), showcase: showcase({ isPublished: true }) }, 'Only projects in a batch can be verified, so this one can’t appear on Explore'],
+    ['waiting for a mentor', { showcase: showcase({ isPublished: true, reviewStatus: 'SUBMITTED' }) }, 'Waiting for mentor verification'],
+    ['verified without a public profile', { showcase: showcase({ isPublished: true, reviewStatus: 'VERIFIED' }) }, 'Turn on your public profile in Settings to show it on Explore'],
+    ['verified but stopped', { showcase: showcase({ isPublished: true, reviewStatus: 'VERIFIED' }), user: user({ publicProfileAt: new Date() }), project: project({ stoppedAt: new Date() }) }, 'The site is stopped, so it is hidden from Explore'],
+  ])('explains why an entry %s is not listed', async (_label, opts, listedReason) => {
+    expect(await setup(opts).service.status('p1', 'learner')).toMatchObject({ listed: false, listedReason });
   });
 
   it('hides projects the user does not own', async () => {

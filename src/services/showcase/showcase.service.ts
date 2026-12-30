@@ -6,6 +6,7 @@ import {
   type PagedShowcase,
   type FindPublishedOptions,
   type AdminShowcaseRow,
+  type Portfolio,
 } from '@/repositories/showcase.repository';
 import { projectRepository, type IProjectRepository } from '@/repositories/project.repository';
 import { auditLogRepository, type IAuditLogRepository } from '@/repositories/audit-log.repository';
@@ -115,6 +116,13 @@ export class ShowcaseService {
 
   async getPublished(opts?: FindPublishedOptions): Promise<PagedShowcase> {
     return this.showcaseRepo.findPublished(opts);
+  }
+
+  /** A learner's portfolio; 404 unless they turned on their public profile. */
+  async getPortfolio(handle: string): Promise<Portfolio> {
+    const portfolio = await this.showcaseRepo.findPortfolio(handle.toLowerCase());
+    if (!portfolio) throw new NotFoundError('Portfolio');
+    return portfolio;
   }
 
   async getPublicBySlug(slug: string): Promise<ShowcaseWithProject> {

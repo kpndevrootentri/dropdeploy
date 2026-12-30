@@ -11,7 +11,8 @@ import { getSessionFromCookies } from '@/lib/get-session';
 import { SITE_URL, jsonLdScriptProps } from '@/lib/json-ld';
 import { MAIN_CONTENT_ID } from '@/lib/main-content';
 import { formatDate } from '@/lib/utils';
-import { ArrowLeft, ExternalLink, Github, Globe, Mail } from 'lucide-react';
+import { ArrowLeft, BadgeCheck, Check, ExternalLink, Github, Globe, Mail } from 'lucide-react';
+import { HUB_CHECKS, authorName } from '@/lib/hub-checks';
 
 interface PageProps {
   params: Promise<{ slug: string }>;
@@ -52,7 +53,11 @@ export default async function ExploreToolPage({ params }: PageProps) {
   const fw = showcase.project.type as keyof typeof FRAMEWORK_CONFIG;
   const config = FRAMEWORK_CONFIG[fw] ?? FRAMEWORK_CONFIG.STATIC;
   const { Logo } = config;
-  const ownerHandle = showcase.project.user.handle;
+  const author = authorName(showcase.project.user);
+  const authorHandle = showcase.project.user.handle;
+  const byline = authorHandle
+    ? <Link href={`/u/${authorHandle}`} className="underline-offset-4 hover:underline">{author}</Link>
+    : author;
 
   const base = SITE_URL;
   const jsonLd = {
@@ -64,7 +69,7 @@ export default async function ExploreToolPage({ params }: PageProps) {
     operatingSystem: 'Web',
     ...(showcase.liveUrl ? { url: showcase.liveUrl } : {}),
     ...(showcase.publishedAt ? { datePublished: showcase.publishedAt.toISOString() } : {}),
-    author: { '@type': 'Person', name: ownerHandle },
+    author: { '@type': 'Person', name: author, ...(authorHandle ? { url: `${base}/u/${authorHandle}` } : {}) },
     sameAs: `${base}/explore/${showcase.project.slug}`,
   };
 
@@ -99,6 +104,10 @@ export default async function ExploreToolPage({ params }: PageProps) {
       </header>
 
       <main id={MAIN_CONTENT_ID} tabIndex={-1} className="max-w-3xl mx-auto px-4 py-12 space-y-8 scroll-mt-20 focus:outline-hidden">
+        <p className="inline-flex items-center gap-1.5 rounded-full border border-green-500/30 bg-green-50/50 px-3 py-1 text-xs font-medium text-green-700 dark:bg-green-950/20 dark:text-green-400">
+          <BadgeCheck className="h-3.5 w-3.5" aria-hidden />Verified by Entri
+        </p>
+
         {/* Tool header */}
         <div className="flex items-start gap-4">
           <div className="shrink-0 mt-1">
@@ -107,7 +116,7 @@ export default async function ExploreToolPage({ params }: PageProps) {
           <div className="min-w-0 flex-1 space-y-1">
             <h1 className="text-2xl font-bold tracking-tight">{showcase.project.name}</h1>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
-              <span>by {ownerHandle}</span>
+              <span>by {byline}</span>
               <span>&middot;</span>
               <span>{config.label}</span>
               {showcase.viewCount > 0 && (
@@ -166,6 +175,29 @@ export default async function ExploreToolPage({ params }: PageProps) {
           )}
         </div>
 
+        {/* Mentor checks */}
+        <section aria-labelledby="checks-heading" className="rounded-xl border p-5 space-y-3">
+          <div>
+            <h2 id="checks-heading" className="text-sm font-semibold">Checked by a mentor</h2>
+            {showcase.verifiedAt && (
+              <p className="text-sm text-muted-foreground">
+                {showcase.verifiedBy ? `${showcase.verifiedBy} verified` : 'Verified by Entri'} on {formatDate(showcase.verifiedAt)}.
+              </p>
+            )}
+          </div>
+          <ul className="grid gap-3 sm:grid-cols-2">
+            {HUB_CHECKS.filter((c) => showcase.reviewChecks.includes(c.key)).map((c) => (
+              <li key={c.key} className="flex items-start gap-2 text-sm">
+                <Check className="mt-0.5 h-4 w-4 shrink-0 text-green-600" aria-hidden />
+                <span>
+                  <span className="block font-medium">{c.label}</span>
+                  <span className="block text-xs text-muted-foreground">{c.hint}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+
         {/* Meta card */}
         <div className="rounded-xl border bg-muted/30 p-5 space-y-3">
           <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Details</p>
@@ -179,7 +211,7 @@ export default async function ExploreToolPage({ params }: PageProps) {
             </div>
             <div>
               <p className="text-xs text-muted-foreground mb-0.5">Built by</p>
-              <span>{ownerHandle}</span>
+              <span>{byline}</span>
             </div>
             {showcase.publishedAt && (
               <div>

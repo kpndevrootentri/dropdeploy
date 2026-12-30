@@ -20,8 +20,9 @@ jest.mock('@/services/showcase/showcase.service', () => ({
   showcaseService: {
     getPublished: async () => ({ items: [], total: 0 }),
     getPublicBySlug: async () => ({
-      project: { type: 'STATIC', name: 'Site', slug: 'site', user: { handle: 'ada' } },
+      project: { type: 'STATIC', name: 'Site', slug: 'site', user: { name: null, handle: 'ada' } },
       shortDescription: 'A site', tags: [], viewCount: 0, liveUrl: null, repoUrl: null, contactUrl: null, publishedAt: null,
+      verifiedAt: null, reviewChecks: [], verifiedBy: null,
     }),
   },
 }));

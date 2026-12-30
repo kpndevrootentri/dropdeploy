@@ -33,6 +33,10 @@ export interface HubStatus {
   canSubmit: boolean;
   /** Why Submit would fail; null when it would work or the entry is already waiting or verified. */
   reason: string | null;
+  /** On Explore right now, by the same rule the public pages use. */
+  listed: boolean;
+  /** Why it is not on Explore; null when it is. */
+  listedReason: string | null;
 }
 
 export interface ReviewView {
@@ -60,7 +64,7 @@ const consent = (on: boolean | undefined, current: Date | null): Date | null | u
 
 export class HubService {
   constructor(
-    private readonly showcases: Pick<IShowcaseRepository, 'findByProjectId' | 'setReview'>,
+    private readonly showcases: Pick<IShowcaseRepository, 'findByProjectId' | 'setReview' | 'isHubVisible'>,
     private readonly projects: Pick<IProjectRepository, 'findById'>,
     private readonly users: Pick<IUserRepository, 'findById' | 'updateProfile' | 'isHandleTaken'>,
     private readonly cohorts: Pick<CohortService, 'myMemberships' | 'canMentorView' | 'listProjects'>,
@@ -124,9 +128,23 @@ export class HubService {
 
   /** For the Publish tab: whether Submit would work right now, and why not. */
   async status(projectId: string, userId: string): Promise<HubStatus> {
-    const { showcase, blocker } = await this.submitState(projectId, userId);
+    const { project, showcase, blocker } = await this.submitState(projectId, userId);
     const waiting = showcase && !['DRAFT', 'CHANGES_REQUESTED'].includes(showcase.reviewStatus);
-    return { canSubmit: !blocker && !waiting, reason: blocker };
+    const listed = await this.showcases.isHubVisible(projectId);
+    return { canSubmit: !blocker && !waiting, reason: blocker, listed, listedReason: listed ? null : await this.hiddenReason(project, showcase) };
+  }
+
+  /** Why the hub hides an entry, in the order the owner would fix things. Mirrors HUB_VISIBLE. */
+  private async hiddenReason(project: Project, showcase: ProjectShowcase | null): Promise<string> {
+    if (!showcase?.isPublished) return 'Publish the listing to show it on Explore';
+    if (!project.cohortId) return 'Only projects in a batch can be verified, so this one can’t appear on Explore';
+    if (showcase.reviewStatus === 'SUBMITTED') return 'Waiting for mentor verification';
+    if (showcase.reviewStatus !== 'VERIFIED') return 'Submit it for mentor review to show it on Explore';
+    if (!(await this.users.findById(project.userId))?.publicProfileAt) return 'Turn on your public profile in Settings to show it on Explore';
+    if (project.isPrivate) return 'Make the project public to show it on Explore';
+    if (project.stoppedAt) return 'The site is stopped, so it is hidden from Explore';
+    if (project.unhealthySince) return 'The site is not responding, so it is hidden from Explore';
+    return 'Not on Explore right now';
   }
 
   /** The one place the submit rules live: the first one the project fails, or null. */

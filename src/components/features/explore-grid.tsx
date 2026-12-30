@@ -5,9 +5,10 @@ import Link from 'next/link';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { FRAMEWORK_CONFIG } from '@/components/ui/framework-logo';
-import { Globe, Loader2 } from 'lucide-react';
+import { BadgeCheck, Globe, Loader2 } from 'lucide-react';
 import type { ShowcaseWithProject } from '@/repositories/showcase.repository';
 import { TAG_LABELS, type ShowcaseTag } from '@/lib/showcase-tags';
+import { authorName } from '@/lib/hub-checks';
 
 const PAGE_SIZE = 12;
 
@@ -106,7 +107,6 @@ export function ExploreGrid({ initialItems, initialTotal, tag, q, cohortId }: Ex
           const fw = item.project.type as keyof typeof FRAMEWORK_CONFIG;
           const config = FRAMEWORK_CONFIG[fw] ?? FRAMEWORK_CONFIG.STATIC;
           const { Logo } = config;
-          const ownerHandle = item.project.user.handle;
 
           return (
             <Link
@@ -122,7 +122,7 @@ export function ExploreGrid({ initialItems, initialTotal, tag, q, cohortId }: Ex
                   <p className="font-semibold text-sm truncate group-hover:text-primary transition-colors">
                     {item.project.name}
                   </p>
-                  <p className="text-xs text-muted-foreground truncate">by {ownerHandle}</p>
+                  <p className="text-xs text-muted-foreground truncate">by {authorName(item.project.user)}</p>
                 </div>
               </div>
 
@@ -138,9 +138,10 @@ export function ExploreGrid({ initialItems, initialTotal, tag, q, cohortId }: Ex
                     </Badge>
                   ))}
                 </div>
-                {item.liveUrl && (
-                  <Globe className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                )}
+                <span className="flex shrink-0 items-center gap-2">
+                  <BadgeCheck className="h-3.5 w-3.5 text-green-600" aria-label="Verified by Entri" />
+                  {item.liveUrl && <Globe className="h-3.5 w-3.5 text-muted-foreground" />}
+                </span>
               </div>
             </Link>
           );
