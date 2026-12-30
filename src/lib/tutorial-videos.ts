@@ -22,6 +22,7 @@ export const TUTORIAL_VIDEO_GROUPS: TutorialVideoGroup[] = [
       { driveId: '1mIl9Ph1CYi1UlcPCucJNh3WUtuRMcony', title: 'Join your batch', duration: '2:33' },
       { driveId: '1dwpS11ewhrd7QswJQ4e76r_-hEiWS66I', title: 'Share your website: private or public', duration: '2:34' },
       { driveId: '1qa2oOWDbFxSLALTXY8BYEIUBEdiQSLIW', title: "See your website's visitor stats", duration: '3:00', docHref: '/docs/analytics' },
+      { driveId: '18hvpFzCbTMu6fyTW4pEqeuLmsv-5syCK', title: 'Delete a project', duration: '2:19' },
     ],
   },
   {
