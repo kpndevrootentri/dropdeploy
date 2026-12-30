@@ -65,6 +65,8 @@ export interface FindPublishedOptions {
   q?: string;
   /** Only projects in this batch. Callers check the viewer may see it (CohortService.exploreFilter). */
   cohortId?: string;
+  /** Only projects from batches linked to this course. */
+  courseId?: string;
 }
 
 export interface PagedShowcase {
@@ -155,11 +157,11 @@ export class ShowcaseRepository implements IShowcaseRepository {
     return raw && toPublic(raw);
   }
 
-  async findPublished({ skip = 0, take = 12, tag, q, cohortId }: FindPublishedOptions = {}): Promise<PagedShowcase> {
+  async findPublished({ skip = 0, take = 12, tag, q, cohortId, courseId }: FindPublishedOptions = {}): Promise<PagedShowcase> {
     const where = {
       ...HUB_VISIBLE,
       ...(tag ? { tags: { has: tag } } : {}),
-      ...(cohortId ? { project: { ...HUB_VISIBLE.project, cohortId } } : {}),
+      project: { ...HUB_VISIBLE.project, ...(cohortId ? { cohortId } : {}), ...(courseId ? { cohort: { courseId } } : {}) },
       ...(q ? {
         OR: [
           { shortDescription: { contains: q, mode: 'insensitive' as const } },
@@ -192,10 +194,11 @@ export class ShowcaseRepository implements IShowcaseRepository {
       where: { handle, publicProfileAt: { not: null } },
       select: {
         id: true, name: true, handle: true, bio: true, showCourseAt: true,
-        cohortMemberships: { where: { role: 'STUDENT' }, orderBy: { joinedAt: 'desc' }, take: 1, select: { cohort: { select: { program: true } } } },
+        cohortMemberships: { where: { role: 'STUDENT' }, orderBy: { joinedAt: 'desc' }, take: 1, select: { cohort: { select: { program: true, course: { select: { name: true } } } } } },
       },
     });
     if (!user?.handle) return null;
+    const cohort = user.cohortMemberships[0]?.cohort;
     const rows = await prisma.projectShowcase.findMany({
       where: { ...HUB_VISIBLE, project: { ...HUB_VISIBLE.project, userId: user.id } },
       select: PUBLIC_SELECT,
@@ -205,7 +208,7 @@ export class ShowcaseRepository implements IShowcaseRepository {
       name: user.name,
       handle: user.handle,
       bio: user.bio,
-      course: user.showCourseAt ? (user.cohortMemberships[0]?.cohort.program ?? null) : null,
+      course: user.showCourseAt && cohort ? (cohort.course?.name ?? cohort.program) : null,
       items: rows.map(toPublic),
     };
   }

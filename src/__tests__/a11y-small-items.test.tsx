@@ -15,6 +15,7 @@ jest.mock('next/navigation', () => ({
 jest.mock('@/lib/get-session', () => ({ getSessionFromCookies: async () => null }));
 jest.mock('@/services/cohort', () => ({ cohortService: { exploreFilter: async () => ({ cohorts: [], cohortId: undefined }) } }));
 jest.mock('@/repositories/showcase.repository', () => ({ showcaseRepository: {} }));
+jest.mock('@/services/course', () => ({ courseService: { list: async () => [] } }));
 jest.mock('@/services/showcase/showcase.service', () => ({
   SHOWCASE_TAGS: ['api'],
   showcaseService: {

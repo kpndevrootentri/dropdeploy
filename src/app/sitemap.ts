@@ -1,5 +1,6 @@
 import type { MetadataRoute } from 'next';
 import { showcaseRepository } from '@/repositories/showcase.repository';
+import { courseRepository } from '@/repositories/course.repository';
 import { generateStaticParams as frameworkParams } from '@/app/docs/frameworks/[slug]/page';
 import { SITE_URL } from '@/lib/json-ld';
 
@@ -29,8 +30,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const base = SITE_URL;
 
   let showcases: Awaited<ReturnType<typeof showcaseRepository.findSitemapEntries>> = [];
+  let courses: Awaited<ReturnType<typeof courseRepository.findAll>> = [];
   try {
-    showcases = await showcaseRepository.findSitemapEntries();
+    [showcases, courses] = await Promise.all([showcaseRepository.findSitemapEntries(), courseRepository.findAll()]);
   } catch {
     // DB unavailable at build time — return static routes only
   }
@@ -47,6 +49,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     })),
     ...showcases.map(({ project, updatedAt }) => ({
       url: `${base}/explore/${project.slug}`,
+      lastModified: updatedAt,
+      changeFrequency: 'weekly' as const,
+      priority: 0.7,
+    })),
+    ...courses.map(({ slug, updatedAt }) => ({
+      url: `${base}/explore/courses/${slug}`,
       lastModified: updatedAt,
       changeFrequency: 'weekly' as const,
       priority: 0.7,

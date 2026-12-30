@@ -40,6 +40,8 @@ describe('ShowcaseRepository public reads', () => {
       });
     }
     expect(mockFindMany.mock.calls[0][0].where).toMatchObject({ project: { cohortId: 'c1' } });
+    await showcaseRepository.findPublished({ courseId: 'k1' });
+    expect(mockFindMany.mock.calls[1][0].where).toMatchObject({ reviewStatus: 'VERIFIED', project: { isPrivate: false, cohort: { courseId: 'k1' } } });
     expect(mockFindFirst.mock.calls[0][0].where).toMatchObject({ project: { slug: 'shop' } });
   });
 
@@ -72,11 +74,14 @@ describe('ShowcaseRepository.findPortfolio', () => {
   });
 
   it('shows the course only with its own consent', async () => {
-    const user = { id: 'u1', name: 'Anjali R.', handle: 'anjali', bio: null, cohortMemberships: [{ cohort: { program: 'Digital Marketing' } }] };
+    const user = { id: 'u1', name: 'Anjali R.', handle: 'anjali', bio: null, cohortMemberships: [{ cohort: { program: 'Digital Marketing', course: null } }] };
     mockUserFindFirst.mockResolvedValueOnce({ ...user, showCourseAt: null });
     expect(await showcaseRepository.findPortfolio('anjali')).toMatchObject({ course: null, items: [] });
     mockUserFindFirst.mockResolvedValueOnce({ ...user, showCourseAt: new Date() });
     expect(await showcaseRepository.findPortfolio('anjali')).toMatchObject({ course: 'Digital Marketing' });
+    // A linked course's name wins over the batch's free-text program.
+    mockUserFindFirst.mockResolvedValueOnce({ ...user, showCourseAt: new Date(), cohortMemberships: [{ cohort: { program: 'DM', course: { name: 'Digital Marketing with AI' } } }] });
+    expect(await showcaseRepository.findPortfolio('anjali')).toMatchObject({ course: 'Digital Marketing with AI' });
     expect(mockFindMany.mock.calls[0][0].where).toMatchObject({ reviewStatus: 'VERIFIED', project: { userId: 'u1' } });
   });
 });

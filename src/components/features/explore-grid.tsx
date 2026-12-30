@@ -18,9 +18,11 @@ interface ExploreGridProps {
   tag?: string;
   q?: string;
   cohortId?: string;
+  /** Course slug. */
+  course?: string;
 }
 
-export function ExploreGrid({ initialItems, initialTotal, tag, q, cohortId }: ExploreGridProps) {
+export function ExploreGrid({ initialItems, initialTotal, tag, q, cohortId, course }: ExploreGridProps) {
   const [items, setItems] = useState(initialItems);
   const [total, setTotal] = useState(initialTotal);
   const [loading, setLoading] = useState(false);
@@ -34,7 +36,7 @@ export function ExploreGrid({ initialItems, initialTotal, tag, q, cohortId }: Ex
     setTotal(initialTotal);
     skipRef.current = initialItems.length;
     setError(null);
-  }, [initialItems, initialTotal, tag, q, cohortId]);
+  }, [initialItems, initialTotal, tag, q, cohortId, course]);
 
   const hasMore = items.length < total;
 
@@ -49,6 +51,7 @@ export function ExploreGrid({ initialItems, initialTotal, tag, q, cohortId }: Ex
         ...(tag ? { tag } : {}),
         ...(q ? { q } : {}),
         ...(cohortId ? { cohortId } : {}),
+        ...(course ? { course } : {}),
       });
       const res = await fetch(`/api/showcase?${params.toString()}`);
       const data = await res.json() as {
@@ -68,7 +71,7 @@ export function ExploreGrid({ initialItems, initialTotal, tag, q, cohortId }: Ex
     } finally {
       setLoading(false);
     }
-  }, [loading, hasMore, tag, q, cohortId]);
+  }, [loading, hasMore, tag, q, cohortId, course]);
 
   // IntersectionObserver watches the sentinel div
   useEffect(() => {

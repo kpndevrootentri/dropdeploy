@@ -5,7 +5,7 @@ export interface CreateAdminActionData {
   actorId: string;
   actorEmail: string;
   action: string;
-  targetType: 'USER' | 'PROJECT' | 'COHORT' | 'PACKAGE';
+  targetType: 'USER' | 'PROJECT' | 'COHORT' | 'PACKAGE' | 'COURSE';
   targetId: string | null;
   targetLabel: string;
   meta?: Prisma.InputJsonValue;

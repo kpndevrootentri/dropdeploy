@@ -92,6 +92,9 @@ model Cohort {
   joinOpen   Boolean   @default(true) @map("join_open")
   /// Archived batches take no new members, stamp no new projects and give mentors no access.
   archivedAt DateTime? @map("archived_at")
+  /// The public course this batch teaches; its verified projects show on the course page.
+  courseId   String?   @map("course_id")
+  course     Course?   @relation(fields: [courseId], references: [id], onDelete: SetNull)
 
   members  CohortMember[]
   projects Project[]
@@ -99,7 +102,25 @@ model Cohort {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
+  @@index([courseId])
   @@map("cohorts")
+}
+
+/// A public course page (/explore/courses/<slug>): its batches' verified projects. Managed by admins.
+model Course {
+  id          String  @id @default(cuid())
+  slug        String  @unique
+  name        String
+  description String? @db.Text
+  /// Where "Enquire" sends visitors; hidden when empty.
+  entriUrl    String? @map("entri_url")
+
+  cohorts Cohort[]
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("courses")
 }
 
 enum CohortRole {
@@ -526,7 +547,7 @@ model AdminAction {
   actorEmail String  @map("actor_email")
 
   action      String // USER_CREATED, USER_DELETED, PROJECT_STOPPED, ...
-  targetType  String  @map("target_type") // USER | PROJECT | COHORT | PACKAGE
+  targetType  String  @map("target_type") // USER | PROJECT | COHORT | PACKAGE | COURSE
   /// Null for actions on many targets at once, such as a bulk import.
   targetId    String? @map("target_id")
   targetLabel String  @map("target_label")

@@ -4,6 +4,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { showcaseService } from '@/services/showcase/showcase.service';
 import { cohortService } from '@/services/cohort';
+import { courseService } from '@/services/course';
 import { SHOWCASE_TAGS, TAG_LABELS, type ShowcaseTag } from '@/lib/showcase-tags';
 import { ExploreGrid } from '@/components/features/explore-grid';
 import { getSessionFromCookies } from '@/lib/get-session';
@@ -11,7 +12,7 @@ import { MAIN_CONTENT_ID } from '@/lib/main-content';
 import { Search } from 'lucide-react';
 
 interface PageProps {
-  searchParams: Promise<{ tag?: string; q?: string; cohortId?: string }>;
+  searchParams: Promise<{ tag?: string; q?: string; cohortId?: string; course?: string }>;
 }
 
 /** An /explore link that keeps only the filters that are set. */
@@ -28,18 +29,17 @@ export const metadata: Metadata = {
 };
 
 export default async function ExplorePage({ searchParams }: PageProps) {
-  const { tag, q, cohortId: requestedCohort } = await searchParams;
+  const { tag, q, cohortId: requestedCohort, course: requestedCourse } = await searchParams;
   const session = await getSessionFromCookies();
   // Batch names are internal: only admins and mentors get the filter (GET /api/showcase checks it the same way).
   const { cohorts, cohortId } = await cohortService.exploreFilter(session?.mustResetPassword ? null : session, requestedCohort);
 
-  const { items: initialItems, total: initialTotal } = await showcaseService.getPublished({
-    skip: 0,
-    take: 12,
-    tag,
-    q,
-    cohortId,
-  });
+  const courses = await courseService.list();
+  const course = courses.find((c) => c.slug === requestedCourse);
+
+  const { items: initialItems, total: initialTotal } = requestedCourse && !course
+    ? { items: [], total: 0 }
+    : await showcaseService.getPublished({ skip: 0, take: 12, tag, q, cohortId, courseId: course?.id });
 
   return (
     <div className="min-h-screen bg-background">
@@ -93,12 +93,14 @@ export default async function ExplorePage({ searchParams }: PageProps) {
               className="w-full rounded-md border bg-background pl-9 pr-3 py-2 text-base md:text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
             />
             {cohortId && <input type="hidden" name="cohortId" value={cohortId} />}
+            {course && <input type="hidden" name="course" value={course.slug} />}
           </form>
 
           {cohorts.length > 0 && (
             <form method="GET" className="flex flex-wrap items-center justify-center gap-2 text-sm">
               {tag && <input type="hidden" name="tag" value={tag} />}
               {q && <input type="hidden" name="q" value={q} />}
+              {course && <input type="hidden" name="course" value={course.slug} />}
               <label htmlFor="explore-batch" className="text-muted-foreground">Batch</label>
               <select
                 id="explore-batch"
@@ -115,14 +117,33 @@ export default async function ExplorePage({ searchParams }: PageProps) {
             </form>
           )}
 
+          {courses.length > 0 && (
+            <nav aria-label="Courses" className="flex flex-wrap items-center justify-center gap-2 text-sm">
+              <span className="text-muted-foreground">Course</span>
+              <Link href={exploreHref({ tag, q, cohortId })}>
+                <Badge variant={!course ? 'default' : 'outline'} className="cursor-pointer px-3 py-1 text-xs">All courses</Badge>
+              </Link>
+              {courses.map((c) => (
+                <Link key={c.id} href={exploreHref({ tag, q, cohortId, course: c.slug })}>
+                  <Badge variant={course?.id === c.id ? 'default' : 'outline'} className="cursor-pointer px-3 py-1 text-xs">{c.name}</Badge>
+                </Link>
+              ))}
+              {course && (
+                <Link href={`/explore/courses/${course.slug}`} className="text-xs text-muted-foreground underline-offset-4 hover:underline">
+                  About this course
+                </Link>
+              )}
+            </nav>
+          )}
+
           <div className="flex flex-wrap gap-2 justify-center">
-            <Link href={exploreHref({ cohortId })}>
+            <Link href={exploreHref({ cohortId, course: course?.slug })}>
               <Badge variant={!tag ? 'default' : 'outline'} className="cursor-pointer px-3 py-1 text-xs">
                 All
               </Badge>
             </Link>
             {SHOWCASE_TAGS.map((t) => (
-              <Link key={t} href={exploreHref({ tag: t, q, cohortId })}>
+              <Link key={t} href={exploreHref({ tag: t, q, cohortId, course: course?.slug })}>
                 <Badge
                   variant={tag === t ? 'default' : 'outline'}
                   className="cursor-pointer px-3 py-1 text-xs"
@@ -148,6 +169,7 @@ export default async function ExplorePage({ searchParams }: PageProps) {
           tag={tag}
           q={q}
           cohortId={cohortId}
+          course={course?.slug}
         />
       </main>
     </div>
