@@ -15,6 +15,8 @@ export const updateCohortSchema = z
     endsAt: z.coerce.date(),
     joinOpen: z.boolean(),
     archived: z.boolean(),
+    /** The public course the batch teaches; null unlinks it. */
+    courseId: z.string().min(1).max(64).nullable(),
   })
   .partial();
 

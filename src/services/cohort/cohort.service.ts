@@ -16,6 +16,7 @@
  *   - UserRepository.createMany's `tx` argument: addStudents creates invited accounts inside its transaction
  *   - /explore and GET /api/showcase: the batch filter (exploreFilter)
  *   - the admin CSV exports: the batch column and ?cohortId= filter (ProjectRepository.findAll, AdminService.listAllUsers)
+ *   - Cohort.courseId: the course page and the /explore course filter (ShowcaseRepository)
  *   - HubService (src/services/hub): who may submit and review hub projects (myMemberships, canMentorView, listProjects)
  *
  * The switch (PlatformSetting.cohortsEnabled) turns off joining, stamping, adding
@@ -29,6 +30,7 @@ import { userRepository, type IUserRepository } from '@/repositories/user.reposi
 import { projectRepository, type IProjectRepository } from '@/repositories/project.repository';
 import { deploymentRepository, type IDeploymentRepository, type DeploymentSummary } from '@/repositories/deployment.repository';
 import { adminActionRepository, type IAdminActionRepository } from '@/repositories/admin-action.repository';
+import { courseRepository, type ICourseRepository } from '@/repositories/course.repository';
 import { newUserQuotas, platformSettingsService, type PlatformSettingsService } from '@/services/platform-settings/platform-settings.service';
 import { newInviteToken, unusablePasswordHash } from '@/services/invite';
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/errors';
@@ -105,6 +107,7 @@ export class CohortService {
     private readonly deployments: Pick<IDeploymentRepository, 'findById' | 'findByProjectId'>,
     private readonly adminActions: Pick<IAdminActionRepository, 'create'>,
     private readonly settings: Pick<PlatformSettingsService, 'get'> = platformSettingsService,
+    private readonly courses: Pick<ICourseRepository, 'findById'> = courseRepository,
   ) {}
 
   async isEnabled(): Promise<boolean> {
@@ -143,6 +146,7 @@ export class CohortService {
     const startsAt = dto.startsAt ?? before.startsAt;
     const endsAt = dto.endsAt ?? before.endsAt;
     if (endsAt <= startsAt) throw new ValidationError('The end date must be after the start date');
+    if (dto.courseId && !(await this.courses.findById(dto.courseId))) throw new NotFoundError('Course');
 
     const data: Prisma.CohortUpdateInput = {
       ...(dto.name !== undefined ? { name: dto.name } : {}),
@@ -150,6 +154,7 @@ export class CohortService {
       ...(dto.startsAt !== undefined ? { startsAt } : {}),
       ...(dto.endsAt !== undefined ? { endsAt } : {}),
       ...(dto.joinOpen !== undefined ? { joinOpen: dto.joinOpen } : {}),
+      ...(dto.courseId !== undefined ? { course: dto.courseId ? { connect: { id: dto.courseId } } : { disconnect: true } } : {}),
       // Archiving keeps the first archive date; un-archiving clears it.
       ...(dto.archived !== undefined ? { archivedAt: dto.archived ? (before.archivedAt ?? new Date()) : null } : {}),
     };

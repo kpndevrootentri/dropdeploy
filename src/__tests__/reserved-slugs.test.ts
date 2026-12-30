@@ -41,4 +41,6 @@ describe('slugs that would take a platform Docker name', () => {
 // db.<BASE_DOMAIN> is the shared PocketBase (infra/caddy/sites/pocketbase.caddy).
 describe('isReservedSlug', () => {
   it.each(['db', 'DB'])('reserves %j', (slug) => expect(isReservedSlug(slug)).toBe(true));
+  // /explore/courses/<slug> holds the public course pages.
+  it('reserves courses', () => expect(isReservedSlug('courses')).toBe(true));
 });

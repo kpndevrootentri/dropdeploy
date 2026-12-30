@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { showcaseService } from '@/services/showcase/showcase.service';
 import { cohortService } from '@/services/cohort';
+import { courseService } from '@/services/course';
 import { getSession } from '@/lib/get-session';
 import { handleApiError } from '@/lib/api-error';
 
@@ -20,9 +21,13 @@ export async function GET(req: NextRequest): Promise<NextResponse<unknown>> {
       ? (await cohortService.exploreFilter(await getSession(req).catch(() => null), cohort)).cohortId
       : undefined;
 
-    const { items, total } = cohort && !cohortId
+    const courseSlug = searchParams.get('course');
+    // An unknown course gets an empty page, like an unusable batch.
+    const courseId = courseSlug ? (await courseService.getBySlug(courseSlug).catch(() => null))?.id : undefined;
+
+    const { items, total } = (cohort && !cohortId) || (courseSlug && !courseId)
       ? { items: [], total: 0 }
-      : await showcaseService.getPublished({ skip, take, tag, q, cohortId });
+      : await showcaseService.getPublished({ skip, take, tag, q, cohortId, courseId });
 
     return NextResponse.json(
       { success: true, data: { items, total, hasMore: skip + items.length < total } },

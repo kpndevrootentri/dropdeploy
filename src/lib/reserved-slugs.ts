@@ -24,6 +24,7 @@ const RESERVED_SLUGS = new Set([
   'cdn', 'static', 'assets', 'status', 'health', 'docs', 'help', 'support', 'blog', 'explore',
   'ingress', // custom domains CNAME to ingress.<BASE_DOMAIN>
   'db', // the shared PocketBase instance at db.<BASE_DOMAIN> (infra/pocketbase)
+  'courses', // /explore/courses/<slug> is the course page; a project slug must not read as it on /explore/<slug>
   'localhost', 'staging', 'dev', 'test',
   ...PLATFORM_RESOURCE_SLUGS,
 ]);

@@ -36,6 +36,7 @@ interface Detail {
     joinCode: string;
     joinOpen: boolean;
     archivedAt: string | null;
+    courseId: string | null;
   };
   members: Member[];
   projects: Array<{ id: string; name: string; user: { email: string; name: string | null } }>;
@@ -111,6 +112,12 @@ export default function AdminBatchPage({ params }: { params: Promise<{ cohortId:
   // Counts opens, so the answer for a dialog that was closed and reopened meanwhile is dropped.
   const moveRequest = useRef(0);
   const [ask, setAsk] = useState<Ask | null>(null);
+  // For the course picker; it stays hidden if loading fails.
+  const [courses, setCourses] = useState<{ id: string; name: string }[] | null>(null);
+
+  useEffect(() => {
+    apiRequest<{ id: string; name: string }[]>('/api/admin/courses').then(setCourses).catch(() => {});
+  }, []);
 
   const load = useCallback(() => apiRequest<Detail>(`/api/admin/cohorts/${cohortId}`).then(setDetail), [cohortId]);
 
@@ -203,6 +210,21 @@ export default function AdminBatchPage({ params }: { params: Promise<{ cohortId:
             <p className="mt-1 text-sm text-muted-foreground">
               {cohort.program} · {formatDate(cohort.startsAt)} – {formatDate(cohort.endsAt)}
             </p>
+            {courses && courses.length > 0 && (
+              <div className="mt-2 flex items-center gap-2 text-sm">
+                <label htmlFor="batch-course" className="text-muted-foreground">Course page</label>
+                <select
+                  id="batch-course"
+                  value={cohort.courseId ?? ''}
+                  disabled={acting}
+                  onChange={(e) => void run(() => patch({ courseId: e.target.value || null }), 'Course updated')}
+                  className="rounded-md border bg-background px-2 py-1 text-base md:text-sm"
+                >
+                  <option value="">None</option>
+                  {courses.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+              </div>
+            )}
           </div>
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" asChild>

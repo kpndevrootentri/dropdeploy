@@ -12,7 +12,10 @@ const mockGetSession = jest.fn(async () => {
 jest.mock('@/lib/get-session', () => ({ getSession: () => mockGetSession() }));
 const mockFindMany = jest.fn<Promise<never[]>, [{ where: Record<string, unknown> }]>(async () => []);
 jest.mock('@/lib/prisma', () => ({
-  prisma: { projectShowcase: { findMany: (args: { where: Record<string, unknown> }) => mockFindMany(args), count: async () => 0 } },
+  prisma: {
+    projectShowcase: { findMany: (args: { where: Record<string, unknown> }) => mockFindMany(args), count: async () => 0 },
+    course: { findUnique: async ({ where }: { where: { slug: string } }) => (where.slug === 'dm' ? { id: 'k1', slug: 'dm' } : null) },
+  },
 }));
 // Pulls in the auth service, which needs the real env; the batch filter never invites anyone.
 jest.mock('@/services/invite', () => ({}));
@@ -94,5 +97,11 @@ describe('GET /api/showcase batch filter', () => {
     as('CONTRIBUTOR');
     await list('?cohortId=c1&tag=web&q=todo');
     expect(mockFindMany.mock.calls[0][0].where).toMatchObject({ isPublished: true, tags: { has: 'web' }, project: { cohortId: 'c1' }, OR: expect.any(Array) });
+  });
+
+  it('filters by course slug, and gives an unknown course an empty page', async () => {
+    await list('?course=dm');
+    expect(mockFindMany.mock.calls[0][0].where).toMatchObject({ project: { cohort: { courseId: 'k1' } } });
+    expect((await list('?course=nope')).cohortId).toBe('empty');
   });
 });
