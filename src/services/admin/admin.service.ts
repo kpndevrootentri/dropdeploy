@@ -1,9 +1,9 @@
 import { randomBytes } from 'crypto';
 import * as bcrypt from 'bcryptjs';
-import type { User, UserRole, CohortRole, Project, Prisma, AdminAction } from '@prisma/client';
+import type { User, UserRole, CohortRole, Project, ProjectType, Prisma, AdminAction } from '@prisma/client';
 import type { IUserRepository, NewUserQuotas } from '@/repositories/user.repository';
 import { userRepository } from '@/repositories/user.repository';
-import type { IProjectRepository, ProjectWithOwner } from '@/repositories/project.repository';
+import type { IProjectRepository, ProjectWithOwner, ProjectSort } from '@/repositories/project.repository';
 import { projectRepository } from '@/repositories/project.repository';
 import { deploymentRepository, type IDeploymentRepository } from '@/repositories/deployment.repository';
 import { domainRepository, type IDomainRepository } from '@/repositories/domain.repository';
@@ -447,15 +447,15 @@ export class AdminService {
     return this.projectRepo.findAll(opts);
   }
 
-  /** One page of projects, and the platform-wide failed count for the Failed filter's label. */
+  /** One page of projects, with the platform-wide failed count and per-stack counts for the filters' labels. */
   async listProjectsPage(
-    query: Pick<PageQuery, 'skip' | 'take' | 'q'> & { failedOnly: boolean },
-  ): Promise<{ rows: ProjectWithOwner[]; total: number; failedCount: number }> {
+    query: Pick<PageQuery, 'skip' | 'take' | 'q'> & { failedOnly: boolean; type?: ProjectType; sort?: ProjectSort },
+  ): Promise<{ rows: ProjectWithOwner[]; total: number; failedCount: number; typeCounts: Partial<Record<ProjectType, number>> }> {
     const { failedOnly, ...page } = query;
     // One read of the failed ids feeds both the filter and the count, so they always agree.
-    const failedIds = await this.projectRepo.findFailedIds();
+    const [failedIds, typeCounts] = await Promise.all([this.projectRepo.findFailedIds(), this.projectRepo.countByType()]);
     const { rows, total } = await this.projectRepo.findPage({ ...page, ids: failedOnly ? failedIds : undefined });
-    return { rows, total, failedCount: failedIds.length };
+    return { rows, total, failedCount: failedIds.length, typeCounts };
   }
 
   async transferOwnership(projectId: string, newOwnerId: string, actorId: string): Promise<Project> {
