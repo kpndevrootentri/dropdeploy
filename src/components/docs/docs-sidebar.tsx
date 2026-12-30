@@ -19,6 +19,7 @@ const NAV_SECTIONS = [
       { href: '/docs/analytics', label: 'Visitor analytics' },
       { href: '/docs/environment-variables', label: 'Environment variables' },
       { href: '/docs/custom-domains', label: 'Use your own domain' },
+      { href: '/docs/delete-project', label: 'Delete a project' },
       { href: '/docs/troubleshooting', label: 'When something goes wrong' },
       { href: '/docs/project-hub', label: 'Project Hub' },
       { href: '/docs/mentors', label: 'For mentors' },

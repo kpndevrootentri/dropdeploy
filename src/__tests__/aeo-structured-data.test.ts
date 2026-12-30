@@ -22,6 +22,7 @@ describe('sitemap', () => {
       '/docs/api-tokens',
       '/docs/faq',
       '/docs/getting-started',
+      '/docs/delete-project',
       '/docs/wordpress',
       '/docs/frameworks/static',
       '/docs/frameworks/wordpress',
