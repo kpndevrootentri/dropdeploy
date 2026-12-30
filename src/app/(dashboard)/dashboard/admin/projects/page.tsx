@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
-import { getProjectUrl } from '@/components/ui/framework-logo';
+import { FRAMEWORK_CONFIG, frameworkOf, getProjectUrl } from '@/components/ui/framework-logo';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Pagination } from '@/components/ui/pagination';
@@ -435,16 +435,35 @@ function TransferDialog({
 // A project whose latest deploy is in one of these is still moving, so the page polls.
 const TRANSITIONAL_STATUSES = ['QUEUED', 'BUILDING'];
 const POLL_INTERVAL_MS = 10_000;
+// The list API's orders (PROJECT_SORTS in the project repository), with their labels.
+const SORT_OPTIONS = [
+  { value: 'newest', label: 'Newest first' },
+  { value: 'oldest', label: 'Oldest first' },
+  { value: 'name', label: 'Name A–Z' },
+  { value: 'name-desc', label: 'Name Z–A' },
+] as const;
+const DEFAULT_SORT = 'newest';
+const SELECT_CLASS = 'h-9 rounded-md border border-input bg-background px-2 text-base md:text-sm';
 
 function AdminProjects(): React.ReactElement {
   const router = useRouter();
   const searchParams = useSearchParams();
   // The URL is the filter (the System tab links here with ?status=failed), so reloads, links and the tab agree.
   const failedOnly = searchParams.get('status') === 'failed';
-  const list = usePaginatedList<AdminProject, { failedCount: number }>('/api/admin/projects', {
+  // An old or hand-edited link with an unknown value falls back to the default, so the request and the dropdown agree.
+  const rawStack = searchParams.get('type') ?? '';
+  const stack = rawStack in FRAMEWORK_CONFIG ? rawStack : '';
+  const rawSort = searchParams.get('sort') ?? DEFAULT_SORT;
+  const sort = SORT_OPTIONS.some((o) => o.value === rawSort) ? rawSort : DEFAULT_SORT;
+  const list = usePaginatedList<AdminProject, { failedCount: number; typeCounts?: Record<string, number> }>('/api/admin/projects', {
     pageSize: 25,
-    params: { status: failedOnly ? 'failed' : undefined },
+    params: { status: failedOnly ? 'failed' : undefined, type: stack || undefined, sort: sort === DEFAULT_SORT ? undefined : sort },
   });
+  const typeCounts = list.meta?.typeCounts ?? {};
+  const totalProjects = Object.values(typeCounts).reduce((sum, n) => sum + n, 0);
+  // Most-used stacks first; the chosen one stays listed even when it has no projects.
+  const stacks = Object.keys(typeCounts).sort((a, b) => typeCounts[b] - typeCounts[a] || a.localeCompare(b));
+  if (stack && !stacks.includes(stack)) stacks.push(stack);
   const { items: projects, reload } = list;
   const [acting, setActing] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -480,14 +499,16 @@ function AdminProjects(): React.ReactElement {
     };
   }, [hasTransitional, acting, reload]);
 
-  const toggleFailed = (): void => {
+  /** Sets one filter in the URL (empty removes it) and goes back to the first page. */
+  const setFilter = (key: string, value: string): void => {
     const next = new URLSearchParams(searchParams.toString());
-    if (failedOnly) next.delete('status');
-    else next.set('status', 'failed');
+    if (value) next.set(key, value);
+    else next.delete(key);
     next.delete('page');
     const qs = next.toString();
     router.replace(qs ? `/dashboard/admin/projects?${qs}` : '/dashboard/admin/projects', { scroll: false });
   };
+  const toggleFailed = (): void => setFilter('status', failedOnly ? '' : 'failed');
 
   const toggleExpanded = (id: string): void => {
     setExpanded((prev) => {
@@ -515,6 +536,7 @@ function AdminProjects(): React.ReactElement {
   let emptyText = 'No projects found.';
   if (searchParams.get('q')) emptyText = 'No projects match your search.';
   else if (failedOnly) emptyText = 'No project has a failed latest deploy.';
+  else if (stack) emptyText = `No ${FRAMEWORK_CONFIG[frameworkOf(stack)].label} projects.`;
 
   return (
     <div className="space-y-4">
@@ -534,6 +556,25 @@ function AdminProjects(): React.ReactElement {
           onChange={(e) => list.setQuery(e.target.value)}
           className="mr-auto h-9 w-full sm:w-80"
         />
+        <select
+          aria-label="Filter by stack"
+          value={stack}
+          onChange={(e) => setFilter('type', e.target.value)}
+          className={SELECT_CLASS}
+        >
+          <option value="">All stacks{list.meta?.typeCounts && ` (${totalProjects})`}</option>
+          {stacks.map((t) => (
+            <option key={t} value={t}>{FRAMEWORK_CONFIG[frameworkOf(t)].label} ({typeCounts[t] ?? 0})</option>
+          ))}
+        </select>
+        <select
+          aria-label="Sort projects"
+          value={sort}
+          onChange={(e) => setFilter('sort', e.target.value === DEFAULT_SORT ? '' : e.target.value)}
+          className={SELECT_CLASS}
+        >
+          {SORT_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        </select>
         <Button variant={failedOnly ? 'default' : 'outline'} aria-pressed={failedOnly} onClick={toggleFailed}>
           Failed{list.meta && ` (${list.meta.failedCount})`}
         </Button>

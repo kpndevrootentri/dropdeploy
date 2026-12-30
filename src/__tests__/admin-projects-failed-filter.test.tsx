@@ -60,7 +60,8 @@ beforeEach(() => {
     }
     const sp = new URL(url, 'http://localhost').searchParams;
     const items = rows.filter((p) =>
-      (sp.get('status') !== 'failed' || p.deployments[0].status === 'FAILED') && p.name.includes(sp.get('q') ?? ''));
+      (sp.get('status') !== 'failed' || p.deployments[0].status === 'FAILED') && p.name.includes(sp.get('q') ?? '')
+      && (!sp.get('type') || p.type === sp.get('type')));
     const page = Number(sp.get('page'));
     const pageSize = Number(sp.get('pageSize'));
     const count = total ?? items.length;
@@ -68,7 +69,7 @@ beforeEach(() => {
       ok: true,
       json: async () => ({
         success: true,
-        data: { items, total: count, page, pageSize, pageCount: Math.max(1, Math.ceil(count / pageSize)), meta: { failedCount: 1 } },
+        data: { items, total: count, page, pageSize, pageCount: Math.max(1, Math.ceil(count / pageSize)), meta: { failedCount: 1, typeCounts: { STATIC: 2, WORDPRESS: 3 } } },
       }),
     };
   });
@@ -339,4 +340,37 @@ it('drops a failed deployment-history load once the refetch for a newer status s
   await act(async () => { setHidden(false); });
   expect(await screen.findByRole('button', { name: 'View log' })).toBeTruthy();
   expect(screen.queryByText('History unavailable')).toBeNull();
+});
+
+it('filters by stack with per-stack counts, and sorts, both kept in the URL', async () => {
+  mockQuery = 'page=2';
+  render(<AdminProjectsPage />);
+  await screen.findByText('ok-site');
+  const stack = screen.getByRole('combobox', { name: 'Filter by stack' });
+  // Most-used stack first, each with its platform-wide count.
+  await waitFor(() => expect(within(stack).getAllByRole('option').map((o) => o.textContent)).toEqual(['All stacks (5)', 'WordPress (3)', 'Static (2)']));
+
+  fireEvent.change(stack, { target: { value: 'WORDPRESS' } });
+  expect(mockQuery).toBe('type=WORDPRESS');
+  await waitFor(() => expect(screen.queryByText('ok-site')).toBeNull());
+  expect(await screen.findByText('No WordPress projects.')).toBeTruthy();
+  expect(listUrls().at(-1)).toBe('/api/admin/projects?page=1&pageSize=25&q=&type=WORDPRESS');
+
+  fireEvent.change(screen.getByRole('combobox', { name: 'Sort projects' }), { target: { value: 'name' } });
+  expect(mockQuery).toBe('type=WORDPRESS&sort=name');
+  await waitFor(() => expect(listUrls().at(-1)).toBe('/api/admin/projects?page=1&pageSize=25&q=&type=WORDPRESS&sort=name'));
+
+  // Back to the default order drops it from the URL.
+  fireEvent.change(screen.getByRole('combobox', { name: 'Sort projects' }), { target: { value: 'newest' } });
+  expect(mockQuery).toBe('type=WORDPRESS');
+});
+
+it('treats an unknown stack or sort in an old link as the default, so the request and the dropdowns agree', async () => {
+  mockQuery = 'type=COBOL&sort=createdAt';
+  render(<AdminProjectsPage />);
+  await screen.findByText('ok-site');
+  expect(listUrls()[0]).toBe('/api/admin/projects?page=1&pageSize=25&q=');
+  expect((screen.getByRole('combobox', { name: 'Filter by stack' }) as HTMLSelectElement).value).toBe('');
+  expect((screen.getByRole('combobox', { name: 'Sort projects' }) as HTMLSelectElement).value).toBe('newest');
+  await waitFor(() => expect(within(screen.getByRole('combobox', { name: 'Filter by stack' })).getAllByRole('option')).toHaveLength(3));
 });

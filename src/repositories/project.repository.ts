@@ -1,4 +1,4 @@
-import type { Project, Prisma, SourceType } from '@prisma/client';
+import type { Project, Prisma, ProjectType, SourceType } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { isReservedSlug } from '@/lib/reserved-slugs';
 import { LIVE_WHERE, SUMMARY_SELECT, withLive, type DeploymentSummary } from '@/repositories/deployment.repository';
@@ -9,6 +9,17 @@ const OWNER_DEPLOYMENT_SELECT = {
 } satisfies Prisma.DeploymentSelect;
 
 type OwnerDeployment = Prisma.DeploymentGetPayload<{ select: typeof OWNER_DEPLOYMENT_SELECT }>;
+
+/** The orders the admin project list offers. */
+export const PROJECT_SORTS = ['newest', 'oldest', 'name', 'name-desc'] as const;
+export type ProjectSort = (typeof PROJECT_SORTS)[number];
+// id breaks ties, so a row never shows on two pages or none.
+const PROJECT_SORT_ORDER: Record<ProjectSort, Prisma.ProjectOrderByWithRelationInput[]> = {
+  newest: [{ createdAt: 'desc' }, { id: 'desc' }],
+  oldest: [{ createdAt: 'asc' }, { id: 'asc' }],
+  name: [{ name: 'asc' }, { id: 'asc' }],
+  'name-desc': [{ name: 'desc' }, { id: 'desc' }],
+};
 
 /** A project for the admin pages: its owner, its batch's name, its latest deployment and the live one. */
 export type ProjectWithOwner = Project & {
@@ -41,8 +52,13 @@ export interface IProjectRepository {
   findExistingSlugs(slugs: string[]): Promise<string[]>;
   /** Newest first; only the projects in `cohortId` when it is given. */
   findAll(opts?: { cohortId?: string }): Promise<ProjectWithOwner[]>;
-  /** One page of findAll's rows, newest first. q matches name, slug or owner email; ids, when given, keeps only those projects. */
-  findPage(opts: { skip: number; take: number; q: string; ids?: string[] }): Promise<{ rows: ProjectWithOwner[]; total: number }>;
+  /**
+   * One page of findAll's rows, newest first unless `sort` says otherwise. q matches name, slug or owner email;
+   * ids, when given, keeps only those projects; type keeps only that stack.
+   */
+  findPage(opts: { skip: number; take: number; q: string; ids?: string[]; type?: ProjectType; sort?: ProjectSort }): Promise<{ rows: ProjectWithOwner[]; total: number }>;
+  /** How many projects of each stack exist, platform-wide; stacks with none are left out. */
+  countByType(): Promise<Partial<Record<ProjectType, number>>>;
   /** Ids of the projects whose latest deployment failed, platform-wide; an older failure since redeployed does not count. */
   findFailedIds(): Promise<string[]>;
   /**
@@ -119,7 +135,7 @@ export class ProjectRepository implements IProjectRepository {
     return withLive(projects, live);
   }
 
-  async findPage({ skip, take, q, ids }: { skip: number; take: number; q: string; ids?: string[] }): Promise<{ rows: ProjectWithOwner[]; total: number }> {
+  async findPage({ skip, take, q, ids, type, sort = 'newest' }: { skip: number; take: number; q: string; ids?: string[]; type?: ProjectType; sort?: ProjectSort }): Promise<{ rows: ProjectWithOwner[]; total: number }> {
     const where: Prisma.ProjectWhereInput = {
       ...(q && {
         OR: [
@@ -130,14 +146,19 @@ export class ProjectRepository implements IProjectRepository {
       }),
       // ponytail: an IN-list of ids, fine for thousands of projects; switch to a SQL subquery if it reaches tens of thousands.
       ...(ids && { id: { in: ids } }),
+      ...(type && { type }),
     };
     const [rows, total] = await Promise.all([
-      // id breaks createdAt ties, so a row never shows on two pages or none.
-      prisma.project.findMany({ where, include: withOwner, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip, take }),
+      prisma.project.findMany({ where, include: withOwner, orderBy: PROJECT_SORT_ORDER[sort], skip, take }),
       prisma.project.count({ where }),
     ]);
     const live = await prisma.deployment.findMany({ where: { ...LIVE_WHERE, projectId: { in: rows.map((r) => r.id) } }, select: OWNER_LIVE_SELECT });
     return { rows: withLive(rows, live), total };
+  }
+
+  async countByType(): Promise<Partial<Record<ProjectType, number>>> {
+    const groups = await prisma.project.groupBy({ by: ['type'], _count: { _all: true } });
+    return Object.fromEntries(groups.map((g) => [g.type, g._count._all]));
   }
 
   async findFailedIds(): Promise<string[]> {
