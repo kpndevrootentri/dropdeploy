@@ -4,6 +4,7 @@ import { cohortService } from '@/services/cohort';
 import { courseService } from '@/services/course';
 import { getSession } from '@/lib/get-session';
 import { handleApiError } from '@/lib/api-error';
+import { NotFoundError } from '@/lib/errors';
 
 const PAGE_SIZE = 12;
 
@@ -22,8 +23,11 @@ export async function GET(req: NextRequest): Promise<NextResponse<unknown>> {
       : undefined;
 
     const courseSlug = searchParams.get('course');
-    // An unknown course gets an empty page, like an unusable batch.
-    const courseId = courseSlug ? (await courseService.getBySlug(courseSlug).catch(() => null))?.id : undefined;
+    // An unknown course gets an empty page, like an unusable batch. Any other error stays one, or the grid would take it for the end of the list.
+    const courseId = courseSlug ? (await courseService.getBySlug(courseSlug).catch((err: unknown) => {
+      if (err instanceof NotFoundError) return null;
+      throw err;
+    }))?.id : undefined;
 
     const { items, total } = (cohort && !cohortId) || (courseSlug && !courseId)
       ? { items: [], total: 0 }

@@ -67,7 +67,7 @@ export default function AdminShowcasePage(): React.ReactElement {
   return (
     <div className="space-y-3">
       <p className="text-xs text-muted-foreground">
-        Featured entries sort first on Explore. Removing a badge takes the project off the hub until a mentor verifies it again. You can republish only what you unpublished, never an owner&apos;s draft; owners can still edit and republish their own entries.
+        Featured entries sort first on Explore, and the most recently published one is the Project of the month: to choose one, unfeature the others. Removing a badge takes the project off the hub until a mentor verifies it again. You can republish only what you unpublished, never an owner&apos;s draft; owners can still edit and republish their own entries.
       </p>
       <div className="overflow-x-auto">
         <table className="w-full text-sm border-collapse">

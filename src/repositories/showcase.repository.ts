@@ -23,19 +23,30 @@ const PUBLIC_SELECT = {
   // The name only, and only with the mentor's consent (see toPublic). Never the email.
   reviewer: { select: { name: true, mentorNameConsentAt: true } },
   project: {
-    select: { id: true, name: true, slug: true, type: true, githubUrl: true, user: { select: { name: true, handle: true } } },
+    select: {
+      // Not githubUrl: owners list their repository through repoUrl, or not at all.
+      id: true, name: true, slug: true, type: true,
+      // showCourseAt decides whether the course is shown; neither it nor the batch leaves this file (see toPublic).
+      user: { select: { name: true, handle: true, showCourseAt: true } },
+      cohort: { select: { course: { select: { name: true, slug: true } } } },
+    },
   },
 } satisfies Prisma.ProjectShowcaseSelect;
 
 type PublicRow = Prisma.ProjectShowcaseGetPayload<{ select: typeof PUBLIC_SELECT }>;
 
-export type ShowcaseWithProject = Omit<PublicRow, 'reviewer'> & {
+export type ShowcaseWithProject = Omit<PublicRow, 'reviewer' | 'project'> & {
+  project: Omit<PublicRow['project'], 'user' | 'cohort'> & { user: { name: string | null; handle: string | null } };
+  /** The course of the project's batch, only when the owner agreed to show it. */
+  course: { name: string; slug: string } | null;
   /** The verifying mentor's name, when they agreed to be named; otherwise null ("Verified by Entri"). */
   verifiedBy: string | null;
 };
 
-const toPublic = ({ reviewer, ...row }: PublicRow): ShowcaseWithProject => ({
+const toPublic = ({ reviewer, project: { user, cohort, ...project }, ...row }: PublicRow): ShowcaseWithProject => ({
   ...row,
+  project: { ...project, user: { name: user.name, handle: user.handle } },
+  course: (user.showCourseAt && cohort?.course) || null,
   verifiedBy: reviewer?.mentorNameConsentAt && reviewer.name ? reviewer.name : null,
 });
 
@@ -65,7 +76,7 @@ export interface FindPublishedOptions {
   q?: string;
   /** Only projects in this batch. Callers check the viewer may see it (CohortService.exploreFilter). */
   cohortId?: string;
-  /** Only projects from batches linked to this course. */
+  /** Only projects from batches linked to this course, whose owners agreed to show their course. */
   courseId?: string;
 }
 
@@ -161,11 +172,19 @@ export class ShowcaseRepository implements IShowcaseRepository {
     const where = {
       ...HUB_VISIBLE,
       ...(tag ? { tags: { has: tag } } : {}),
-      project: { ...HUB_VISIBLE.project, ...(cohortId ? { cohortId } : {}), ...(courseId ? { cohort: { courseId } } : {}) },
+      project: {
+        ...HUB_VISIBLE.project,
+        ...(cohortId ? { cohortId } : {}),
+        // Listing a project under a course shows its owner's course, so it needs the same consent.
+        ...(courseId ? { cohort: { courseId }, user: { ...HUB_VISIBLE.project.user, showCourseAt: { not: null } } } : {}),
+      },
       ...(q ? {
         OR: [
           { shortDescription: { contains: q, mode: 'insensitive' as const } },
           { project: { name: { contains: q, mode: 'insensitive' as const } } },
+          // Only what the cards show of a learner. Never the email: matching it would let anyone probe it.
+          { project: { user: { name: { contains: q, mode: 'insensitive' as const } } } },
+          { project: { user: { handle: { contains: q, mode: 'insensitive' as const } } } },
         ],
       } : {}),
     };

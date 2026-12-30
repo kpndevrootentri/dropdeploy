@@ -27,6 +27,9 @@ const DOCS_PAGES: { path: string; priority: number }[] = [
   { path: '/docs/local-dev', priority: 0.5 },
 ];
 
+/** Rebuilt every 5 minutes, so a learner who leaves the hub leaves the sitemap too. */
+export const revalidate = 300;
+
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const base = SITE_URL;
 
@@ -34,8 +37,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   let courses: Awaited<ReturnType<typeof courseRepository.findAll>> = [];
   try {
     [showcases, courses] = await Promise.all([showcaseRepository.findSitemapEntries(), courseRepository.findAll()]);
-  } catch {
-    // DB unavailable at build time — return static routes only
+  } catch (err) {
+    // DB unavailable at build time — return static routes only. Later, throwing keeps the last good sitemap.
+    if (process.env.NEXT_PHASE !== 'phase-production-build') throw err;
   }
 
   return [

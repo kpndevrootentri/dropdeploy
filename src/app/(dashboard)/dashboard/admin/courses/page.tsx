@@ -71,7 +71,7 @@ export default function AdminCoursesPage(): React.ReactElement {
   return (
     <div className="space-y-6">
       <p className="text-xs text-muted-foreground">
-        Each course gets a public page with the verified projects of the batches linked to it. Link a batch on its page under Batches.
+        Each course gets a public page with the verified projects of the batches linked to it, from learners who show their course. Link a batch on its page under Batches.
       </p>
       <div className="overflow-x-auto">
         <table className="w-full text-sm border-collapse">

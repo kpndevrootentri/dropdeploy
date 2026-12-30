@@ -23,7 +23,8 @@ export default function ProjectHubDocsPage(): React.ReactElement {
         <p>
           It is the public <TextLink href="/explore">Explore</TextLink> page: projects built by learners in a batch, each
           checked by a mentor. A project goes from draft, to submitted, to verified. It shows on Explore once it is
-          verified, its listing is published and its owner has turned on their public profile.
+          verified, its listing is published and its owner has turned on their public profile. Anyone can search it by
+          project or learner name, or pick a course.
         </p>
       </DocsHeader>
 
@@ -45,8 +46,9 @@ export default function ProjectHubDocsPage(): React.ReactElement {
         <DocVideo video={tutorialVideo('Your portfolio and privacy')} />
         <p>
           Nothing until you turn on your public profile. Then your portfolio at <code>/u/your-address</code> shows your
-          display name, what you wrote about yourself and your verified projects. Your course shows only if you turn on{' '}
-          <em>Show my course</em>. Your email is never shown. Turn the profile off again and your portfolio and
+          display name, what you wrote about yourself and your verified projects. Your course shows, on your
+          portfolio and your projects, only if you turn on <em>Show my course</em>. Until then your projects are also left
+          out of the course&apos;s page and filter. Your batch name and email are never shown. Turn the profile off again and your portfolio and
           projects leave the hub, usually within half a minute.
         </p>
       </QA>
@@ -64,9 +66,11 @@ export default function ProjectHubDocsPage(): React.ReactElement {
         <DocVideo video={tutorialVideo('Courses and badges')} />
         <p>
           Create a course under <em>Courses</em>, then choose it as the <em>Course page</em> on the batch&apos;s admin
-          page. The course&apos;s public page lists the verified projects of its batches. Under <em>Showcase</em>,{' '}
+          page. The course&apos;s public page lists the verified projects of its batches, from learners who
+          turned on <em>Show my course</em>. Under <em>Showcase</em>,{' '}
           <em>Feature</em> puts a project first on Explore, and <em>Remove badge</em> takes it off the hub until a mentor
-          verifies it again.
+          verifies it again. The most recently published featured project is the <em>Project of the month</em>: to choose
+          one, unfeature the others.
         </p>
       </QA>
 
