@@ -158,7 +158,7 @@ export class HubService {
     else if (!(await this.cohorts.myMemberships(userId)).some((m) => m.cohortId === project.cohortId && m.role === 'STUDENT')) {
       blocker = 'You are not a current student in this project’s batch';
     } else if (project.isPrivate) blocker = 'Make the project public before submitting it';
-    else if (!showcase?.shortDescription.trim() || showcase.tags.length === 0) blocker = 'Save a short description and at least one tag first';
+    else if (!showcase?.shortDescription.trim() || showcase.tags.length === 0) blocker = 'Save a short description and at least one skill first';
     return { project, showcase, blocker };
   }
 

@@ -18,9 +18,9 @@ const edit = (over: Record<string, unknown> = {}) => ({
 });
 
 describe('ShowcaseService.upsert and the hub badge', () => {
-  it('keeps the badge when only the wording or tags change', async () => {
+  it('keeps the badge when only the wording, story or tags change', async () => {
     const { service, repo, auditLog } = setup();
-    await service.upsert('p1', 'u1', edit({ shortDescription: 'A better shop', tags: ['web', 'data'] }));
+    await service.upsert('p1', 'u1', edit({ shortDescription: 'A better shop', tags: ['web', 'data'], howBuilt: 'With WordPress.' }));
     expect(repo.setReview).not.toHaveBeenCalled();
     expect(auditLog.create).not.toHaveBeenCalled();
   });
@@ -36,5 +36,38 @@ describe('ShowcaseService.upsert and the hub badge', () => {
     const { service, auditLog } = setup(false);
     await service.upsert('p1', 'u1', edit({ liveUrl: 'https://elsewhere.example.com' }));
     expect(auditLog.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('ShowcaseService.upsert and "How you built it"', () => {
+  it.each([
+    ['saves it trimmed', '  Line one\nLine two \n', 'Line one\nLine two'],
+    ['accepts 1500 characters once trimmed', ` ${'x'.repeat(1500)} `, 'x'.repeat(1500)],
+    ['clears it when empty', '', null],
+    ['clears it when blank', ' \n ', null],
+    ['clears it when null', null, null],
+    ['leaves it unchanged when omitted', undefined, undefined],
+  ])('%s', async (_name, howBuilt, stored) => {
+    const { service, repo } = setup();
+    await service.upsert('p1', 'u1', edit({ howBuilt }));
+    expect(repo.upsert).toHaveBeenCalledWith('p1', expect.objectContaining({ howBuilt: stored }));
+  });
+
+  it('rejects more than 1500 characters and saves nothing', async () => {
+    const { service, repo } = setup();
+    await expect(service.upsert('p1', 'u1', edit({ howBuilt: 'x'.repeat(1501) }))).rejects.toMatchObject({ statusCode: 400 });
+    expect(repo.upsert).not.toHaveBeenCalled();
+  });
+
+  it.each([['howBuilt'], ['shortDescription'], ['liveUrl']])('rejects a null character in %s', async (field) => {
+    const { service, repo } = setup();
+    await expect(service.upsert('p1', 'u1', edit({ [field]: 'https://a.example.com/\0' }))).rejects.toMatchObject({ statusCode: 400 });
+    expect(repo.upsert).not.toHaveBeenCalled();
+  });
+
+  it('is for the owner only', async () => {
+    const { service, repo } = setup();
+    await expect(service.upsert('p1', 'someone-else', edit({ howBuilt: 'Mine now' }))).rejects.toMatchObject({ statusCode: 404 });
+    expect(repo.upsert).not.toHaveBeenCalled();
   });
 });

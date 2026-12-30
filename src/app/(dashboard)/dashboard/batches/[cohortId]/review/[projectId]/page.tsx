@@ -19,6 +19,7 @@ interface Showcase {
   shortDescription: string;
   tags: string[];
   liveUrl: string | null;
+  howBuilt: string | null;
   reviewStatus: HubReviewStatus;
   submittedAt: string | null;
   verifiedAt: string | null;
@@ -127,7 +128,7 @@ function Review({ cohortId, projectId }: { cohortId: string; projectId: string }
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[1fr_16rem]">
-        <div className="space-y-6">
+        <div className="min-w-0 space-y-6">
           <Card>
             <CardHeader>
               <CardTitle as="h2" className="text-base">Showcase details</CardTitle>
@@ -141,6 +142,12 @@ function Review({ cohortId, projectId }: { cohortId: string; projectId: string }
                       <Badge key={t} variant="outline" className="text-xs font-normal">{TAG_LABELS[t as ShowcaseTag] ?? t}</Badge>
                     ))}
                   </div>
+                  {showcase.howBuilt && (
+                    <div className="space-y-1">
+                      <h3 className="font-medium">How it was built</h3>
+                      <p className="whitespace-pre-wrap break-words text-muted-foreground">{showcase.howBuilt}</p>
+                    </div>
+                  )}
                   {liveUrl && <p className="truncate text-xs text-muted-foreground">{deployedUrl ? 'Deployed at' : 'Live link'}: {liveUrl}</p>}
                   {typedUrl && (
                     <p className="truncate text-xs text-muted-foreground">

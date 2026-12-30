@@ -11,7 +11,7 @@ import { useCopyFeedback } from '@/components/ui/copy-value';
 import { apiRequest, failureMessage } from '@/lib/api-request';
 import { cn, formatDate } from '@/lib/utils';
 import { Check, Copy, ExternalLink, Globe, Loader2, Rocket } from 'lucide-react';
-import { SHOWCASE_TAGS, TAG_LABELS, type ShowcaseTag } from '@/lib/showcase-tags';
+import { HOW_BUILT_MAX, SHOWCASE_TAGS, TAG_LABELS, type ShowcaseTag } from '@/lib/showcase-tags';
 import type { HubReviewStatus } from '@/lib/hub-checks';
 
 interface ProjectShowcase {
@@ -21,6 +21,7 @@ interface ProjectShowcase {
   liveUrl: string | null;
   repoUrl: string | null;
   contactUrl: string | null;
+  howBuilt: string | null;
   isPublished: boolean;
   publishedAt: string | null;
   viewCount: number;
@@ -48,6 +49,9 @@ interface PublishPanelProps {
   inBatch?: boolean;
 }
 
+/** A mentor is checking, or has checked, the saved links, so the form must not fill in a different one. */
+const linksInReview = (s: ProjectShowcase | null): boolean => s?.reviewStatus === 'SUBMITTED' || s?.reviewStatus === 'VERIFIED';
+
 export function PublishPanel({
   projectId,
   projectSlug,
@@ -68,10 +72,11 @@ export function PublishPanel({
   const [seenLiveDefault, setSeenLiveDefault] = useState(defaultLiveUrl);
   if (defaultLiveUrl !== seenLiveDefault) {
     setSeenLiveDefault(defaultLiveUrl);
-    if (liveUrl === seenLiveDefault) setLiveUrl(defaultLiveUrl);
+    if (liveUrl === seenLiveDefault && !linksInReview(showcase)) setLiveUrl(defaultLiveUrl);
   }
   const [repoUrl, setRepoUrl] = useState(defaultRepoUrl);
   const [contactUrl, setContactUrl] = useState('');
+  const [howBuilt, setHowBuilt] = useState('');
   const [isPublished, setIsPublished] = useState(false);
 
   const [saving, setSaving] = useState(false);
@@ -89,9 +94,10 @@ export function PublishPanel({
         setShowcase(s);
         setShortDescription(s.shortDescription);
         setTags(s.tags);
-        setLiveUrl((cur) => s.liveUrl ?? cur);
-        setRepoUrl((cur) => s.repoUrl ?? cur);
+        setLiveUrl((cur) => s.liveUrl ?? (linksInReview(s) ? '' : cur));
+        setRepoUrl(s.repoUrl ?? '');
         setContactUrl(s.contactUrl ?? '');
+        setHowBuilt(s.howBuilt ?? '');
         setIsPublished(s.isPublished);
       })
       .catch(() => setLoadFailed(true))
@@ -115,6 +121,13 @@ export function PublishPanel({
     );
   };
 
+  const howBuiltLength = howBuilt.trim().length;
+  const howBuiltTooLong = howBuiltLength > HOW_BUILT_MAX;
+  const hasBasics = shortDescription.trim().length > 0 && tags.length > 0;
+  const canPublish = hasBasics && !howBuiltTooLong;
+  // Submit sends the saved listing, so a link that is only in the form would be missing from what the mentor verifies.
+  const linksUnsaved = !!showcase && (liveUrl.trim() !== (showcase.liveUrl ?? '') || repoUrl.trim() !== (showcase.repoUrl ?? '') || contactUrl.trim() !== (showcase.contactUrl ?? ''));
+
   const handleSave = async (publish: boolean): Promise<void> => {
     setSaveError(null);
     setLastSaved(null);
@@ -128,6 +141,8 @@ export function PublishPanel({
           liveUrl: liveUrl.trim() || null,
           repoUrl: repoUrl.trim() || null,
           contactUrl: contactUrl.trim() || null,
+          // Only Unpublish gets here with a story that is too long; leaving it out keeps the saved one.
+          howBuilt: howBuiltTooLong ? undefined : howBuilt.trim() || null,
           isPublished: publish,
         },
         fallback: 'Failed to save',
@@ -160,8 +175,6 @@ export function PublishPanel({
       </p>
     );
   }
-
-  const canPublish = shortDescription.trim().length > 0 && tags.length > 0;
 
   return (
     <div className="space-y-6">
@@ -201,7 +214,7 @@ export function PublishPanel({
         </div>
       )}
 
-      {inBatch && <MentorReviewCard projectId={projectId} showcase={showcase} hubStatus={hubStatus} onChange={setShowcase} />}
+      {inBatch && <MentorReviewCard projectId={projectId} showcase={showcase} hubStatus={hubStatus} linksUnsaved={linksUnsaved} onChange={setShowcase} />}
 
       {/* Publication form */}
       <Card>
@@ -230,13 +243,32 @@ export function PublishPanel({
             </p>
           </div>
 
-          {/* Tags */}
+          {/* How you built it: typing past the limit is allowed, so a long paste is never cut silently. */}
           <div className="space-y-2">
-            <Label>
-              Tags <span className="text-destructive">*</span>{' '}
-              <span className="text-muted-foreground font-normal">(pick up to 3)</span>
+            <Label htmlFor="pub-how-built">
+              How you built it <span className="text-muted-foreground font-normal">(optional)</span>
             </Label>
-            <div className="flex flex-wrap gap-2">
+            <p id="pub-how-built-hint" className="text-xs text-muted-foreground">What problem did you solve, and what was hard?</p>
+            <Textarea
+              id="pub-how-built"
+              value={howBuilt}
+              onChange={(e) => setHowBuilt(e.target.value)}
+              rows={6}
+              aria-describedby="pub-how-built-hint pub-how-built-count"
+              aria-invalid={howBuiltTooLong}
+            />
+            <p id="pub-how-built-count" className={cn('text-xs', howBuiltTooLong ? 'text-destructive' : 'text-muted-foreground')}>
+              {howBuiltLength}/{HOW_BUILT_MAX}
+            </p>
+          </div>
+
+          {/* Skills shown (stored as tags) */}
+          <div className="space-y-2">
+            <p id="pub-skills-label" className="text-sm font-medium leading-none">
+              Skills shown <span className="text-destructive">*</span>{' '}
+              <span className="text-muted-foreground font-normal">(pick up to 3)</span>
+            </p>
+            <div role="group" aria-labelledby="pub-skills-label" className="flex flex-wrap gap-2">
               {SHOWCASE_TAGS.map((tag) => {
                 const selected = tags.includes(tag);
                 const disabled = !selected && tags.length >= 3;
@@ -244,6 +276,7 @@ export function PublishPanel({
                   <button
                     key={tag}
                     type="button"
+                    aria-pressed={selected}
                     disabled={disabled}
                     onClick={() => toggleTag(tag)}
                     className={cn(
@@ -322,7 +355,7 @@ export function PublishPanel({
             <Button
               variant="outline"
               onClick={() => { void handleSave(false); }}
-              disabled={saving || !canPublish}
+              disabled={saving || !(isPublished ? hasBasics : canPublish)}
             >
               {lastSaved === 'draft' ? (
                 <><Check className="mr-2 h-4 w-4 text-green-600" />Draft saved</>
@@ -335,13 +368,16 @@ export function PublishPanel({
               )}
             </Button>
 
-            {!canPublish && (
-              <p className="text-xs text-muted-foreground">
-                {shortDescription.trim().length === 0
+            {/* Always mounted, so a screen reader announces the reason when it appears. */}
+            <p role="status" className="text-xs text-muted-foreground">
+              {canPublish
+                ? null
+                : shortDescription.trim().length === 0
                   ? 'Add a description to publish'
-                  : 'Select at least one tag'}
-              </p>
-            )}
+                  : tags.length === 0
+                    ? 'Select at least one skill'
+                    : `Shorten “How you built it” to ${HOW_BUILT_MAX} characters`}
+            </p>
           </div>
         </CardContent>
       </Card>
@@ -369,7 +405,7 @@ export function PublishPanel({
                       {TAG_LABELS[t as ShowcaseTag] ?? t}
                     </Badge>
                   ))
-                : <span className="text-xs text-muted-foreground">No tags yet</span>
+                : <span className="text-xs text-muted-foreground">No skills yet</span>
               }
             </div>
             {liveUrl && (
@@ -390,10 +426,11 @@ const REVIEW_COPY: Record<HubReviewStatus, { title: string; body: string; action
 };
 
 /** Draft → Submitted (or Changes requested) → Verified. Only the owner and the batch's mentors see this until it is verified. */
-function MentorReviewCard({ projectId, showcase, hubStatus, onChange }: {
+function MentorReviewCard({ projectId, showcase, hubStatus, linksUnsaved, onChange }: {
   projectId: string;
   showcase: ProjectShowcase | null;
   hubStatus: HubStatus | null;
+  linksUnsaved: boolean;
   onChange: (s: ProjectShowcase) => void;
 }): React.ReactElement {
   const [busy, setBusy] = useState(false);
@@ -446,11 +483,11 @@ function MentorReviewCard({ projectId, showcase, hubStatus, onChange }: {
             <p className="text-sm font-medium">{copy.title}</p>
             <p className="text-xs text-muted-foreground">
               {status === 'VERIFIED' && showcase?.verifiedAt ? `Verified on ${formatDate(showcase.verifiedAt)}. ` : ''}
-              {submitting && hubStatus?.reason ? hubStatus.reason : status === 'DRAFT' && !showcase ? 'Save the showcase details below first.' : copy.body}
+              {submitting && hubStatus?.reason ? hubStatus.reason : status === 'DRAFT' && !showcase ? 'Save the showcase details below first.' : submitting && linksUnsaved ? 'Save your links below first, so your mentor checks the right ones.' : copy.body}
             </p>
           </div>
           {copy.action && (
-            <Button size="sm" variant={status === 'SUBMITTED' ? 'outline' : 'default'} disabled={busy || !showcase || (submitting && !hubStatus?.canSubmit)} onClick={() => { void act(); }}>
+            <Button size="sm" variant={status === 'SUBMITTED' ? 'outline' : 'default'} disabled={busy || !showcase || (submitting && (!hubStatus?.canSubmit || linksUnsaved))} onClick={() => { void act(); }}>
               {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               {copy.action}
             </Button>

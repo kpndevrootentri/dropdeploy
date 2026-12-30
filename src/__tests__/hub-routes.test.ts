@@ -8,6 +8,8 @@ const mockHub = {
   status: jest.fn(async () => ({ canSubmit: false, reason: 'Make the project public before submitting it' })),
 };
 jest.mock('@/services/hub', () => ({ hubService: mockHub }));
+const mockUpsert = jest.fn(async () => ({ id: 's1' }));
+jest.mock('@/services/showcase/showcase.service', () => ({ showcaseService: { upsert: mockUpsert } }));
 
 import { NextRequest } from 'next/server';
 import { POST as decide } from '@/app/api/cohorts/[cohortId]/projects/[projectId]/review/route';
@@ -15,6 +17,7 @@ import { PUT as putProfile } from '@/app/api/auth/profile/route';
 import { GET as checkHandle } from '@/app/api/auth/profile/handle/route';
 import { DELETE as removeBadge } from '@/app/api/admin/showcase/[projectId]/badge/route';
 import { GET as submitStatus } from '@/app/api/projects/[id]/showcase/submit/route';
+import { PUT as putShowcase } from '@/app/api/projects/[id]/showcase/route';
 import { HUB_CHECK_KEYS } from '@/lib/hub-checks';
 
 const json = (url: string, method: string, body: unknown): NextRequest => new NextRequest(url, { method, body: JSON.stringify(body) });
@@ -86,5 +89,22 @@ describe('GET /api/projects/[id]/showcase/submit', () => {
     const res = await submitStatus(new NextRequest('http://localhost/api/projects/p1/showcase/submit'), { params: Promise.resolve({ id: 'p1' }) });
     expect((await res.json()).data).toEqual({ canSubmit: false, reason: 'Make the project public before submitting it' });
     expect(mockHub.status).toHaveBeenCalledWith('p1', 'u1');
+  });
+});
+
+describe('PUT /api/projects/[id]/showcase howBuilt', () => {
+  const put = (over: object): Promise<Response> =>
+    putShowcase(json('http://localhost/api/projects/p1/showcase', 'PUT', { shortDescription: 'A shop', tags: ['wordpress'], isPublished: true, ...over }), { params: Promise.resolve({ id: 'p1' }) });
+
+  beforeEach(() => mockUpsert.mockClear());
+
+  it.each([[{ howBuilt: 'My story' }, 'My story'], [{ howBuilt: null }, null], [{}, undefined]])('passes %j on', async (over, howBuilt) => {
+    expect((await put(over)).status).toBe(200);
+    expect(mockUpsert).toHaveBeenCalledWith('p1', 'u1', expect.objectContaining({ howBuilt }));
+  });
+
+  it.each([[42], [['a']], [{ a: 1 }], [false]])('rejects %j with 400', async (howBuilt) => {
+    expect((await put({ howBuilt })).status).toBe(400);
+    expect(mockUpsert).not.toHaveBeenCalled();
   });
 });

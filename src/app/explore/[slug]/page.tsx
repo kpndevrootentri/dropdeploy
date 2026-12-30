@@ -117,16 +117,18 @@ export default async function ExploreToolPage({ params }: PageProps) {
           </div>
         </div>
 
-        {/* Tags */}
-        <div className="flex flex-wrap gap-2">
-          {showcase.tags.map((t) => (
-            <Link key={t} href={`/explore?tag=${t}`}>
-              <Badge variant="secondary" className="text-xs px-3 py-1 cursor-pointer hover:bg-secondary/80">
-                {TAG_LABELS[t as ShowcaseTag] ?? t}
-              </Badge>
-            </Link>
-          ))}
-        </div>
+        <section aria-labelledby="skills-heading" className="space-y-2">
+          <h2 id="skills-heading" className="text-sm font-semibold">Skills shown</h2>
+          <div className="flex flex-wrap gap-2">
+            {showcase.tags.map((t) => (
+              <Link key={t} href={`/explore?tag=${t}`}>
+                <Badge variant="secondary" className="text-xs px-3 py-1 cursor-pointer hover:bg-secondary/80">
+                  {TAG_LABELS[t as ShowcaseTag] ?? t}
+                </Badge>
+              </Link>
+            ))}
+          </div>
+        </section>
 
         {/* Description */}
         <p className="text-base text-foreground leading-relaxed">
@@ -162,6 +164,13 @@ export default async function ExploreToolPage({ params }: PageProps) {
             </Button>
           )}
         </div>
+
+        {showcase.howBuilt && (
+          <section aria-labelledby="how-built-heading" className="space-y-2">
+            <h2 id="how-built-heading" className="text-lg font-semibold">How it was built</h2>
+            <p className="whitespace-pre-wrap break-words leading-relaxed">{showcase.howBuilt}</p>
+          </section>
+        )}
 
         {/* Mentor checks */}
         <section aria-labelledby="checks-heading" className="rounded-xl border p-5 space-y-3">

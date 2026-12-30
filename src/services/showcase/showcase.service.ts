@@ -1,7 +1,7 @@
 import {
   showcaseRepository,
   type IShowcaseRepository,
-  type ShowcaseWithProject,
+  type ShowcaseDetail,
   type UpsertShowcaseDto,
   type PagedShowcase,
   type FindPublishedOptions,
@@ -13,7 +13,7 @@ import { auditLogRepository, type IAuditLogRepository } from '@/repositories/aud
 import { createLogger } from '@/lib/logger';
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/errors';
 import type { ProjectShowcase } from '@prisma/client';
-import { SHOWCASE_TAGS, type ShowcaseTag } from '@/lib/showcase-tags';
+import { HOW_BUILT_MAX, SHOWCASE_TAGS, type ShowcaseTag } from '@/lib/showcase-tags';
 
 const MAX_LINK_LENGTH = 2048;
 
@@ -60,6 +60,10 @@ export class ShowcaseService {
     const project = await this.projectRepo.findById(projectId);
     if (!project || project.userId !== userId) throw new NotFoundError('Project');
 
+    // Postgres text cannot store it, so the save would fail with a 500.
+    if ([data.shortDescription, data.howBuilt, data.liveUrl, data.repoUrl, data.contactUrl].some((v) => v?.includes('\0'))) {
+      throw new ValidationError('Text cannot contain null characters');
+    }
     if (!data.shortDescription?.trim()) {
       throw new ValidationError('Short description is required');
     }
@@ -67,21 +71,26 @@ export class ShowcaseService {
       throw new ValidationError('Short description must be 140 characters or less');
     }
     if (!Array.isArray(data.tags) || data.tags.length === 0) {
-      throw new ValidationError('At least one tag is required');
+      throw new ValidationError('At least one skill is required');
     }
     if (data.tags.length > 3) {
-      throw new ValidationError('Maximum 3 tags allowed');
+      throw new ValidationError('Maximum 3 skills allowed');
     }
     const invalidTags = data.tags.filter((t) => !SHOWCASE_TAGS.includes(t as ShowcaseTag));
     if (invalidTags.length > 0) {
-      throw new ValidationError(`Invalid tags: ${invalidTags.join(', ')}`);
+      throw new ValidationError(`Invalid skills: ${invalidTags.join(', ')}`);
+    }
+    // Undefined leaves the saved text alone; blank clears it.
+    const howBuilt = data.howBuilt === undefined ? undefined : data.howBuilt?.trim() || null;
+    if (howBuilt && howBuilt.length > HOW_BUILT_MAX) {
+      throw new ValidationError(`How you built it must be ${HOW_BUILT_MAX} characters or less`);
     }
     assertPublicLink(data.liveUrl, 'Live URL', ['http:', 'https:']);
     assertPublicLink(data.repoUrl, 'Repository URL', ['http:', 'https:']);
     assertPublicLink(data.contactUrl, 'Contact URL', ['http:', 'https:', 'mailto:']);
 
     const before = await this.showcaseRepo.findByProjectId(projectId);
-    const saved = await this.showcaseRepo.upsert(projectId, data);
+    const saved = await this.showcaseRepo.upsert(projectId, { ...data, howBuilt });
     // A mentor checked the links as they were. Wording and tags may change and keep the badge; a new
     // link sends the entry back to draft. setReview runs after the save, so a decision made meanwhile is reset too.
     const linksChanged = before && LINKS.some((k) => (before[k] ?? null) !== (data[k] ?? null));
@@ -125,7 +134,7 @@ export class ShowcaseService {
     return portfolio;
   }
 
-  async getPublicBySlug(slug: string): Promise<ShowcaseWithProject> {
+  async getPublicBySlug(slug: string): Promise<ShowcaseDetail> {
     const showcase = await this.showcaseRepo.findBySlug(slug);
     if (!showcase) throw new NotFoundError('Showcase');
     // increment async, don't block response

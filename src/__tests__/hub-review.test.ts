@@ -50,8 +50,8 @@ describe('HubService.submit', () => {
     ['no longer a student there', { memberships: [{ cohortId: 'c1', role: 'MENTOR' }] }, 'You are not a current student in this project’s batch'],
     ['a student of another batch', { memberships: [{ cohortId: 'c2', role: 'STUDENT' }] }, 'You are not a current student in this project’s batch'],
     ['private', { project: project({ isPrivate: true }) }, 'Make the project public before submitting it'],
-    ['without showcase details', { showcase: null }, 'Save a short description and at least one tag first'],
-    ['without tags', { showcase: showcase({ tags: [] }) }, 'Save a short description and at least one tag first'],
+    ['without showcase details', { showcase: null }, 'Save a short description and at least one skill first'],
+    ['without tags', { showcase: showcase({ tags: [] }) }, 'Save a short description and at least one skill first'],
   ])('refuses a project %s', async (_label, opts, message) => {
     const { service, showcases } = setup(opts);
     await expect(service.submit('p1', 'learner')).rejects.toMatchObject({ statusCode: 400, message });
@@ -73,7 +73,7 @@ describe('HubService.status', () => {
     expect(await setup({ memberships: [] }).service.status('p1', 'learner'))
       .toMatchObject({ canSubmit: false, reason: 'You are not a current student in this project’s batch' });
     expect(await setup({ showcase: null }).service.status('p1', 'learner'))
-      .toMatchObject({ canSubmit: false, reason: 'Save a short description and at least one tag first' });
+      .toMatchObject({ canSubmit: false, reason: 'Save a short description and at least one skill first' });
   });
 
   it('cannot submit what is already waiting or verified, with no reason to show', async () => {
