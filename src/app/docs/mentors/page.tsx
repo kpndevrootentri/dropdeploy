@@ -25,7 +25,7 @@ export default function MentorsDocsPage(): React.ReactElement {
         </p>
       </DocsHeader>
 
-      <VideoSection titles={['Invite students', 'Track your batch']} />
+      <VideoSection titles={['Invite students', 'Track your batch', 'Review a project']} />
 
       <QA question="How do students join?">
         <ul className="list-disc pl-5 space-y-1">

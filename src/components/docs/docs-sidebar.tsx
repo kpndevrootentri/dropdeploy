@@ -20,6 +20,7 @@ const NAV_SECTIONS = [
       { href: '/docs/environment-variables', label: 'Environment variables' },
       { href: '/docs/custom-domains', label: 'Use your own domain' },
       { href: '/docs/troubleshooting', label: 'When something goes wrong' },
+      { href: '/docs/project-hub', label: 'Project Hub' },
       { href: '/docs/mentors', label: 'For mentors' },
       { href: '/docs/local-dev', label: 'Local Development' },
     ],
