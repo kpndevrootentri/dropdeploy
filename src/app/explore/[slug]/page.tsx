@@ -4,14 +4,17 @@ import type { Metadata } from 'next';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { FRAMEWORK_CONFIG } from '@/components/ui/framework-logo';
+import { HubHeader } from '@/components/features/hub-header';
+import { courseService } from '@/services/course';
 import { showcaseService } from '@/services/showcase/showcase.service';
 import { TAG_LABELS, type ShowcaseTag } from '@/lib/showcase-tags';
 import { showcaseRepository } from '@/repositories/showcase.repository';
 import { getSessionFromCookies } from '@/lib/get-session';
 import { SITE_URL, jsonLdScriptProps } from '@/lib/json-ld';
 import { MAIN_CONTENT_ID } from '@/lib/main-content';
+import { NotFoundError } from '@/lib/errors';
 import { formatDate } from '@/lib/utils';
-import { ArrowLeft, BadgeCheck, Check, ExternalLink, Github, Globe, Mail } from 'lucide-react';
+import { BadgeCheck, Check, ExternalLink, Github, Globe, Mail } from 'lucide-react';
 import { HUB_CHECKS, authorName } from '@/lib/hub-checks';
 
 interface PageProps {
@@ -42,9 +45,13 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 export default async function ExploreToolPage({ params }: PageProps) {
   const { slug } = await params;
 
-  const [session, showcaseResult] = await Promise.all([
+  const [session, showcaseResult, courses] = await Promise.all([
     getSessionFromCookies(),
-    showcaseService.getPublicBySlug(slug).catch(() => null),
+    showcaseService.getPublicBySlug(slug).catch((err: unknown) => {
+      if (err instanceof NotFoundError) return null;
+      throw err;
+    }),
+    courseService.list(),
   ]);
 
   const showcase = showcaseResult;
@@ -76,39 +83,14 @@ export default async function ExploreToolPage({ params }: PageProps) {
   return (
     <div className="min-h-screen bg-background">
       <script {...jsonLdScriptProps(jsonLd)} />
-      {/* Header */}
-      <header className="border-b bg-background/80 backdrop-blur-xs sticky top-0 z-10">
-        <div className="max-w-3xl mx-auto px-4 py-4 flex items-center justify-between gap-4">
-          <Link href="/explore" className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors">
-            <ArrowLeft className="h-4 w-4" />
-            Explore
-          </Link>
-          <Link href="/" className="text-sm font-semibold tracking-tight">
-            Entrify
-          </Link>
-          {session ? (
-            <Link href="/dashboard">
-              <div className="flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium hover:bg-muted transition-colors">
-                <div className="h-5 w-5 rounded-full bg-primary/20 flex items-center justify-center text-primary font-bold text-xs shrink-0">
-                  {session.email[0].toUpperCase()}
-                </div>
-                <span className="hidden sm:block max-w-[120px] truncate">{session.email.split('@')[0]}</span>
-              </div>
-            </Link>
-          ) : (
-            <Button variant="outline" size="sm" asChild>
-              <Link href="/login">Sign in</Link>
-            </Button>
-          )}
-        </div>
-      </header>
+      <HubHeader hasCourses={courses.length > 0} session={session} />
 
       <main id={MAIN_CONTENT_ID} tabIndex={-1} className="max-w-3xl mx-auto px-4 py-12 space-y-8 scroll-mt-20 focus:outline-hidden">
         <p className="inline-flex items-center gap-1.5 rounded-full border border-green-500/30 bg-green-50/50 px-3 py-1 text-xs font-medium text-green-700 dark:bg-green-950/20 dark:text-green-400">
           <BadgeCheck className="h-3.5 w-3.5" aria-hidden />Verified by Entri
         </p>
 
-        {/* Tool header */}
+        {/* Project header */}
         <div className="flex items-start gap-4">
           <div className="shrink-0 mt-1">
             <Logo size={40} />
@@ -117,6 +99,12 @@ export default async function ExploreToolPage({ params }: PageProps) {
             <h1 className="text-2xl font-bold tracking-tight">{showcase.project.name}</h1>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
               <span>by {byline}</span>
+              {showcase.course && (
+                <>
+                  <span>&middot;</span>
+                  <span>{showcase.course.name}</span>
+                </>
+              )}
               <span>&middot;</span>
               <span>{config.label}</span>
               {showcase.viewCount > 0 && (
@@ -151,7 +139,7 @@ export default async function ExploreToolPage({ params }: PageProps) {
             <Button asChild>
               <a href={showcase.liveUrl} target="_blank" rel="noopener noreferrer">
                 <Globe className="mr-2 h-4 w-4" />
-                Visit Tool
+                Open live project
                 <ExternalLink className="ml-2 h-3.5 w-3.5" />
               </a>
             </Button>
@@ -224,6 +212,14 @@ export default async function ExploreToolPage({ params }: PageProps) {
           </div>
         </div>
 
+        {showcase.course && (
+          <section aria-labelledby="course-heading" className="rounded-xl border p-6 space-y-3 text-center">
+            <h2 id="course-heading" className="text-lg font-semibold">Want to build something like this?</h2>
+            <Button variant="outline" className="h-auto min-h-10 max-w-full whitespace-normal" asChild>
+              <Link href={`/explore/courses/${showcase.course.slug}`}>See the {showcase.course.name} course</Link>
+            </Button>
+          </section>
+        )}
       </main>
     </div>
   );

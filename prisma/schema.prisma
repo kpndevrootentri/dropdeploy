@@ -54,7 +54,7 @@ model User {
   bio                 String?   @db.VarChar(280)
   /// Consent to show the portfolio and verified projects publicly.
   publicProfileAt     DateTime? @map("public_profile_at")
-  /// Consent to show the course on the portfolio.
+  /// Consent to show the course: on the portfolio, project cards and pages, the course page and the course filter.
   showCourseAt        DateTime? @map("show_course_at")
   /// A mentor's consent to be named on the projects they verify.
   mentorNameConsentAt DateTime? @map("mentor_name_consent_at")

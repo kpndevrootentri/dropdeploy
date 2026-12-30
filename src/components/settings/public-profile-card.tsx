@@ -153,7 +153,7 @@ export function PublicProfileCard(): React.ReactElement {
           <ConsentRow
             id="consent-course"
             title="Show my course"
-            hint="Your batch name stays private either way."
+            hint="On your portfolio, your projects and the course page. Your batch name stays private either way."
             checked={Boolean(profile.showCourseAt)}
             disabled={saving}
             onChange={(on) => toggle('showCourse', on)}

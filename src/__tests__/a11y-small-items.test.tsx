@@ -36,10 +36,10 @@ function expectSingleTabStop(name: string): void {
 }
 
 describe('links styled as buttons', () => {
-  it('the explore page and its empty grid render Sign in, Publish your tool and Clear filters as single links', async () => {
-    render(await ExplorePage({ searchParams: Promise.resolve({}) }));
+  it('the explore page and its empty grid render Sign in, Browse projects and Clear filters as single links', async () => {
+    render(await ExplorePage({ searchParams: Promise.resolve({ q: 'nothing' }) }));
     expectSingleTabStop('Sign in');
-    expectSingleTabStop('Publish your tool');
+    expectSingleTabStop('Browse projects');
     expectSingleTabStop('Clear filters');
   });
 

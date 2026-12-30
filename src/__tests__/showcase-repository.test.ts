@@ -17,9 +17,9 @@ import { showcaseRepository } from '@/repositories/showcase.repository';
 
 const PRIVATE_FIELDS = ['reviewNote', 'reviewerId', 'reviewStatus', 'submittedAt', 'reviewedAt'];
 
-const row = (reviewer: unknown) => ({
+const row = (reviewer: unknown, showCourseAt: Date | null = null, cohort: unknown = { course: { name: 'Digital Marketing', slug: 'dm' } }) => ({
   id: 's1', tags: ['wordpress'], reviewChecks: [], verifiedAt: new Date(), reviewer,
-  project: { id: 'p1', name: 'Shop', slug: 'shop', type: 'WORDPRESS', githubUrl: null, user: { name: 'Anjali R.', handle: 'anjali' } },
+  project: { id: 'p1', name: 'Shop', slug: 'shop', type: 'WORDPRESS', user: { name: 'Anjali R.', handle: 'anjali', showCourseAt }, cohort },
 });
 
 beforeEach(() => { mockFindMany.mockClear(); mockFindFirst.mockClear(); mockUserFindFirst.mockClear(); });
@@ -31,8 +31,10 @@ describe('ShowcaseRepository public reads', () => {
     for (const args of [mockFindMany.mock.calls[0][0], mockFindFirst.mock.calls[0][0]]) {
       const select = args.select as Record<string, { select: Record<string, unknown> }>;
       for (const field of PRIVATE_FIELDS) expect(select).not.toHaveProperty(field);
+      expect(select.project.select).not.toHaveProperty('githubUrl');
       expect(select.reviewer.select).toEqual({ name: true, mentorNameConsentAt: true });
-      expect(select.project.select.user).toEqual({ select: { name: true, handle: true } });
+      expect(select.project.select.user).toEqual({ select: { name: true, handle: true, showCourseAt: true } });
+      expect(select.project.select.cohort).toEqual({ select: { course: { select: { name: true, slug: true } } } });
       expect(args.where).toMatchObject({
         isPublished: true,
         reviewStatus: 'VERIFIED',
@@ -41,7 +43,7 @@ describe('ShowcaseRepository public reads', () => {
     }
     expect(mockFindMany.mock.calls[0][0].where).toMatchObject({ project: { cohortId: 'c1' } });
     await showcaseRepository.findPublished({ courseId: 'k1' });
-    expect(mockFindMany.mock.calls[1][0].where).toMatchObject({ reviewStatus: 'VERIFIED', project: { isPrivate: false, cohort: { courseId: 'k1' } } });
+    expect(mockFindMany.mock.calls[1][0].where).toMatchObject({ reviewStatus: 'VERIFIED', project: { isPrivate: false, cohort: { courseId: 'k1' }, user: { publicProfileAt: { not: null }, showCourseAt: { not: null } } } });
     expect(mockFindFirst.mock.calls[0][0].where).toMatchObject({ project: { slug: 'shop' } });
   });
 
@@ -52,6 +54,25 @@ describe('ShowcaseRepository public reads', () => {
     const hidden = await showcaseRepository.findBySlug('shop');
     expect(hidden).toMatchObject({ verifiedBy: null });
     expect(hidden).not.toHaveProperty('reviewer');
+  });
+
+  it('returns the course only with the owner’s consent, and never the consent or the batch', async () => {
+    const course = { name: 'Digital Marketing', slug: 'dm' };
+    mockFindMany.mockResolvedValueOnce([row(null, new Date()), row(null, null), row(null, new Date(), { course: null }), row(null, new Date(), null)]);
+    const { items } = await showcaseRepository.findPublished();
+    expect(items.map((i) => i.course)).toEqual([course, null, null, null]);
+    for (const item of items) {
+      expect(item.project).toEqual({ id: 'p1', name: 'Shop', slug: 'shop', type: 'WORDPRESS', user: { name: 'Anjali R.', handle: 'anjali' } });
+    }
+    expect(JSON.stringify(items)).not.toMatch(/showCourseAt|cohort/);
+  });
+
+  it('searches the description, project name, display name and handle, never the email', async () => {
+    await showcaseRepository.findPublished({ q: 'anjali' });
+    const match = { contains: 'anjali', mode: 'insensitive' };
+    expect((mockFindMany.mock.calls[0][0].where as { OR: unknown[] }).OR).toEqual([
+      { shortDescription: match }, { project: { name: match } }, { project: { user: { name: match } } }, { project: { user: { handle: match } } },
+    ]);
   });
 });
 

@@ -10,11 +10,16 @@ const mockGetSession = jest.fn(async () => {
   return mockState.session;
 });
 jest.mock('@/lib/get-session', () => ({ getSession: () => mockGetSession() }));
-const mockFindMany = jest.fn<Promise<never[]>, [{ where: Record<string, unknown> }]>(async () => []);
+const mockFindMany = jest.fn<Promise<unknown[]>, [{ where: Record<string, unknown> }]>(async () => []);
 jest.mock('@/lib/prisma', () => ({
   prisma: {
     projectShowcase: { findMany: (args: { where: Record<string, unknown> }) => mockFindMany(args), count: async () => 0 },
-    course: { findUnique: async ({ where }: { where: { slug: string } }) => (where.slug === 'dm' ? { id: 'k1', slug: 'dm' } : null) },
+    course: {
+      findUnique: async ({ where }: { where: { slug: string } }) => {
+        if (where.slug === 'outage') throw new Error('database down');
+        return where.slug === 'dm' ? { id: 'k1', slug: 'dm' } : null;
+      },
+    },
   },
 }));
 // Pulls in the auth service, which needs the real env; the batch filter never invites anyone.
@@ -99,9 +104,27 @@ describe('GET /api/showcase batch filter', () => {
     expect(mockFindMany.mock.calls[0][0].where).toMatchObject({ isPublished: true, tags: { has: 'web' }, project: { cohortId: 'c1' }, OR: expect.any(Array) });
   });
 
+  it('answers with no consent, batch or reviewer fields, and no course without consent', async () => {
+    mockFindMany.mockResolvedValueOnce([{
+      id: 's1', shortDescription: 'A shop', reviewer: { name: 'Rahul V.', mentorNameConsentAt: null },
+      project: { id: 'p1', name: 'Shop', slug: 'shop', user: { name: 'Anjali R.', handle: 'anjali', showCourseAt: null }, cohort: { course: { name: 'Digital Marketing', slug: 'dm' } } },
+    }]);
+    const { data } = await (await GET(new NextRequest('http://localhost/api/showcase'))).json();
+    expect(data.items).toEqual([{
+      id: 's1', shortDescription: 'A shop', verifiedBy: null, course: null,
+      project: { id: 'p1', name: 'Shop', slug: 'shop', user: { name: 'Anjali R.', handle: 'anjali' } },
+    }]);
+  });
+
   it('filters by course slug, and gives an unknown course an empty page', async () => {
     await list('?course=dm');
-    expect(mockFindMany.mock.calls[0][0].where).toMatchObject({ project: { cohort: { courseId: 'k1' } } });
+    expect(mockFindMany.mock.calls[0][0].where).toMatchObject({ project: { cohort: { courseId: 'k1' }, user: { showCourseAt: { not: null } } } });
     expect((await list('?course=nope')).cohortId).toBe('empty');
   });
+});
+
+it('a failed course lookup is an error, not an empty last page', async () => {
+  const res = await GET(new NextRequest('http://localhost/api/showcase?course=outage'));
+  expect(res.status).toBe(500);
+  expect((await list('?course=unknown')).cohortId).toBe('empty');
 });
