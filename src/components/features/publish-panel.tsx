@@ -9,9 +9,10 @@ import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import { useCopyFeedback } from '@/components/ui/copy-value';
 import { apiRequest, failureMessage } from '@/lib/api-request';
-import { cn } from '@/lib/utils';
+import { cn, formatDate } from '@/lib/utils';
 import { Check, Copy, ExternalLink, Globe, Loader2, Rocket } from 'lucide-react';
 import { SHOWCASE_TAGS, TAG_LABELS, type ShowcaseTag } from '@/lib/showcase-tags';
+import type { HubReviewStatus } from '@/lib/hub-checks';
 
 interface ProjectShowcase {
   id: string;
@@ -23,6 +24,16 @@ interface ProjectShowcase {
   isPublished: boolean;
   publishedAt: string | null;
   viewCount: number;
+  reviewStatus: HubReviewStatus;
+  reviewNote: string | null;
+  verifiedAt: string | null;
+  updatedAt: string;
+}
+
+/** GET /api/projects/[id]/showcase/submit */
+interface HubStatus {
+  canSubmit: boolean;
+  reason: string | null;
 }
 
 interface PublishPanelProps {
@@ -31,6 +42,8 @@ interface PublishPanelProps {
   projectSlug: string;
   defaultLiveUrl?: string;
   defaultRepoUrl?: string;
+  /** The project is in a batch, so it can be sent for mentor review. */
+  inBatch?: boolean;
 }
 
 export function PublishPanel({
@@ -38,10 +51,12 @@ export function PublishPanel({
   projectSlug,
   defaultLiveUrl = '',
   defaultRepoUrl = '',
+  inBatch = false,
 }: PublishPanelProps): React.ReactElement {
   const [showcase, setShowcase] = useState<ProjectShowcase | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [hubStatus, setHubStatus] = useState<HubStatus | null>(null);
 
   const [shortDescription, setShortDescription] = useState('');
   const [tags, setTags] = useState<string[]>([]);
@@ -59,7 +74,7 @@ export function PublishPanel({
 
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [lastSaved, setLastSaved] = useState<'published' | 'draft' | 'unpublished' | null>(null);
+  const [lastSaved, setLastSaved] = useState<'published' | 'updated' | 'draft' | 'unpublished' | null>(null);
 
   const exploreUrl = `/explore/${projectSlug}`;
   const shareUrl = `${typeof window !== 'undefined' ? window.location.origin : ''}${exploreUrl}`;
@@ -80,6 +95,18 @@ export function PublishPanel({
       .catch(() => setLoadFailed(true))
       .finally(() => setLoading(false));
   }, [projectId]);
+
+  // Asked again after every save, so the Submit button follows the server's rules.
+  const savedAt = showcase?.updatedAt;
+  const reviewStatus = showcase?.reviewStatus;
+  useEffect(() => {
+    if (!inBatch) return;
+    let stale = false;
+    apiRequest<HubStatus>(`/api/projects/${projectId}/showcase/submit`)
+      .then((s) => { if (!stale) setHubStatus(s); })
+      .catch(() => { if (!stale) setHubStatus(null); });
+    return () => { stale = true; };
+  }, [projectId, inBatch, savedAt, reviewStatus]);
 
   const toggleTag = (tag: string): void => {
     setTags((prev) =>
@@ -106,7 +133,7 @@ export function PublishPanel({
       });
       setShowcase(saved ?? null);
       setIsPublished(publish);
-      const outcome = publish ? 'published' : isPublished ? 'unpublished' : 'draft';
+      const outcome = publish ? (isPublished ? 'updated' : 'published') : isPublished ? 'unpublished' : 'draft';
       setLastSaved(outcome);
       setTimeout(() => setLastSaved(null), 2500);
     } catch (err) {
@@ -167,6 +194,8 @@ export function PublishPanel({
           <span>{showcase.viewCount.toLocaleString()} view{showcase.viewCount !== 1 ? 's' : ''}</span>
         </div>
       )}
+
+      {inBatch && <MentorReviewCard projectId={projectId} showcase={showcase} hubStatus={hubStatus} onChange={setShowcase} />}
 
       {/* Publication form */}
       <Card>
@@ -277,8 +306,8 @@ export function PublishPanel({
             >
               {saving ? (
                 <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Saving…</>
-              ) : lastSaved === 'published' ? (
-                <><Check className="mr-2 h-4 w-4" />{isPublished ? 'Updated' : 'Published'}</>
+              ) : lastSaved === 'published' || lastSaved === 'updated' ? (
+                <><Check className="mr-2 h-4 w-4" />{lastSaved === 'updated' ? 'Updated' : 'Published'}</>
               ) : (
                 <><Rocket className="mr-2 h-4 w-4" />{isPublished ? 'Update listing' : 'Publish to Explore'}</>
               )}
@@ -344,5 +373,91 @@ export function PublishPanel({
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+const REVIEW_COPY: Record<HubReviewStatus, { title: string; body: string; action: string | null }> = {
+  DRAFT: { title: 'Ready when you are', body: 'Your mentor checks four points before it goes public.', action: 'Submit for review' },
+  SUBMITTED: { title: 'Waiting for your mentor', body: 'You can still take it back and edit.', action: 'Withdraw' },
+  CHANGES_REQUESTED: { title: 'Your mentor asked for a change', body: 'Update your project, then submit it again.', action: 'Submit again' },
+  VERIFIED: { title: 'Your project is verified', body: 'It shows on the hub while it is published and your public profile is on.', action: null },
+};
+
+/** Draft → Submitted (or Changes requested) → Verified. Only the owner and the batch's mentors see this until it is verified. */
+function MentorReviewCard({ projectId, showcase, hubStatus, onChange }: {
+  projectId: string;
+  showcase: ProjectShowcase | null;
+  hubStatus: HubStatus | null;
+  onChange: (s: ProjectShowcase) => void;
+}): React.ReactElement {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const status: HubReviewStatus = showcase?.reviewStatus ?? 'DRAFT';
+  const copy = REVIEW_COPY[status];
+  /** The button submits (rather than withdraws). */
+  const submitting = status === 'DRAFT' || status === 'CHANGES_REQUESTED';
+  const at = status === 'DRAFT' ? 0 : status === 'VERIFIED' ? 2 : 1;
+  const steps = ['1. Draft', status === 'CHANGES_REQUESTED' ? '2. Changes requested' : '2. Submitted to mentor', '3. Verified and public'];
+
+  const act = async (): Promise<void> => {
+    setError(null);
+    setBusy(true);
+    try {
+      onChange(await apiRequest<ProjectShowcase>(`/api/projects/${projectId}/showcase/submit`, {
+        method: status === 'SUBMITTED' ? 'DELETE' : 'POST',
+        fallback: 'Something went wrong',
+      }));
+    } catch (err) {
+      setError(failureMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle as="h2" className="text-base">Mentor review</CardTitle>
+        <CardDescription>Only you and your batch mentors can see this until the project is verified.</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <ol className="grid gap-2 sm:grid-cols-3">
+          {steps.map((label, i) => (
+            <li
+              key={label}
+              aria-current={i === at ? 'step' : undefined}
+              className={cn(
+                'rounded-md border px-3 py-2 text-xs font-medium',
+                i === at ? 'border-primary bg-primary/10 text-foreground' : i < at ? 'text-foreground' : 'text-muted-foreground',
+              )}
+            >
+              {label}
+            </li>
+          ))}
+        </ol>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-sm font-medium">{copy.title}</p>
+            <p className="text-xs text-muted-foreground">
+              {status === 'VERIFIED' && showcase?.verifiedAt ? `Verified on ${formatDate(showcase.verifiedAt)}. ` : ''}
+              {submitting && hubStatus?.reason ? hubStatus.reason : status === 'DRAFT' && !showcase ? 'Save the showcase details below first.' : copy.body}
+            </p>
+          </div>
+          {copy.action && (
+            <Button size="sm" variant={status === 'SUBMITTED' ? 'outline' : 'default'} disabled={busy || !showcase || (submitting && !hubStatus?.canSubmit)} onClick={() => { void act(); }}>
+              {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {copy.action}
+            </Button>
+          )}
+        </div>
+        {showcase?.reviewNote && (status === 'CHANGES_REQUESTED' || status === 'VERIFIED') && (
+          <blockquote className="rounded-md border-l-2 border-primary bg-muted/50 px-3 py-2 text-sm">
+            <p className="whitespace-pre-wrap">{showcase.reviewNote}</p>
+            <footer className="mt-1 text-xs text-muted-foreground">Your mentor</footer>
+          </blockquote>
+        )}
+        {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
+      </CardContent>
+    </Card>
   );
 }

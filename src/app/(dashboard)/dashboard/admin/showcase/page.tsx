@@ -3,9 +3,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { toast } from 'sonner';
-import { ExternalLink, Eye, EyeOff, Loader2, Star } from 'lucide-react';
+import { BadgeX, ExternalLink, Eye, EyeOff, Loader2, Star } from 'lucide-react';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { apiRequest } from '@/lib/api-request';
+import { formatDate } from '@/lib/utils';
+import { HUB_STATUS_LABELS, type HubReviewStatus } from '@/lib/hub-checks';
 
 interface AdminShowcase {
   projectId: string;
@@ -14,7 +16,10 @@ interface AdminShowcase {
   publishedAt: string | null;
   featured: boolean;
   viewCount: number;
+  reviewStatus: HubReviewStatus;
+  verifiedAt: string | null;
   project: { name: string; slug: string; user: { email: string } };
+  reviewer: { name: string | null; email: string } | null;
 }
 
 export default function AdminShowcasePage(): React.ReactElement {
@@ -23,6 +28,7 @@ export default function AdminShowcasePage(): React.ReactElement {
   const [error, setError] = useState<string | null>(null);
   const [acting, setActing] = useState<string | null>(null);
   const [unpublishing, setUnpublishing] = useState<AdminShowcase | null>(null);
+  const [unverifying, setUnverifying] = useState<AdminShowcase | null>(null);
 
   const load = useCallback(() => {
     apiRequest<AdminShowcase[]>('/api/admin/showcase')
@@ -43,6 +49,15 @@ export default function AdminShowcasePage(): React.ReactElement {
       setActing(null);
     }
   };
+  const removeBadge = async (s: AdminShowcase): Promise<void> => {
+    setActing(s.projectId);
+    try {
+      await apiRequest(`/api/admin/showcase/${s.projectId}/badge`, { method: 'DELETE' });
+      load();
+    } finally {
+      setActing(null);
+    }
+  };
   const setFlags = (s: AdminShowcase, flags: { isPublished?: boolean; featured?: boolean }): Promise<void> =>
     patchFlags(s, flags).catch((e: Error) => { toast.error(e.message); });
 
@@ -52,7 +67,7 @@ export default function AdminShowcasePage(): React.ReactElement {
   return (
     <div className="space-y-3">
       <p className="text-xs text-muted-foreground">
-        Featured entries sort first on Explore. You can republish only what you unpublished, never an owner&apos;s draft; owners can still edit and republish their own entries.
+        Featured entries sort first on Explore. Removing a badge takes the project off the hub until a mentor verifies it again. You can republish only what you unpublished, never an owner&apos;s draft; owners can still edit and republish their own entries.
       </p>
       <div className="overflow-x-auto">
         <table className="w-full text-sm border-collapse">
@@ -62,6 +77,7 @@ export default function AdminShowcasePage(): React.ReactElement {
               <th className="pb-2 pr-4">Project</th>
               <th className="pb-2 pr-4">Owner</th>
               <th className="pb-2 pr-4">State</th>
+              <th className="pb-2 pr-4">Hub status</th>
               <th className="pb-2 pr-4">Views</th>
               <th className="pb-2">Actions</th>
             </tr>
@@ -87,6 +103,15 @@ export default function AdminShowcasePage(): React.ReactElement {
                     {s.isPublished ? 'Published' : s.publishedAt ? 'Unpublished by admin' : 'Draft'}
                   </span>
                 </td>
+                <td className="py-3 pr-4 text-xs">
+                  <span className="font-medium">{HUB_STATUS_LABELS[s.reviewStatus]}</span>
+                  {s.reviewStatus === 'VERIFIED' && (
+                    <div className="text-muted-foreground">
+                      {s.reviewer ? `by ${s.reviewer.name ?? s.reviewer.email}` : 'by a former mentor'}
+                      {s.verifiedAt && `, ${formatDate(s.verifiedAt)}`}
+                    </div>
+                  )}
+                </td>
                 <td className="py-3 pr-4 tabular-nums">{s.viewCount.toLocaleString()}</td>
                 <td className="py-3">
                   <div className="flex items-center gap-2">
@@ -111,13 +136,24 @@ export default function AdminShowcasePage(): React.ReactElement {
                       <Star className="w-3.5 h-3.5" />
                       {s.featured ? 'Unfeature' : 'Feature'}
                     </button>
+                    {s.reviewStatus === 'VERIFIED' && (
+                      <button
+                        type="button"
+                        disabled={acting !== null}
+                        onClick={() => setUnverifying(s)}
+                        className="inline-flex items-center gap-1 px-2 py-1.5 rounded-md text-xs text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30"
+                      >
+                        <BadgeX className="w-3.5 h-3.5" />
+                        Remove badge
+                      </button>
+                    )}
                   </div>
                 </td>
               </tr>
             ))}
             {entries.length === 0 && (
               <tr>
-                <td colSpan={5} className="py-8 text-center text-muted-foreground">No showcase entries.</td>
+                <td colSpan={6} className="py-8 text-center text-muted-foreground">No showcase entries.</td>
               </tr>
             )}
           </tbody>
@@ -131,6 +167,16 @@ export default function AdminShowcasePage(): React.ReactElement {
           destructive
           onConfirm={() => patchFlags(unpublishing, { isPublished: false })}
           onClose={() => setUnpublishing(null)}
+        />
+      )}
+      {unverifying && (
+        <ConfirmDialog
+          title={`Remove the badge from "${unverifying.project.name}"?`}
+          description="It goes back to draft and leaves the hub until a mentor verifies it again."
+          confirmLabel="Remove badge"
+          destructive
+          onConfirm={() => removeBadge(unverifying)}
+          onClose={() => setUnverifying(null)}
         />
       )}
     </div>

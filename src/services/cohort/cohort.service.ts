@@ -16,6 +16,7 @@
  *   - UserRepository.createMany's `tx` argument: addStudents creates invited accounts inside its transaction
  *   - /explore and GET /api/showcase: the batch filter (exploreFilter)
  *   - the admin CSV exports: the batch column and ?cohortId= filter (ProjectRepository.findAll, AdminService.listAllUsers)
+ *   - HubService (src/services/hub): who may submit and review hub projects (myMemberships, canMentorView, listProjects)
  *
  * The switch (PlatformSetting.cohortsEnabled) turns off joining, stamping, adding
  * projects and mentor access. Admins can still see and edit batches, and remove

@@ -4,7 +4,7 @@ import { use, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
-import { ExternalLink, ScrollText, Search, Users, X } from 'lucide-react';
+import { BadgeCheck, ExternalLink, Globe, ScrollText, Search, Users, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { CopyValue } from '@/components/ui/copy-value';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -17,6 +17,7 @@ import { AddStudentsDialog } from '@/components/features/add-students-dialog';
 import { getProjectUrl } from '@/components/ui/framework-logo';
 import { DeploymentFailure, isOlderVersionLive } from '@/components/features/deployment-failure';
 import { TITLE_SUFFIX } from '@/lib/json-ld';
+import { HUB_STATUS_LABELS, type HubReviewStatus } from '@/lib/hub-checks';
 
 /** GET /api/cohorts/[cohortId]: joinLink is null while joining is closed. */
 interface BatchView {
@@ -33,6 +34,8 @@ interface CohortProject {
   isPrivate: boolean;
   stoppedAt: string | null;
   user: { id: string; email: string; name: string | null };
+  /** Hub review state; null until the student saves showcase details. */
+  showcase: { reviewStatus: HubReviewStatus; isPublished: boolean; submittedAt: string | null; reviewedAt: string | null; verifiedAt: string | null } | null;
   deployments: Array<{
     id: string; status: string; containerPort: number | null; createdAt: string;
     buildStep: string | null; failureReason: string | null;
@@ -60,6 +63,22 @@ const STATUS_STYLE: Record<string, string> = {
   QUEUED: 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200',
 };
 
+const HUB_STYLE: Record<HubReviewStatus, string> = {
+  DRAFT: 'bg-muted text-muted-foreground',
+  SUBMITTED: 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200',
+  CHANGES_REQUESTED: 'bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200',
+  VERIFIED: 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200',
+};
+
+function HubStatus({ showcase }: { showcase: CohortProject['showcase'] }): React.ReactElement {
+  if (!showcase) return <span className="text-xs text-muted-foreground">Not submitted</span>;
+  return (
+    <span className={`inline-block px-2 py-0.5 rounded text-xs font-medium ${HUB_STYLE[showcase.reviewStatus]}`}>
+      {HUB_STATUS_LABELS[showcase.reviewStatus]}
+    </span>
+  );
+}
+
 function Status({ status }: { status: string }): React.ReactElement {
   return (
     <span className={`inline-block px-2 py-0.5 rounded text-xs font-medium ${STATUS_STYLE[status] ?? 'bg-muted text-muted-foreground'}`}>
@@ -69,7 +88,7 @@ function Status({ status }: { status: string }): React.ReactElement {
 }
 
 type Tab = 'projects' | 'students';
-type ProjectFilter = 'all' | 'live' | 'failed' | 'never';
+type ProjectFilter = 'all' | 'live' | 'failed' | 'never' | 'review';
 
 const PAGE_SIZE = 25;
 
@@ -79,7 +98,12 @@ const PROJECT_FILTERS: Record<ProjectFilter, (p: CohortProject) => boolean> = {
   live: (p) => !!p.liveDeployment && !p.stoppedAt,
   failed: (p) => p.deployments[0]?.status === 'FAILED',
   never: (p) => p.deployments.length === 0,
+  review: (p) => p.showcase?.reviewStatus === 'SUBMITTED',
 };
+
+/** Oldest submission first: the order mentors review in. */
+const bySubmitted = (a: CohortProject, b: CohortProject): number =>
+  (a.showcase?.submittedAt ?? '').localeCompare(b.showcase?.submittedAt ?? '');
 
 /** Newest deploy first; never-deployed projects last. */
 const byLatestDeploy = (a: CohortProject, b: CohortProject): number =>
@@ -128,8 +152,8 @@ function LoadingSkeleton(): React.ReactElement {
     <div className="max-w-6xl space-y-6" aria-busy="true">
       <span className="sr-only">Loading…</span>
       <div className="space-y-2"><div className={`${block} h-4 w-28`} /><div className={`${block} h-7 w-72`} /><div className={`${block} h-4 w-96 max-w-full`} /></div>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        {[0, 1, 2, 3, 4].map((i) => <div key={i} className={`${block} h-20`} />)}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        {[0, 1, 2, 3, 4, 5].map((i) => <div key={i} className={`${block} h-20`} />)}
       </div>
       <div className={`${block} h-72`} />
     </div>
@@ -253,7 +277,7 @@ export default function BatchProjectsPage({ params }: { params: Promise<{ cohort
   const filterStudent = studentId ? students.find((s) => s.userId === studentId) : undefined;
   const shownProjects = projects
     .filter((p) => PROJECT_FILTERS[filter](p) && (!studentId || p.user.id === studentId) && matches(p.name, p.user.name, p.user.email))
-    .sort(byLatestDeploy);
+    .sort(filter === 'review' ? bySubmitted : byLatestDeploy);
   const shownStudents = students.filter((s) => (!noPasswordOnly || !s.passwordSet) && matches(s.name, s.email));
   const total = tab === 'projects' ? shownProjects.length : shownStudents.length;
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -261,6 +285,8 @@ export default function BatchProjectsPage({ params }: { params: Promise<{ cohort
   const pageSlice = <T,>(rows: T[]): T[] => rows.slice((shownPage - 1) * PAGE_SIZE, shownPage * PAGE_SIZE);
   const count = (f: ProjectFilter): number => projects.filter(PROJECT_FILTERS[f]).length;
   const tilePressed = (f: ProjectFilter): boolean => tab === 'projects' && filter === f && !studentId;
+  const waiting = projects.filter(PROJECT_FILTERS.review).sort(bySubmitted);
+  const reviewHref = (projectId: string): string => `/dashboard/batches/${cohortId}/review/${projectId}`;
 
   return (
     <div className="max-w-6xl space-y-6">
@@ -299,11 +325,24 @@ export default function BatchProjectsPage({ params }: { params: Promise<{ cohort
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+      {waiting.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-blue-500/30 bg-blue-50/50 px-4 py-3 dark:bg-blue-950/20">
+          <div>
+            <p className="text-sm font-medium">{waiting.length === 1 ? '1 project is waiting for you' : `${waiting.length} projects are waiting for you`}</p>
+            <p className="text-xs text-muted-foreground">{waiting[0].name} was sent first. You can only verify projects from your own batches, and never your own work.</p>
+          </div>
+          <Button size="sm" asChild>
+            <Link href={reviewHref(waiting[0].id)}>Start reviewing</Link>
+          </Button>
+        </div>
+      )}
+
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         <Tile label="All projects" value={projects.length} pressed={tilePressed('all')} onClick={() => showProjects('all')} />
         <Tile label="Live" value={count('live')} tone="text-green-700 dark:text-green-400" pressed={tilePressed('live')} onClick={() => showProjects('live')} />
         <Tile label="Failed latest build" value={count('failed')} tone="text-red-700 dark:text-red-400" pressed={tilePressed('failed')} onClick={() => showProjects('failed')} />
         <Tile label="Never deployed" value={count('never')} pressed={tilePressed('never')} onClick={() => showProjects('never')} />
+        <Tile label="Waiting for review" value={waiting.length} tone="text-blue-700 dark:text-blue-400" pressed={tilePressed('review')} onClick={() => showProjects('review')} />
         <Tile
           label="Haven't set a password"
           value={students.filter((s) => !s.passwordSet).length}
@@ -365,6 +404,7 @@ export default function BatchProjectsPage({ params }: { params: Promise<{ cohort
                     <th className="px-4 py-2.5 font-medium">Project</th>
                     <th className="px-4 py-2.5 font-medium">Latest deploy</th>
                     <th className="hidden px-4 py-2.5 font-medium md:table-cell">When</th>
+                    <th className="hidden px-4 py-2.5 font-medium md:table-cell">Hub status</th>
                     <th className="px-4 py-2.5 text-right font-medium"><span className="sr-only sm:not-sr-only">Actions</span></th>
                   </tr>
                 </thead>
@@ -382,6 +422,7 @@ export default function BatchProjectsPage({ params }: { params: Promise<{ cohort
                           {p.name}
                           <div className="text-xs text-muted-foreground">{p.type}{p.isPrivate ? ' · private' : ''}</div>
                           <div className="text-xs text-muted-foreground sm:hidden">{p.user.name ?? p.user.email}</div>
+                          {p.showcase && <div className="mt-1 md:hidden"><HubStatus showcase={p.showcase} /></div>}
                         </td>
                         <td className="px-4 py-3">
                           {latest ? <Status status={latest.status} /> : <span className="text-xs text-muted-foreground">Never deployed</span>}
@@ -396,8 +437,33 @@ export default function BatchProjectsPage({ params }: { params: Promise<{ cohort
                         <td className="hidden whitespace-nowrap px-4 py-3 text-xs text-muted-foreground md:table-cell">
                           {latest ? <time dateTime={latest.createdAt} title={formatDateTime(latest.createdAt)}>{formatRelative(latest.createdAt, now)}</time> : '—'}
                         </td>
+                        <td className="hidden px-4 py-3 md:table-cell">
+                          <HubStatus showcase={p.showcase} />
+                          {(p.showcase?.reviewedAt ?? p.showcase?.submittedAt) && (
+                            <div className="mt-1 text-xs text-muted-foreground">{formatDate(p.showcase?.reviewedAt ?? p.showcase?.submittedAt ?? '')}</div>
+                          )}
+                        </td>
                         <td className="px-4 py-3">
                           <div className="flex flex-wrap items-center justify-end gap-1">
+                            {p.showcase && (
+                              <Link
+                                href={reviewHref(p.id)}
+                                className="inline-flex items-center gap-1 rounded-md p-2 text-xs text-muted-foreground hover:bg-muted hover:text-foreground sm:px-2 sm:py-1.5"
+                              >
+                                <BadgeCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span className="sr-only sm:not-sr-only">{p.showcase.reviewStatus === 'SUBMITTED' ? 'Review' : 'Details'}</span>
+                              </Link>
+                            )}
+                            {p.showcase?.reviewStatus === 'VERIFIED' && p.showcase.isPublished && (
+                              <a
+                                href={`/explore/${p.slug}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 rounded-md p-2 text-xs text-muted-foreground hover:bg-muted hover:text-foreground sm:px-2 sm:py-1.5"
+                              >
+                                <Globe className="w-3.5 h-3.5" aria-hidden="true" /><span className="sr-only sm:not-sr-only">View on hub</span>
+                              </a>
+                            )}
                             {live && !p.stoppedAt && (
                               <a
                                 href={getProjectUrl(p.slug, live.containerPort)}
@@ -425,7 +491,7 @@ export default function BatchProjectsPage({ params }: { params: Promise<{ cohort
                   })}
                   {shownProjects.length === 0 && (
                     <tr>
-                      <td colSpan={5} className="py-8 text-center text-muted-foreground">
+                      <td colSpan={6} className="py-8 text-center text-muted-foreground">
                         {projects.length === 0 ? 'No projects in this batch yet.' : 'No projects match.'}
                       </td>
                     </tr>

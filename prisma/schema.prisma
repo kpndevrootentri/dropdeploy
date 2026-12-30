@@ -49,6 +49,16 @@ model User {
   // Prefix of the user's PocketBase collections ("<handle>_notes"). Chosen once.
   dbHandle String? @unique @map("db_handle")
 
+  // Project hub. handle is the portfolio address (/u/<handle>); the consents are null until given.
+  handle              String?   @unique
+  bio                 String?   @db.VarChar(280)
+  /// Consent to show the portfolio and verified projects publicly.
+  publicProfileAt     DateTime? @map("public_profile_at")
+  /// Consent to show the course on the portfolio.
+  showCourseAt        DateTime? @map("show_course_at")
+  /// A mentor's consent to be named on the projects they verify.
+  mentorNameConsentAt DateTime? @map("mentor_name_consent_at")
+
   projects          Project[]
   auditLogs         AuditLog[]
   adminActions      AdminAction[]
@@ -58,6 +68,7 @@ model User {
   inviteTokens      InviteToken[]
   cohortMemberships CohortMember[]
   apiTokens         ApiToken[]
+  reviewedShowcases ProjectShowcase[] @relation("ShowcaseReviewer")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -341,6 +352,17 @@ model ProjectShowcase {
   /// Set by an admin; featured entries sort first on the Explore page.
   featured         Boolean   @default(false)
 
+  /// Mentor review for the project hub (src/services/hub). Only VERIFIED entries go public.
+  reviewStatus HubReviewStatus @default(DRAFT) @map("review_status")
+  submittedAt  DateTime?       @map("submitted_at")
+  reviewedAt   DateTime?       @map("reviewed_at")
+  verifiedAt   DateTime?       @map("verified_at")
+  reviewerId   String?         @map("reviewer_id")
+  reviewer     User?           @relation("ShowcaseReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
+  reviewNote   String?         @map("review_note") @db.Text
+  /// Keys of the checks the mentor ticked (HUB_CHECKS in src/lib/hub-checks.ts).
+  reviewChecks String[]        @default([]) @map("review_checks")
+
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   createdAt DateTime @default(now()) @map("created_at")
@@ -348,6 +370,13 @@ model ProjectShowcase {
 
   @@index([isPublished])
   @@map("project_showcases")
+}
+
+enum HubReviewStatus {
+  DRAFT
+  SUBMITTED
+  CHANGES_REQUESTED
+  VERIFIED
 }
 
 enum ServingMethod {
