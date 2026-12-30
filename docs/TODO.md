@@ -55,6 +55,10 @@ graph TD
 
 - [ ] WebSocket support through the proxy (it strips `Upgrade` today)
 
+### Batches
+
+- [x] Mentor batch dashboard: fix the layout and improve it (scope the issues first)
+
 ---
 
 ## Low
