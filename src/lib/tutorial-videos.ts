@@ -62,6 +62,16 @@ export const TUTORIAL_VIDEO_GROUPS: TutorialVideoGroup[] = [
       { driveId: '1EeZpJpY-DMvBY3LYvtAETxYpbuFu1UyW', title: 'Invite students', duration: '2:53', docHref: '/docs/mentors' },
     ],
   },
+  {
+    title: 'Project Hub',
+    videos: [
+      { driveId: '1CJU7pM-iWqyARKB7qID0eaNYdfYmYQ3L', title: 'What is the Project Hub?', duration: '1:12', docHref: '/docs/project-hub' },
+      { driveId: '1z35X15YmMUoVRipWheoJ4Eo_nyFIGeRx', title: 'Add your project to the hub', duration: '1:54', docHref: '/docs/project-hub#add-your-project' },
+      { driveId: '1nGJwcRZFEfLArwNCv8Kz4YG6iYSF10Oo', title: 'Your portfolio and privacy', duration: '1:47', docHref: '/docs/project-hub#portfolio' },
+      { driveId: '1BTrd2eEhyo6VXsMOYYQ8GRNM5yyOccTW', title: 'Review a project', duration: '1:57', docHref: '/docs/project-hub#review' },
+      { driveId: '1vw8jC8UtOl7yaFUBL7kOrXntDdrATQgX', title: 'Courses and badges', duration: '1:56', docHref: '/docs/project-hub#courses' },
+    ],
+  },
 ];
 
 const BY_TITLE = new Map(TUTORIAL_VIDEO_GROUPS.flatMap((group) => group.videos).map((video) => [video.title, video]));
