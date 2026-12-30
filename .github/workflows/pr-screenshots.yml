@@ -1,0 +1,43 @@
+name: PR screenshots
+
+# Apart from ci.yml because it also runs when the description is edited, which should not rerun the tests.
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  screenshots:
+    name: Screenshots for UI changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check that a PR with UI changes shows them
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          files=$(gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" --jq '.[].filename')
+          ui=$(grep -E '^src/(app|components)/.*\.(tsx|css)$' <<<"$files" || true)
+          if [ -z "$ui" ]; then
+            echo "OK: no UI files changed."
+            exit 0
+          fi
+          # Read fresh, so a rerun sees the current description. Comments are dropped: the template's own text must not count.
+          body=$(gh api "repos/$REPO/pulls/$PR" --jq '(.body // "") | gsub("(?s)<!--.*?-->"; "")')
+          if grep -qE '!\[[^]]*\]\(https://|<img [^>]*src="https://|^[[:space:]]*https://github\.com/user-attachments/assets/' <<<"$body"; then
+            echo "OK: the description has a screenshot."
+            exit 0
+          fi
+          if grep -qiE '^[[:space:]]*no visual change:[[:space:]]*[^[:space:]]' <<<"$body"; then
+            echo "OK: the description says why nothing looks different."
+            exit 0
+          fi
+          echo "::error::This PR changes UI files but its description has no screenshot. Add one, or a line 'No visual change: <reason>'."
+          sed 's/^/  /' <<<"$ui"
+          exit 1
