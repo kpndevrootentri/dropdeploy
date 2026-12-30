@@ -2,12 +2,14 @@ const mockFindMany = jest.fn<Promise<unknown[]>, [Record<string, unknown>]>(asyn
 const mockFindFirst = jest.fn<Promise<unknown>, [Record<string, unknown>]>(async () => null);
 const mockCount = jest.fn<Promise<number>, [Record<string, unknown>]>(async () => 0);
 const mockUserFindFirst = jest.fn<Promise<unknown>, [Record<string, unknown>]>(async () => null);
+const mockUpsert = jest.fn<Promise<unknown>, [Record<string, unknown>]>(async () => ({}));
 jest.mock('@/lib/prisma', () => ({
   prisma: {
     projectShowcase: {
       findMany: (args: Record<string, unknown>) => mockFindMany(args),
       findFirst: (args: Record<string, unknown>) => mockFindFirst(args),
       count: (args: Record<string, unknown>) => mockCount(args),
+      upsert: (args: Record<string, unknown>) => mockUpsert(args),
     },
     user: { findFirst: (args: Record<string, unknown>) => mockUserFindFirst(args) },
   },
@@ -104,5 +106,24 @@ describe('ShowcaseRepository.findPortfolio', () => {
     mockUserFindFirst.mockResolvedValueOnce({ ...user, showCourseAt: new Date(), cohortMemberships: [{ cohort: { program: 'DM', course: { name: 'Digital Marketing with AI' } } }] });
     expect(await showcaseRepository.findPortfolio('anjali')).toMatchObject({ course: 'Digital Marketing with AI' });
     expect(mockFindMany.mock.calls[0][0].where).toMatchObject({ reviewStatus: 'VERIFIED', project: { userId: 'u1' } });
+  });
+});
+
+describe('ShowcaseRepository howBuilt', () => {
+  it('is read for one project only, never for lists', async () => {
+    mockFindFirst.mockResolvedValueOnce({ ...row(null), howBuilt: 'My story' });
+    expect(await showcaseRepository.findBySlug('shop')).toMatchObject({ howBuilt: 'My story' });
+    expect(mockFindFirst.mock.calls[0][0].select).toMatchObject({ howBuilt: true });
+    await showcaseRepository.findPublished();
+    mockUserFindFirst.mockResolvedValueOnce({ id: 'u1', name: 'Anjali R.', handle: 'anjali', bio: null, showCourseAt: null, cohortMemberships: [] });
+    await showcaseRepository.findPortfolio('anjali');
+    expect(mockFindMany).toHaveBeenCalledTimes(2);
+    for (const [args] of mockFindMany.mock.calls) expect(args.select).not.toHaveProperty('howBuilt');
+  });
+
+  it.each([['Built with WordPress'], [null], [undefined]])('writes %p as given, so an omitted value (undefined) changes nothing', async (howBuilt) => {
+    await showcaseRepository.upsert('p1', { shortDescription: 'A shop', tags: ['wordpress'], isPublished: false, howBuilt });
+    const args = mockUpsert.mock.calls.at(-1)?.[0] as { create: { howBuilt?: unknown }; update: { howBuilt?: unknown } };
+    expect([args.create.howBuilt, args.update.howBuilt]).toEqual([howBuilt, howBuilt]);
   });
 });

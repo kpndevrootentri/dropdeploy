@@ -1,12 +1,12 @@
 /**
  * @jest-environment jsdom
  */
-import { render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 
 const mockShowcase = {
   project: { type: 'STATIC', name: 'Site', slug: 'site', user: { name: 'Ada', handle: 'ada' } },
   shortDescription: 'A site', tags: [], viewCount: 0, liveUrl: null, repoUrl: null, contactUrl: null, publishedAt: null,
-  verifiedAt: null, reviewChecks: [], verifiedBy: null, course: null as null | { name: string; slug: string },
+  verifiedAt: null, reviewChecks: [], verifiedBy: null, course: null as null | { name: string; slug: string }, howBuilt: null as string | null,
 };
 const mockGetProject = jest.fn(async () => mockShowcase);
 const mockCourses = jest.fn(async (): Promise<unknown[]> => []);
@@ -43,5 +43,17 @@ describe('/explore/[slug]', () => {
     await expect(open()).rejects.toThrow('not found');
     mockGetProject.mockRejectedValueOnce(new Error('database down'));
     await expect(open()).rejects.toThrow('database down');
+  });
+
+  it('shows how it was built as text, never HTML, and hides it when empty', async () => {
+    mockShowcase.howBuilt = '<img src=x onerror=alert(1)>\nHard part: menus';
+    await open();
+    expect(screen.getByRole('region', { name: 'How it was built' }).textContent).toContain(mockShowcase.howBuilt);
+    expect(document.querySelector('img[src="x"]')).toBeNull();
+    cleanup();
+    mockShowcase.howBuilt = null;
+    await open();
+    expect(screen.queryByText('How it was built')).toBeNull();
+    expect(screen.getByRole('region', { name: 'Skills shown' })).toBeTruthy();
   });
 });

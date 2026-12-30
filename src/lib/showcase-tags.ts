@@ -1,5 +1,5 @@
-// Kept apart from the showcase service so client components can import the tags without it.
-export const SHOWCASE_TAGS = ['api', 'dashboard', 'bot', 'data', 'utility', 'web', 'ml', 'cli', 'website', 'seo', 'social', 'ads', 'content', 'other'] as const;
+// Kept apart from the showcase service so client components can import the tags and limit without it.
+export const SHOWCASE_TAGS = ['api', 'dashboard', 'bot', 'data', 'utility', 'web', 'ml', 'cli', 'website', 'seo', 'social', 'ads', 'content', 'wordpress', 'copywriting', 'leadforms', 'mobile', 'other'] as const;
 export type ShowcaseTag = (typeof SHOWCASE_TAGS)[number];
 
 /** How each tag reads on Explore and in the publish form. */
@@ -17,5 +17,12 @@ export const TAG_LABELS: Record<ShowcaseTag, string> = {
   social: 'Social media',
   ads: 'Ads',
   content: 'Content',
+  wordpress: 'WordPress',
+  copywriting: 'Copywriting',
+  leadforms: 'Lead forms',
+  mobile: 'Mobile-friendly design',
   other: 'Other',
 };
+
+/** Longest "How you built it" text, after trimming. */
+export const HOW_BUILT_MAX = 1500;

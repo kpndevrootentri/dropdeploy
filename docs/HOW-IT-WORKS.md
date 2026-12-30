@@ -236,7 +236,7 @@ The project detail page has **four tabs**:
 |-----|----------|
 | **Overview** | Deployment status, live URL, deployment history |
 | **Analytics** | Traffic metrics: total visits, visits this week, 14-day visit chart, device breakdown (mobile/desktop/bot) |
-| **Publish** | Publish the project to the public Explore page (short description, tags, links) |
+| **Publish** | Publish the project to the public Explore page (short description, an optional "How you built it" story, skills, links) |
 | **Settings** | Edit name, description, framework type, deploy branch, or delete the project |
 | **Advanced** | Interactive terminal |
 

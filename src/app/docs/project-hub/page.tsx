@@ -33,13 +33,13 @@ export default function ProjectHubDocsPage(): React.ReactElement {
       <QA id="add-your-project" question="How do I add my project?">
         <DocVideo video={tutorialVideo('Add your project to the hub')} />
         <ol className="list-decimal pl-5 space-y-1">
-          <li>Open your project&apos;s <em>Publish</em> tab, write a short description, pick at least one tag and click <em>Publish to Explore</em>.</li>
+          <li>Open your project&apos;s <em>Publish</em> tab, write a short description, pick one to three skills it shows and click <em>Publish to Explore</em>. <em>How you built it</em> is optional: say in up to 1,500 characters what problem you solved and what was hard. It shows on your project&apos;s public page and to your mentor.</li>
           <li>In <em>Settings</em>, under <em>Public profile</em>, choose a portfolio address and turn on <em>Show my portfolio and verified projects publicly</em>.</li>
           <li>Back on the <em>Publish</em> tab, click <em>Submit for review</em>. The project must be in your batch and public.</li>
           <li>If your mentor asks for a change, their note shows on the same tab. Fix it and click <em>Submit again</em>.</li>
           <li>Once it is verified, the tab says <em>Listed on Explore</em>.</li>
         </ol>
-        <p>Entrify doesn&apos;t email you about reviews, so check the tab. Changing a link on a waiting or verified project sends it back to draft.</p>
+        <p>Entrify doesn&apos;t email you about reviews, so check the tab. Changing a link on a waiting or verified project sends it back to draft. Changing the wording or skills keeps its status.</p>
       </QA>
 
       <QA id="portfolio" question="What can the public see about me?">

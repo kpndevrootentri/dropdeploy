@@ -27,6 +27,7 @@ export async function PUT(req: NextRequest, { params }: RouteCtx): Promise<NextR
       liveUrl?: unknown;
       repoUrl?: unknown;
       contactUrl?: unknown;
+      howBuilt?: unknown;
       isPublished?: unknown;
     };
 
@@ -39,6 +40,9 @@ export async function PUT(req: NextRequest, { params }: RouteCtx): Promise<NextR
     if (typeof body.isPublished !== 'boolean') {
       throw new ValidationError('isPublished must be a boolean');
     }
+    if (body.howBuilt !== undefined && body.howBuilt !== null && typeof body.howBuilt !== 'string') {
+      throw new ValidationError('howBuilt must be a string or null');
+    }
 
     const showcase = await showcaseService.upsert(id, session.userId, {
       shortDescription: body.shortDescription,
@@ -46,6 +50,7 @@ export async function PUT(req: NextRequest, { params }: RouteCtx): Promise<NextR
       liveUrl: typeof body.liveUrl === 'string' ? body.liveUrl || null : null,
       repoUrl: typeof body.repoUrl === 'string' ? body.repoUrl || null : null,
       contactUrl: typeof body.contactUrl === 'string' ? body.contactUrl || null : null,
+      howBuilt: body.howBuilt,
       isPublished: body.isPublished,
     });
 

@@ -43,6 +43,9 @@ export type ShowcaseWithProject = Omit<PublicRow, 'reviewer' | 'project'> & {
   verifiedBy: string | null;
 };
 
+/** One project on its own page: also the story, which lists leave out because it is long and they don't show it. */
+export type ShowcaseDetail = ShowcaseWithProject & { howBuilt: string | null };
+
 const toPublic = ({ reviewer, project: { user, cohort, ...project }, ...row }: PublicRow): ShowcaseWithProject => ({
   ...row,
   project: { ...project, user: { name: user.name, handle: user.handle } },
@@ -66,6 +69,8 @@ export interface UpsertShowcaseDto {
   liveUrl?: string | null;
   repoUrl?: string | null;
   contactUrl?: string | null;
+  /** Undefined leaves the saved text unchanged; null clears it. */
+  howBuilt?: string | null;
   isPublished: boolean;
 }
 
@@ -106,7 +111,7 @@ export interface IShowcaseRepository {
    * mentors (or a mentor and the owner withdrawing) cannot both win. False when nothing matched.
    */
   setReview(projectId: string, from: HubReviewStatus[], data: Prisma.ProjectShowcaseUncheckedUpdateManyInput): Promise<boolean>;
-  findBySlug(slug: string): Promise<ShowcaseWithProject | null>;
+  findBySlug(slug: string): Promise<ShowcaseDetail | null>;
   findPublished(opts?: FindPublishedOptions): Promise<PagedShowcase>;
   /** Hub-visible entries for the sitemap, newest change first. */
   findSitemapEntries(): Promise<{ project: { slug: string; user: { handle: string | null } }; updatedAt: Date }[]>;
@@ -160,12 +165,12 @@ export class ShowcaseRepository implements IShowcaseRepository {
     return count > 0;
   }
 
-  async findBySlug(slug: string): Promise<ShowcaseWithProject | null> {
+  async findBySlug(slug: string): Promise<ShowcaseDetail | null> {
     const raw = await prisma.projectShowcase.findFirst({
       where: { ...HUB_VISIBLE, project: { ...HUB_VISIBLE.project, slug } },
-      select: PUBLIC_SELECT,
+      select: { ...PUBLIC_SELECT, howBuilt: true },
     });
-    return raw && toPublic(raw);
+    return raw && { ...toPublic(raw), howBuilt: raw.howBuilt };
   }
 
   async findPublished({ skip = 0, take = 12, tag, q, cohortId, courseId }: FindPublishedOptions = {}): Promise<PagedShowcase> {
@@ -246,6 +251,7 @@ export class ShowcaseRepository implements IShowcaseRepository {
         liveUrl: data.liveUrl ?? null,
         repoUrl: data.repoUrl ?? null,
         contactUrl: data.contactUrl ?? null,
+        howBuilt: data.howBuilt,
         isPublished: data.isPublished,
         publishedAt: data.isPublished ? new Date() : null,
       },
@@ -255,6 +261,7 @@ export class ShowcaseRepository implements IShowcaseRepository {
         liveUrl: data.liveUrl ?? null,
         repoUrl: data.repoUrl ?? null,
         contactUrl: data.contactUrl ?? null,
+        howBuilt: data.howBuilt,
         isPublished: data.isPublished,
         publishedAt,
       },

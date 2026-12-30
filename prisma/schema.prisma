@@ -367,6 +367,8 @@ model ProjectShowcase {
   liveUrl          String?   @map("live_url")
   repoUrl          String?   @map("repo_url")
   contactUrl       String?   @map("contact_url")
+  /// The learner's own story, shown as plain text (HOW_BUILT_MAX in src/lib/showcase-tags.ts).
+  howBuilt         String?   @map("how_built") @db.Text
   isPublished      Boolean   @default(false) @map("is_published")
   publishedAt      DateTime? @map("published_at")
   viewCount        Int       @default(0) @map("view_count")
