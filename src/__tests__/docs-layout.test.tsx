@@ -5,7 +5,7 @@ import { render, screen } from '@testing-library/react';
 import { getSessionFromCookies } from '@/lib/get-session';
 import DocsLayout from '@/app/docs/layout';
 
-jest.mock('next/navigation', () => ({ usePathname: () => '/docs/getting-started' }));
+jest.mock('next/navigation', () => ({ usePathname: () => '/docs/getting-started', useRouter: () => ({ push: jest.fn() }) }));
 jest.mock('@/lib/get-session', () => ({ getSessionFromCookies: jest.fn() }));
 
 describe('DocsLayout', () => {
