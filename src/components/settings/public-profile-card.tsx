@@ -176,6 +176,9 @@ export function PublicProfileCard(): React.ReactElement {
             <div className="rounded-lg border p-4">
               <p className="font-semibold">{shownName}</p>
               {profile.bio && <p className="mt-1 text-sm text-muted-foreground">{profile.bio}</p>}
+              <a href={`/u/${profile.handle}`} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block text-sm text-primary underline-offset-4 hover:underline">
+                Open portfolio
+              </a>
             </div>
           ) : (
             <p className="text-sm text-muted-foreground">Nothing. Your portfolio and projects are off the hub.</p>

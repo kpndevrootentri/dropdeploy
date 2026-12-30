@@ -72,7 +72,7 @@ export default async function ExplorePage({ searchParams }: PageProps) {
         <div className="space-y-4 text-center">
           <h1 className="text-3xl font-bold tracking-tight">Explore Tools</h1>
           <p className="text-muted-foreground max-w-md mx-auto">
-            Discover apps, APIs, and utilities built and deployed by the community.
+            Projects built by learners, each checked by a mentor before it appears here.
           </p>
           <div className="pt-1">
             <Button size="sm" asChild>

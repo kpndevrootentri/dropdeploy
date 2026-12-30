@@ -1,5 +1,5 @@
 import type { MetadataRoute } from 'next';
-import { prisma } from '@/lib/prisma';
+import { showcaseRepository } from '@/repositories/showcase.repository';
 import { generateStaticParams as frameworkParams } from '@/app/docs/frameworks/[slug]/page';
 import { SITE_URL } from '@/lib/json-ld';
 
@@ -28,13 +28,9 @@ const DOCS_PAGES: { path: string; priority: number }[] = [
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const base = SITE_URL;
 
-  let showcases: { project: { slug: string }; updatedAt: Date }[] = [];
+  let showcases: Awaited<ReturnType<typeof showcaseRepository.findSitemapEntries>> = [];
   try {
-    showcases = await prisma.projectShowcase.findMany({
-      where: { isPublished: true },
-      select: { project: { select: { slug: true } }, updatedAt: true },
-      orderBy: { updatedAt: 'desc' },
-    });
+    showcases = await showcaseRepository.findSitemapEntries();
   } catch {
     // DB unavailable at build time — return static routes only
   }
@@ -54,6 +50,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       lastModified: updatedAt,
       changeFrequency: 'weekly' as const,
       priority: 0.7,
+    })),
+    // Portfolios with at least one verified project.
+    ...[...new Set(showcases.map((s) => s.project.user.handle).filter((h): h is string => !!h))].map((handle) => ({
+      url: `${base}/u/${handle}`,
+      changeFrequency: 'weekly' as const,
+      priority: 0.6,
     })),
   ];
 }

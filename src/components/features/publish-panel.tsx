@@ -34,6 +34,8 @@ interface ProjectShowcase {
 interface HubStatus {
   canSubmit: boolean;
   reason: string | null;
+  listed: boolean;
+  listedReason: string | null;
 }
 
 interface PublishPanelProps {
@@ -96,17 +98,16 @@ export function PublishPanel({
       .finally(() => setLoading(false));
   }, [projectId]);
 
-  // Asked again after every save, so the Submit button follows the server's rules.
+  // Asked again after every save, so the banner and the Submit button follow the server's rules.
   const savedAt = showcase?.updatedAt;
   const reviewStatus = showcase?.reviewStatus;
   useEffect(() => {
-    if (!inBatch) return;
     let stale = false;
     apiRequest<HubStatus>(`/api/projects/${projectId}/showcase/submit`)
       .then((s) => { if (!stale) setHubStatus(s); })
       .catch(() => { if (!stale) setHubStatus(null); });
     return () => { stale = true; };
-  }, [projectId, inBatch, savedAt, reviewStatus]);
+  }, [projectId, savedAt, reviewStatus]);
 
   const toggleTag = (tag: string): void => {
     setTags((prev) =>
@@ -164,27 +165,32 @@ export function PublishPanel({
 
   return (
     <div className="space-y-6">
-      {/* Published status banner */}
+      {/* Published status banner: "Listed" only when the server says the hub shows it. */}
       {isPublished && (
-        <div className="flex items-center gap-3 rounded-lg border border-green-500/30 bg-green-50/50 dark:bg-green-950/20 px-4 py-3">
-          <div className="h-2 w-2 rounded-full bg-green-500 animate-pulse shrink-0" />
-          <div className="flex-1 min-w-0">
-            <p className="text-sm font-medium text-green-700 dark:text-green-400">
-              Listed on Explore
-            </p>
-            <p className="text-xs text-muted-foreground truncate">{shareUrl}</p>
+        hubStatus?.listed ? (
+          <div className="flex items-center gap-3 rounded-lg border border-green-500/30 bg-green-50/50 dark:bg-green-950/20 px-4 py-3">
+            <div className="h-2 w-2 rounded-full bg-green-500 animate-pulse shrink-0" />
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-medium text-green-700 dark:text-green-400">Listed on Explore</p>
+              <p className="text-xs text-muted-foreground truncate">{shareUrl}</p>
+            </div>
+            <div className="flex shrink-0 gap-4">
+              <Button variant="ghost" size="icon-xs" onClick={handleCopyLink} title="Copy link" aria-label="Copy link">
+                {copied ? <Check className="h-3.5 w-3.5 text-green-600" /> : <Copy className="h-3.5 w-3.5" />}
+              </Button>
+              <Button variant="ghost" size="icon-xs" asChild>
+                <a href={exploreUrl} target="_blank" rel="noopener noreferrer" title="View public page" aria-label="View public page">
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              </Button>
+            </div>
           </div>
-          <div className="flex shrink-0 gap-4">
-            <Button variant="ghost" size="icon-xs" onClick={handleCopyLink} title="Copy link" aria-label="Copy link">
-              {copied ? <Check className="h-3.5 w-3.5 text-green-600" /> : <Copy className="h-3.5 w-3.5" />}
-            </Button>
-            <Button variant="ghost" size="icon-xs" asChild>
-              <a href={exploreUrl} target="_blank" rel="noopener noreferrer" title="View public page" aria-label="View public page">
-                <ExternalLink className="h-3.5 w-3.5" />
-              </a>
-            </Button>
+        ) : hubStatus && (
+          <div className="rounded-lg border px-4 py-3">
+            <p className="text-sm font-medium">Published, not on Explore yet</p>
+            <p className="text-xs text-muted-foreground">{hubStatus.listedReason}</p>
           </div>
-        </div>
+        )
       )}
 
       {/* View count */}
@@ -202,7 +208,7 @@ export function PublishPanel({
         <CardHeader>
           <CardTitle as="h2" className="text-base">Showcase Details</CardTitle>
           <CardDescription>
-            Tell others what your tool does. This appears on the public Explore page.
+            Tell others what your tool does. Once a mentor verifies it, this appears on the public Explore page while your public profile (Settings) is on.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-5">

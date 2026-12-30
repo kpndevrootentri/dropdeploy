@@ -21,3 +21,8 @@ export const HUB_STATUS_LABELS = {
 } as const;
 
 export type HubReviewStatus = keyof typeof HUB_STATUS_LABELS;
+
+/** How the hub names a learner: their display name, else their handle. Never any part of the email. */
+export function authorName(user: { name: string | null; handle: string | null }): string {
+  return user.name || user.handle || 'An Entri learner';
+}

@@ -3,7 +3,7 @@ import { faqPageJsonLd, jsonLdScriptProps } from '@/lib/json-ld';
 import { FAQ, LANDING_FAQ_COUNT } from '@/components/docs/faq-data';
 
 jest.mock('@/lib/prisma', () => ({
-  prisma: { projectShowcase: { findMany: jest.fn().mockResolvedValue([{ project: { slug: 'demo' }, updatedAt: new Date(0) }]) } },
+  prisma: { projectShowcase: { findMany: jest.fn().mockResolvedValue([{ project: { slug: 'demo', user: { handle: 'ada' } }, updatedAt: new Date(0) }]) } },
 }));
 
 describe('sitemap', () => {
@@ -23,6 +23,7 @@ describe('sitemap', () => {
       '/docs/frameworks/static',
       '/docs/frameworks/wordpress',
       '/explore/demo',
+      '/u/ada',
       '/acceptable-use',
     ]) {
       expect(paths).toContain(path);
