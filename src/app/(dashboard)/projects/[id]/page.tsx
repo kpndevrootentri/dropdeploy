@@ -332,6 +332,7 @@ export default function ProjectDetailPage(): React.ReactElement {
               projectSlug={project.slug}
               defaultLiveUrl={project.liveDeployment ? getProjectUrl(project.slug, project.liveDeployment.containerPort) : ''}
               defaultRepoUrl={project.githubUrl ?? ''}
+              inBatch={Boolean(project.cohortId)}
             />
           ))}
           {panel('settings', (

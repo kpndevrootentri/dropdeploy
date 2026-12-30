@@ -1,7 +1,13 @@
-import type { ProjectShowcase } from '@prisma/client';
+import type { HubReviewStatus, Prisma, ProjectShowcase } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 
-export type ShowcaseWithProject = ProjectShowcase & {
+/** What public pages and GET /api/showcase may see. Never the review note or reviewer id. */
+const PUBLIC_FIELDS = {
+  id: true, projectId: true, shortDescription: true, tags: true, liveUrl: true, repoUrl: true, contactUrl: true,
+  isPublished: true, publishedAt: true, viewCount: true, featured: true, createdAt: true, updatedAt: true,
+} satisfies Prisma.ProjectShowcaseSelect;
+
+export type ShowcaseWithProject = Prisma.ProjectShowcaseGetPayload<{ select: typeof PUBLIC_FIELDS }> & {
   project: {
     id: string;
     name: string;
@@ -38,8 +44,8 @@ export interface PagedShowcase {
 /** One row of the admin showcase table. */
 export type AdminShowcaseRow = Pick<
   ProjectShowcase,
-  'projectId' | 'shortDescription' | 'isPublished' | 'publishedAt' | 'featured' | 'viewCount' | 'updatedAt'
-> & { project: { name: string; slug: string; user: { email: string } } };
+  'projectId' | 'shortDescription' | 'isPublished' | 'publishedAt' | 'featured' | 'viewCount' | 'updatedAt' | 'reviewStatus' | 'verifiedAt'
+> & { project: { name: string; slug: string; user: { email: string } }; reviewer: { name: string | null; email: string } | null };
 
 export interface IShowcaseRepository {
   findByProjectId(projectId: string): Promise<ProjectShowcase | null>;
@@ -51,6 +57,11 @@ export interface IShowcaseRepository {
    * nothing matched.
    */
   setFlags(projectId: string, flags: { isPublished?: boolean; featured?: boolean }): Promise<ProjectShowcase | null>;
+  /**
+   * Moves the hub review on, only from one of the `from` statuses, in one statement, so two
+   * mentors (or a mentor and the owner withdrawing) cannot both win. False when nothing matched.
+   */
+  setReview(projectId: string, from: HubReviewStatus[], data: Prisma.ProjectShowcaseUncheckedUpdateManyInput): Promise<boolean>;
   findBySlug(slug: string): Promise<ShowcaseWithProject | null>;
   findPublished(opts?: FindPublishedOptions): Promise<PagedShowcase>;
   upsert(projectId: string, data: UpsertShowcaseDto): Promise<ProjectShowcase>;
@@ -73,7 +84,10 @@ export class ShowcaseRepository implements IShowcaseRepository {
         featured: true,
         viewCount: true,
         updatedAt: true,
+        reviewStatus: true,
+        verifiedAt: true,
         project: { select: { name: true, slug: true, user: { select: { email: true } } } },
+        reviewer: { select: { name: true, email: true } },
       },
     });
   }
@@ -91,10 +105,16 @@ export class ShowcaseRepository implements IShowcaseRepository {
     return count ? prisma.projectShowcase.findUnique({ where: { projectId } }) : null;
   }
 
+  async setReview(projectId: string, from: HubReviewStatus[], data: Prisma.ProjectShowcaseUncheckedUpdateManyInput): Promise<boolean> {
+    const { count } = await prisma.projectShowcase.updateMany({ where: { projectId, reviewStatus: { in: from } }, data });
+    return count > 0;
+  }
+
   async findBySlug(slug: string): Promise<ShowcaseWithProject | null> {
     const raw = await prisma.projectShowcase.findFirst({
       where: { project: { slug }, isPublished: true },
-      include: {
+      select: {
+        ...PUBLIC_FIELDS,
         project: {
           select: { id: true, name: true, slug: true, type: true, githubUrl: true, user: { select: { email: true } } },
         },
@@ -117,14 +137,15 @@ export class ShowcaseRepository implements IShowcaseRepository {
       } : {}),
     };
 
-    const include = {
+    const select = {
+      ...PUBLIC_FIELDS,
       project: {
         select: { id: true, name: true, slug: true, type: true, githubUrl: true, user: { select: { email: true } } },
       },
     };
 
     const [rawItems, total] = await Promise.all([
-      prisma.projectShowcase.findMany({ where, include, orderBy: [{ featured: 'desc' }, { publishedAt: 'desc' }], skip, take }),
+      prisma.projectShowcase.findMany({ where, select, orderBy: [{ featured: 'desc' }, { publishedAt: 'desc' }], skip, take }),
       prisma.projectShowcase.count({ where }),
     ]);
 

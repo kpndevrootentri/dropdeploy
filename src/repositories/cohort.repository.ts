@@ -1,4 +1,4 @@
-import type { Cohort, CohortMember, CohortRole, Prisma } from '@prisma/client';
+import type { Cohort, CohortMember, CohortRole, HubReviewStatus, Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { userRepository, type NewInvite, type NewUserQuotas } from '@/repositories/user.repository';
 import { LIVE_WHERE, withLive } from '@/repositories/deployment.repository';
@@ -27,6 +27,8 @@ export interface CohortProjectRow {
   isPrivate: boolean;
   stoppedAt: Date | null;
   user: { id: string; email: string; name: string | null };
+  /** Hub review state; null until the owner saves showcase details. */
+  showcase: { reviewStatus: HubReviewStatus; isPublished: boolean; submittedAt: Date | null; reviewedAt: Date | null; verifiedAt: Date | null } | null;
   deployments: CohortDeployment[];
   /** The deployment the site serves, which may be older than the latest; null when none does. */
   liveDeployment: CohortDeployment | null;
@@ -175,6 +177,7 @@ export class CohortRepository implements ICohortRepository {
           isPrivate: true,
           stoppedAt: true,
           user: { select: { id: true, email: true, name: true } },
+          showcase: { select: { reviewStatus: true, isPublished: true, submittedAt: true, reviewedAt: true, verifiedAt: true } },
           deployments: { orderBy: { createdAt: 'desc' }, take: 1, select: COHORT_DEPLOYMENT_SELECT },
         },
         orderBy: { createdAt: 'asc' },

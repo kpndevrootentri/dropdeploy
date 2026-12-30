@@ -58,6 +58,10 @@ export interface IUserRepository {
   /** Sets the database handle only if none is set yet; false when one already is. Throws ConflictError if another user has it. */
   claimDbHandle(id: string, handle: string): Promise<boolean>;
   releaseDbHandle(id: string): Promise<void>;
+  /** Hub profile fields (name, handle, bio, consents). Throws ConflictError if another user has the handle. */
+  updateProfile(id: string, data: Prisma.UserUpdateInput): Promise<User>;
+  /** Whether someone other than `exceptUserId` has this portfolio handle. */
+  isHandleTaken(handle: string, exceptUserId: string): Promise<boolean>;
   /** Whether the dashboard product tour has been offered and answered. */
   isTourSeen(id: string): Promise<boolean>;
   /** Declined, skipped and completed all count; replays keep the first timestamp. */
@@ -201,6 +205,19 @@ export class UserRepository implements IUserRepository {
 
   async releaseDbHandle(id: string): Promise<void> {
     await prisma.user.updateMany({ where: { id }, data: { dbHandle: null } });
+  }
+
+  async updateProfile(id: string, data: Prisma.UserUpdateInput): Promise<User> {
+    try {
+      return await prisma.user.update({ where: { id }, data });
+    } catch (err) {
+      if ((err as { code?: string })?.code === 'P2002') throw new ConflictError('That address is taken. Pick another.');
+      throw err;
+    }
+  }
+
+  async isHandleTaken(handle: string, exceptUserId: string): Promise<boolean> {
+    return (await prisma.user.count({ where: { handle, id: { not: exceptUserId } } })) > 0;
   }
 
   async isTourSeen(id: string): Promise<boolean> {

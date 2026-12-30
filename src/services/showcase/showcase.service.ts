@@ -8,11 +8,17 @@ import {
   type AdminShowcaseRow,
 } from '@/repositories/showcase.repository';
 import { projectRepository, type IProjectRepository } from '@/repositories/project.repository';
+import { auditLogRepository, type IAuditLogRepository } from '@/repositories/audit-log.repository';
+import { createLogger } from '@/lib/logger';
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/errors';
 import type { ProjectShowcase } from '@prisma/client';
 import { SHOWCASE_TAGS, type ShowcaseTag } from '@/lib/showcase-tags';
 
 const MAX_LINK_LENGTH = 2048;
+
+const log = createLogger('showcase');
+
+const LINKS = ['liveUrl', 'repoUrl', 'contactUrl'] as const;
 
 /**
  * Showcase links are rendered as `href`s on the public explore pages, so only
@@ -40,6 +46,7 @@ export class ShowcaseService {
   constructor(
     private readonly showcaseRepo: IShowcaseRepository,
     private readonly projectRepo: IProjectRepository,
+    private readonly auditLog: Pick<IAuditLogRepository, 'create'> = auditLogRepository,
   ) {}
 
   async getByProjectId(projectId: string, userId: string): Promise<ProjectShowcase | null> {
@@ -72,7 +79,18 @@ export class ShowcaseService {
     assertPublicLink(data.repoUrl, 'Repository URL', ['http:', 'https:']);
     assertPublicLink(data.contactUrl, 'Contact URL', ['http:', 'https:', 'mailto:']);
 
-    return this.showcaseRepo.upsert(projectId, data);
+    const before = await this.showcaseRepo.findByProjectId(projectId);
+    const saved = await this.showcaseRepo.upsert(projectId, data);
+    // A mentor checked the links as they were. Wording and tags may change and keep the badge; a new
+    // link sends the entry back to draft. setReview runs after the save, so a decision made meanwhile is reset too.
+    const linksChanged = before && LINKS.some((k) => (before[k] ?? null) !== (data[k] ?? null));
+    if (linksChanged && (await this.showcaseRepo.setReview(projectId, ['SUBMITTED', 'VERIFIED'], { reviewStatus: 'DRAFT', verifiedAt: null, reviewChecks: [], reviewNote: null }))) {
+      await this.auditLog
+        .create({ action: 'HUB_RESET', targetKey: project.slug, userId, projectId })
+        .catch((err: unknown) => log.error('Failed to write audit log', { action: 'HUB_RESET', projectId, error: String(err) }));
+      return (await this.showcaseRepo.findByProjectId(projectId)) ?? saved;
+    }
+    return saved;
   }
 
   // ── Admin (no ownership check; callers must require CONTRIBUTOR) ─────────

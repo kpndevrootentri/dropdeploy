@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { GitProviderPanel } from '@/components/features/git-provider-panel';
 import { ApiTokensCard } from '@/components/settings/api-tokens-card';
+import { PublicProfileCard } from '@/components/settings/public-profile-card';
 import { getClientSession, type ClientSession } from '@/lib/client-session';
 import { AlertCircle, CheckCircle2, KeyRound, User } from 'lucide-react';
 
@@ -70,7 +71,7 @@ export default function SettingsPage(): React.ReactElement {
     <div className="mx-auto max-w-2xl space-y-6">
       <div>
         <h1 className="text-2xl font-bold">Settings</h1>
-        <p className="text-sm text-muted-foreground mt-1">Manage your account and connected services.</p>
+        <p className="text-sm text-muted-foreground mt-1">Manage your account, public profile and connected services.</p>
       </div>
 
       {/* Account */}
@@ -99,6 +100,8 @@ export default function SettingsPage(): React.ReactElement {
           )}
         </CardContent>
       </Card>
+
+      <PublicProfileCard />
 
       {/* Change Password */}
       <Card>
