@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import type { Metadata } from 'next';
 import { Button } from '@/components/ui/button';
+import { DocsSearch } from '@/components/docs/docs-search';
 import { DocsMobileNav, DocsSidebar } from '@/components/docs/docs-sidebar';
 import { MAIN_CONTENT_ID } from '@/lib/main-content';
 
@@ -30,10 +31,12 @@ export default function DocsLayout({ children }: { children: React.ReactNode }):
       <div className="max-w-7xl mx-auto px-4 py-10 flex gap-12">
         <aside className="w-52 shrink-0 hidden lg:block">
           <div className="sticky top-20">
+            <DocsSearch className="mb-6" />
             <DocsSidebar />
           </div>
         </aside>
         <main id={MAIN_CONTENT_ID} tabIndex={-1} className="flex-1 min-w-0 max-w-3xl scroll-mt-20 focus:outline-hidden">
+          <DocsSearch className="mb-3 lg:hidden" />
           <DocsMobileNav />
           {children}
         </main>
