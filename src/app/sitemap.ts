@@ -18,6 +18,7 @@ const DOCS_PAGES: { path: string; priority: number }[] = [
   { path: '/docs/troubleshooting', priority: 0.7 },
   { path: '/docs/environment-variables', priority: 0.6 },
   { path: '/docs/custom-domains', priority: 0.6 },
+  { path: '/docs/delete-project', priority: 0.6 },
   { path: '/docs/project-hub', priority: 0.6 },
   { path: '/docs/mentors', priority: 0.6 },
   { path: '/docs/wordpress', priority: 0.8 },
